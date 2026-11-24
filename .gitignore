@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+logs/
+data/trainer.db*
+engines/
+web/node_modules/
+web/dist/
+.env

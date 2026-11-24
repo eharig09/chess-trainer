@@ -1,0 +1,254 @@
+# Personal Chess Trainer — Development Plan
+
+Goal: a personal training app built from my own Lichess games (`eharig09`) that targets four areas:
+**openings, tactics, endgames, and square identification**.
+
+---
+
+## 1. What the data looks like (first pass, 2026-11-24)
+
+Source: `lichess_eharig09_2026-11-24.pgn`
+
+| Fact | Value | What it means for the build |
+|---|---|---|
+| Games | 357, all Standard | Enough for patterns, but small per opening line |
+| Time controls | 205 blitz (159 of them 3+2/5+3), 149 rapid, 3 classical | Most tactical misses will come from fast games, so clock data matters |
+| Date spread | 2015: 103, 2016–19: 85, **2020: 153**, 2021–24: 3, **2026: 13** | Old games may not reflect how I play now. Filter or weight by date |
+| Rating | ~1240 (2015) → ~1285 (now) | Puzzle difficulty target: about 1000–1600 |
+| Engine evals in file | **None** | I have to run Stockfish myself |
+| Clock times (`%clk`) | 227 of 357 games | Can link mistakes to time pressure |
+| Time forfeits | 54 (27 lost, 27 won) | Time management is worth tracking too |
+| Overall result | White 72W-5D-90L, Black 89W-6D-95L | |
+
+### Early opening signal (results only, no engine yet)
+
+**As White:**
+
+| 1st move | Games | W-D-L | Score |
+|---|---|---|---|
+| 1.d4 | 101 | 41-3-57 | **42%** |
+| 1.e4 | 45 | 24-2-19 | **56%** |
+| 1.Nf3 | 11 | 2-0-9 | 18% |
+| 1.c4 | 7 | 3-0-4 | 43% |
+
+**As Black:**
+
+| vs | My reply | Games | W-D-L | Score |
+|---|---|---|---|---|
+| 1.e4 | 1...e6 (French) | 91 | 48-4-39 | **55%** |
+| 1.e4 | 1...c5 | 9 | 2-0-7 | 22% |
+| 1.e4 | 1...e5 | 9 | 2-1-6 | 28% |
+| 1.e4 | 1...d5 | 6 | 3-0-3 | 50% |
+| 1.e4 | 1...c6 | 5 | 0-0-5 | 0% |
+| 1.d4 | 1...e6 | 31 | 16-0-15 | 52% |
+| 1.d4 | 1...d5 | 7 | 3-0-4 | 43% |
+| 1.d4 | 1...f5 | 3 | 3-0-0 | — |
+| 1.Nf3 | 1...e6 | 7 | 2-0-5 | 29% |
+
+First impressions: the French is my most-played and best-scoring choice. As White, 1.e4 scores clearly better than my main move, 1.d4. Every sideline has too few games to judge. **Win/loss results at this level are noisy.** The real opening analysis (Phase 2) uses the engine evaluation after the opening rather than game results.
+
+---
+
+## 2. Architecture
+
+```
+chess_trainer/
+├── data/
+│   ├── raw/                    # PGN downloads (untouched)
+│   └── trainer.db              # SQLite: games, positions, evals, puzzles, review history
+├── analysis/                   # Python offline pipeline
+│   ├── ingest.py               # PGN → SQLite (games, moves, FEN, clock)
+│   ├── engine.py               # Stockfish batch analysis with caching
+│   ├── openings.py             # repertoire tree + stats
+│   ├── tactics.py              # missed-tactic detection → puzzles
+│   ├── motifs.py               # tactical theme tagging
+│   ├── endgames.py             # endgame extraction + tablebase checks
+│   └── reports.py              # summary JSON/HTML reports
+├── server/                     # FastAPI: serves data + records training results
+├── web/                        # React + Vite front end
+│   └── components/             # Board, PuzzleTrainer, OpeningTree, SquareDrill, EndgameDrill
+└── PLAN.md
+```
+
+**Stack**
+- **Analysis:** Python 3.11 (already installed), `python-chess`, Stockfish 17+ (UCI binary), SQLite.
+- **App:** FastAPI back end and a React front end. The board uses `react-chessboard` (MIT) and move checking uses `chess.js`. Node 24 is already installed.
+- **Why split it this way:** engine analysis is slow and only needs to run once per game, so it runs as an offline batch job. The app then only reads finished results and records how I do in training.
+
+**Status (2026-11-24):**
+- Installed: venv with `python-chess`, FastAPI, Stockfish 19 (`engines/stockfish.exe`), git repo.
+- Games imported into `data/trainer.db`.
+- Engine pass running in the background.
+- Square trainer built.
+- Phase 2 (openings) built:
+  - opening report by first move and reply, with filters
+  - explorer that counts transpositions together
+  - "lines to repair" (repeated opening mistakes)
+  - ranked suggestions with catalog lines
+  - "My repertoire" (adopt / remove)
+- Lichess explorer data is wired in, but needs `LICHESS_TOKEN` in `.env`.
+
+### Filtering by date and time control
+Every report and drill that uses game data takes the same filter. It is built in `server/filters.py` and shown in the UI by the `FilterBar` component.
+
+- **Dates:** presets for All time, Since 2020, Last 12 months and Last 90 days, or a custom from/to range.
+- **Speed:** bullet / blitz / rapid / classical, using Lichess's definition (base time + 40 × increment).
+- **Exact time control:** e.g. `300+3`. The list narrows to the selected speeds.
+- **Rated only.**
+
+The filter is stored once in the browser and applies everywhere: choosing "blitz since 2020" changes the opening, tactics and endgame reports together. API form: `?date_from=2020-01-01&speed=blitz&tc=300%2B3&rated_only=true`.
+
+The engine analysis stays independent of the filter. Results are cached per position, and the filter only changes which games are counted. So changing filters never means re-running Stockfish.
+
+---
+
+## 3. Phases
+
+### Phase 0 — Setup (½ day)
+- `git init` and a `.gitignore` (venv, `trainer.db`, engine binary).
+- Python venv with `python-chess`, `fastapi`, `uvicorn`, `pandas`.
+- Download the Stockfish Windows binary and set its path in `config.toml`.
+- Move the PGN into `data/raw/`.
+
+### Phase 1 — Data pipeline (1–2 days)
+1. **Ingest:** parse every game into these tables:
+   - `games`: id, date, color, opponent Elo, my Elo, time control, result, termination.
+   - `moves`: game_id, ply, SAN, UCI, FEN before the move, clock remaining, time spent on the move.
+   - `is_mine` flag on each move.
+2. **Engine pass:** for each position, store the eval and the top 3 moves (MultiPV=3) from Stockfish.
+   - Settings: a fixed node budget (about 1–2M nodes, roughly 0.5–1s per position).
+   - Size: about 357 games × 55 plies ≈ 19.5k positions, so roughly 3–5 hours one time. It can be resumed, and the cache is keyed by FEN.
+   - Run the 2020 and 2026 games first so results appear early.
+3. **Derived fields:**
+   - Win probability for each eval, using Lichess's formula: `50 + 50·(2/(1+e^(-0.00368·cp)) − 1)`.
+   - Win-probability drop per move, labelled inaccuracy, mistake or blunder.
+   - Game phase (opening / middlegame / endgame, based on material and move number).
+   - A "time trouble" flag when the clock is under 10% of the starting time or under 30s.
+
+**Done when:** `trainer.db` holds every game, and every one of my moves has an eval and a classification.
+
+### Phase 2 — Opening analysis (1–2 days)
+- **Track positions, not move orders:** build the opening tree from FEN, so lines that reach the same position by different move orders (e.g. 1.d4 e6 2.e4 d5 is a French) count together.
+- **Name openings:** use the Lichess `chess-openings` dataset (CC0) to give each line its ECO code and name.
+- **Stats for each node in my repertoire:**
+  - Games, score, and the average eval at move 10 and move 15 (my side's view). The eval is the main signal; game results are secondary.
+  - **Where I leave known lines** and how much eval I lose afterwards.
+  - **My most common early mistakes:** the first move in the opening that drops at least 10% win probability, grouped by position.
+- **Report:**
+  - Best and worst first moves as White.
+  - Best reply to each of 1.e4, 1.d4, 1.c4 and 1.Nf3 as Black.
+  - A "lines to repair" list.
+- **Compare with players at my level:** compare each node with the Lichess Opening Explorer (Lichess games, rating band 1200–1600, blitz and rapid) to see what opponents actually play there and how each reply scores.
+
+**Opening suggestions and alternatives.** For each choice I make, especially weak ones (1.d4 as White, the 1.e4 sidelines as Black), the app suggests 2–4 alternatives. Each one is ranked on:
+1. **Score at my level:** win rate in the Lichess database for 1200–1600 players at my time controls.
+2. **Engine soundness:** the eval of the main line at move 10–12. This filters out traps that only work against weak play.
+3. **Fit with what I already play:** similar pawn structures and plans to lines I score well in. For example, a French player gets White systems with an e5 pawn chain, or the Caro-Kann as a next step. Structure is compared by pawn layout.
+4. **How much there is to learn:** how many positions I'd need to memorise to the depth that matters at my rating.
+
+Each suggestion card shows:
+- why it's suggested
+- its score at my level against my current line
+- the 3–5 main lines and typical plans
+- an "Adopt" button that adds it to my opening drills, so I can practise it before playing it
+
+The same approach works lower in the tree: wherever I regularly lose eval, the app suggests the better move at that point and gives the reason.
+
+The app still recommends and never replaces my repertoire on its own: current lines stay in the drills until I adopt something new.
+
+**Done when:**
+- The report answers "what should I play as White, and what should I play against each first move?" with eval-based evidence and sample sizes.
+- Each weak spot has concrete alternatives I can adopt.
+
+### Phase 3 — Missed-tactic puzzles (2–3 days)
+**Finding candidates.** A position (before my move) becomes a candidate if all of these hold:
+- My move lost at least 15–20% win probability compared with the engine's best move.
+- The best move gains material or forces mate within a short line (6 plies or fewer).
+- The best move is clearly the only good one: the 2nd-best move is at least 10% win probability worse. This matches how Lichess builds its puzzles.
+
+**Two kinds of puzzle:**
+- **Missed shot (offense):** I had a winning tactic and didn't play it. This includes failing to punish an opponent's blunder.
+- **Allowed shot (defense):** my move let the opponent play a tactic. The puzzle asks "what is the threat?" or starts from the position after my move, from the opponent's side.
+
+**Puzzle record:**
+- Starting FEN and solution line. The line is the engine's main line, played until the advantage settles; my moves must be found, the opponent's replies are automatic.
+- Game link, my clock at the time, game phase, and motif tags.
+
+**Motif tagging (`motifs.py`):** heuristics on the solution line for these themes:
+- fork, pin, skewer, discovered attack, double check
+- hanging piece / undefended piece, back-rank mate, mate-in-N
+- removing the defender, deflection, trapped piece, promotion
+
+Lichess's open-source puzzle tagger is a reference for the heuristics. It is AGPL, so I'll port the ideas rather than copy the code.
+
+**Weakness report:**
+- Miss rate by motif, by phase, and by piece type.
+- In time trouble vs not.
+- Blitz vs rapid.
+- "Allowed" vs "missed".
+
+**Adding outside puzzles:** pull extra puzzles with my weakest themes, rated about 1100–1500, from the Lichess puzzle database (CC0 CSV, about 4M puzzles).
+
+**Done when:** puzzles are generated and verified (each solution replays as legal moves and the engine confirms the gain), with a ranked list of my most common tactical misses.
+
+### Phase 4 — App MVP (3–5 days)
+1. **Puzzle trainer:**
+   - My own puzzles, using spaced repetition (SM-2 or FSRS): missed puzzles come back sooner, solved ones later.
+   - Modes: "my misses", "by theme", and "timed" (simulates blitz pressure).
+   - After each puzzle, show the original game context: "In this game you played X with 0:42 on the clock."
+2. **Opening trainer:**
+   - An explorer for my repertoire tree, showing stats at each node.
+   - A drill mode: the app plays opponent moves (weighted by how often I actually met them), and I play my repertoire move.
+   - Spaced repetition on each repertoire position, prioritising "lines to repair".
+3. **Square trainer:**
+   - *Find the square:* a name is shown (e.g. "f6") and I click it on a blank board, against a 30s timer.
+   - *Name the square:* one square is highlighted and I type its name.
+   - Both directions, from White's and Black's side, with a toggle for coordinate labels.
+   - Personalized: extra drills on squares that show up in my missed tactics (e.g. squares where I missed forks).
+   - Track speed and accuracy per square and show a heatmap of weak squares.
+4. **Dashboard:** streak, puzzles due, accuracy by theme over time, and square-ID speed trend.
+
+**Done when:** I can run the app locally and do a daily session of puzzles, openings and squares, and my progress is saved.
+
+### Phase 5 — Endgames (2–3 days)
+- **From my games:** pull positions where the game reached an endgame (each side has at most a queen-and-rook's worth of material, or 7 pieces or fewer).
+- **Check them:** use the Lichess tablebase API (exact for 7 pieces or fewer) or Stockfish to find where I **failed to convert** a win or **lost a drawn position**.
+- **Practice:** turn those into "play it out vs the engine" drills, where the goal is to win or hold the draw from that position.
+- **Curriculum of standard endings:**
+  - K+Q v K and K+R v K mates
+  - King-and-pawn endings: opposition, the square of the pawn, key squares
+  - Lucena and Philidor positions
+  - Basic rook endgames
+  - Each one is a drill against Stockfish.
+- **Endgame report:** conversion rate (winning positions I actually won), hold rate, and time left on the clock when I reached the endgame.
+
+### Phase 6 — Expansion (ongoing)
+- **Auto-sync:** fetch new games from the Lichess API (`/api/games/user/eharig09?since=…`), analyse only the new ones, and turn them into puzzles automatically.
+- **Time management module:** I lost 27 games on time. Show time spent by move number, find positions where I overthought, and add drills with a time budget per move.
+- **Blunder-check habit drill:** positions where my move *hung* something. Before I may move, the app asks "what does your opponent threaten?"
+- **Play-from-position:** start from any critical moment in my games and play it out against Stockfish at a set strength.
+- **Progress tracking:** re-run the weakness report monthly and chart how my miss rate per motif changes.
+- **Visualization drills (extends square ID):** blindfold-style move sequences ("after Nf3, Bc4, which squares does the knight attack?").
+- **Mobile:** turn the web app into a PWA so it works on my phone.
+- **Opponent prep (stretch):** pull an opponent's games and compare them with my repertoire.
+
+---
+
+## 4. Order of work & milestones
+
+| # | Milestone | What I get |
+|---|---|---|
+| M1 | Phases 0–1 | Every game analysed and stored in SQLite |
+| M2 | Phase 2 | Opening report: what to play as White / vs each first move |
+| M3 | Phase 3 | Personal puzzle set + "my top tactical weaknesses" report |
+| M4 | Phase 4 | Daily-use app: puzzles, opening drill, square trainer |
+| M5 | Phase 5 | Endgame drills from my own games + standard endings |
+| M6 | Phase 6 | Auto-sync, time management, progress tracking |
+
+The square trainer has no dependency on the engine work. It can be built at any point as a quick first win.
+
+## 5. Open decisions
+- **Date range:** use all games since 2015, or weight 2020+ more heavily? Proposed default: analyse everything, and let reports filter by date.
+- **Time control focus:** blitz is most of the data. Proposed default: report blitz and rapid separately.
+- ~~**Repertoire changes**~~: decided. The app suggests alternatives, and I choose what to adopt (Phase 2).
+- ~~**Date range / time control**~~: decided. Every report has date and time-control filters.

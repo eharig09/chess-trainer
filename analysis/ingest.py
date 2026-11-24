@@ -1,0 +1,99 @@
+"""Import Lichess PGN files into SQLite.
+
+Usage:  python -m analysis.ingest [path/to/file.pgn ...]
+With no arguments, imports every .pgn in data/raw/. Re-running is safe: known games are skipped.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import chess
+import chess.pgn
+
+from analysis.common import RAW_DIR, USERNAME, connect, speed_of
+
+
+def _int(v: str | None) -> int | None:
+    try:
+        return int(v)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _result(result: str, my_color: str) -> str:
+    if result == "1/2-1/2":
+        return "draw"
+    if result not in ("1-0", "0-1"):
+        return "unknown"
+    return "win" if (result == "1-0") == (my_color == "white") else "loss"
+
+
+def import_file(con, path: Path) -> tuple[int, int]:
+    added = skipped = 0
+    known = {r[0] for r in con.execute("SELECT id FROM games")}
+    with open(path, encoding="utf-8") as fh:
+        while (game := chess.pgn.read_game(fh)) is not None:
+            h = game.headers
+            if h.get("Variant", "Standard") != "Standard":
+                skipped += 1
+                continue
+            gid = h.get("GameId") or h.get("Site", "").rsplit("/", 1)[-1]
+            if not gid or gid in known:
+                skipped += 1
+                continue
+
+            my_color = "white" if h.get("White", "").lower() == USERNAME.lower() else "black"
+            me, opp = ("White", "Black") if my_color == "white" else ("Black", "White")
+            tc = h.get("TimeControl", "-")
+            base, inc = (int(x) for x in tc.split("+")) if "+" in tc else (0, 0)
+
+            board = game.board()
+            rows = []
+            last_clock = {chess.WHITE: float(base), chess.BLACK: float(base)}
+            for ply, node in enumerate(game.mainline(), start=1):
+                mover = board.turn
+                fen_before, epd_before = board.fen(), board.epd()
+                san = board.san(node.move)
+                board.push(node.move)
+                clk = node.clock()
+                spent = None
+                if clk is not None and base:
+                    spent = max(0.0, last_clock[mover] - clk + (inc if ply > 2 else 0))
+                    last_clock[mover] = clk
+                rows.append((gid, ply, san, node.move.uci(), fen_before, epd_before, board.epd(),
+                             int((mover == chess.WHITE) == (my_color == "white")), clk, spent))
+
+            date = h.get("UTCDate", h.get("Date", "")).replace(".", "-")
+            con.execute(
+                "INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (gid, h.get("Site"), date, h.get("UTCTime"), h.get("Event"),
+                 int("rated" in h.get("Event", "").lower()), speed_of(base, inc) if base else "correspondence",
+                 tc, base, inc, my_color, h.get(opp), _int(h.get(f"{me}Elo")), _int(h.get(f"{opp}Elo")),
+                 _result(h.get("Result", "*"), my_color), h.get("Termination"), len(rows), board.epd(),
+                 str(game)),
+            )
+            con.executemany("INSERT INTO moves VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+            known.add(gid)
+            added += 1
+    con.commit()
+    return added, skipped
+
+
+def main(argv: list[str]) -> None:
+    paths = [Path(p) for p in argv] or sorted(RAW_DIR.glob("*.pgn"))
+    con = connect()
+    for p in paths:
+        added, skipped = import_file(con, p)
+        print(f"{p.name}: {added} games added, {skipped} skipped")
+    from analysis.names import label_games, load_names
+    if not con.execute("SELECT 1 FROM opening_names LIMIT 1").fetchone():
+        load_names(con)
+    label_games(con)
+    n_games = con.execute("SELECT COUNT(*) FROM games").fetchone()[0]
+    n_pos = con.execute("SELECT COUNT(DISTINCT epd_before) FROM moves").fetchone()[0]
+    print(f"DB now has {n_games} games, {n_pos} distinct positions")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

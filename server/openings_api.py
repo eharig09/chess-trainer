@@ -1,0 +1,124 @@
+"""Opening report, explorer tree, repeated mistakes, suggestions and repertoire endpoints."""
+from __future__ import annotations
+
+import chess
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from analysis import explorer, openings
+from analysis.engine import ensure_evals
+from server.deps import db
+from server.filters import GameFilter, game_filter
+
+router = APIRouter(prefix="/api")
+
+
+def _games(con, f: GameFilter, color: str | None = None):
+    where, params = f.where()
+    if color:
+        where += " AND g.my_color = ?"
+        params = [*params, color]
+    return openings.load_games(con, where, params)
+
+
+def _path(path: str) -> list[str]:
+    return [p for p in path.replace(" ", ",").split(",") if p]
+
+
+def _color(color: str) -> str:
+    if color not in ("white", "black"):
+        raise HTTPException(400, "color must be white or black")
+    return color
+
+
+@router.get("/openings/summary")
+def opening_summary(f: GameFilter = Depends(game_filter), con=Depends(db)):
+    return openings.summary(_games(con, f))
+
+
+@router.get("/openings/tree")
+def opening_tree(color: str, path: str = "", f: GameFilter = Depends(game_filter), con=Depends(db)):
+    try:
+        node = openings.tree(con, _games(con, f, _color(color)), color, _path(path))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    board = chess.Board(node["fen"])
+    exp = explorer.lookup(con, board)
+    if exp:
+        node["explorer"] = {
+            "total": exp.get("white", 0) + exp.get("draws", 0) + exp.get("black", 0),
+            "moves": [{"uci": m["uci"], "san": m["san"], "white": m["white"], "draws": m["draws"], "black": m["black"]}
+                      for m in exp.get("moves", [])[:10]],
+        }
+    return node
+
+
+@router.get("/openings/leaks")
+def opening_leaks(color: str | None = None, f: GameFilter = Depends(game_filter), con=Depends(db)):
+    return openings.leaks(_games(con, f, _color(color) if color else None))
+
+
+@router.get("/openings/suggestions")
+def opening_suggestions(color: str, path: str = "", f: GameFilter = Depends(game_filter), con=Depends(db)):
+    adopted = {r["path"] for r in con.execute("SELECT path FROM repertoire WHERE color=?", (color,))}
+    try:
+        return openings.suggestions(
+            con, _games(con, f, _color(color)), color, _path(path),
+            analyse=lambda epds, multipv: ensure_evals(con, epds, nodes=openings.ON_DEMAND_NODES, multipv=multipv),
+            explore=lambda board: explorer.lookup(con, board),
+            adopted=adopted,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- repertoire
+class RepertoireIn(BaseModel):
+    color: str = Field(pattern="^(white|black)$")
+    path: list[str] = Field(min_length=1, max_length=60)
+    name: str | None = None
+    source: str = Field(default="adopted", pattern="^(adopted|current)$")
+    note: str | None = None
+
+
+@router.get("/repertoire")
+def repertoire_list(color: str | None = Query(default=None), con=Depends(db)):
+    sql, params = "SELECT * FROM repertoire", []
+    if color:
+        sql += " WHERE color=?"
+        params.append(color)
+    return [dict(r) for r in con.execute(sql + " ORDER BY color, path", params)]
+
+
+@router.post("/repertoire")
+def repertoire_add(item: RepertoireIn, con=Depends(db)):
+    try:
+        board = openings.board_from_path([])
+        sans = []
+        for u in item.path:
+            mv = chess.Move.from_uci(u)
+            if mv not in board.legal_moves:
+                raise ValueError(u)
+            sans.append(board.san(mv))
+            board.push(mv)
+    except ValueError as e:
+        raise HTTPException(400, f"illegal move: {e}")
+    if (board.turn == chess.WHITE) == (item.color == "white"):
+        raise HTTPException(400, "the path must end with a move by the repertoire's side")
+    name = item.name or (openings.opening_name(con, item.path) or {}).get("name")
+    con.execute(
+        "INSERT INTO repertoire (color, path, san_line, name, source, note) VALUES (?,?,?,?,?,?) "
+        "ON CONFLICT(color, path) DO UPDATE SET name=excluded.name, source=excluded.source, note=excluded.note",
+        (item.color, " ".join(item.path), " ".join(sans), name, item.source, item.note),
+    )
+    con.commit()
+    return {"ok": True, "san_line": " ".join(sans), "name": name}
+
+
+@router.delete("/repertoire/{item_id}")
+def repertoire_delete(item_id: int, con=Depends(db)):
+    n = con.execute("DELETE FROM repertoire WHERE id=?", (item_id,)).rowcount
+    con.commit()
+    if not n:
+        raise HTTPException(404, "not found")
+    return {"deleted": item_id}

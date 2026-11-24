@@ -1,0 +1,170 @@
+import { useEffect, useMemo, useState } from "react";
+import { api, type Side, type TreeNode } from "../../api";
+import { formatLine, moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
+import { useFilterKey, useFilters } from "../../filters";
+import { SuggestionPanel } from "./SuggestionPanel";
+
+interface Props {
+  color: Side;
+  path: string[];
+  onNavigate: (color: Side, path: string[]) => void;
+}
+
+interface Row {
+  uci: string;
+  san: string;
+  myGames: number;
+  myScore: number | null;
+  myLoss: number | null;
+  engine: number | null;
+  expGames: number | null;
+  expScore: number | null;
+}
+
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v)}%`);
+
+export function Explorer({ color, path, onNavigate }: Props) {
+  const { filters } = useFilters();
+  const key = useFilterKey();
+  const [node, setNode] = useState<TreeNode | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showSuggest, setShowSuggest] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setError(null);
+    setShowSuggest(false);
+    api
+      .openingTree(color, path, filters)
+      .then((n) => alive && setNode(n))
+      .catch((e) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+    };
+  }, [color, path.join(","), key]);
+
+  const rows = useMemo<Row[]>(() => {
+    if (!node) return [];
+    const map = new Map<string, Row>();
+    const get = (uci: string, san: string) => {
+      if (!map.has(uci))
+        map.set(uci, { uci, san, myGames: 0, myScore: null, myLoss: null, engine: null, expGames: null, expScore: null });
+      return map.get(uci)!;
+    };
+    for (const c of node.children) {
+      const r = get(c.uci, c.san);
+      r.myGames = c.games;
+      r.myScore = c.score;
+      r.myLoss = node.my_turn ? c.avg_loss : null;
+      r.engine = c.win_after;
+    }
+    for (const l of node.engine?.lines ?? []) get(l.uci, l.san).engine = l.win;
+    for (const m of node.explorer?.moves ?? []) {
+      const r = get(m.uci, m.san);
+      const total = m.white + m.draws + m.black;
+      r.expGames = total;
+      const wins = color === "white" ? m.white : m.black;
+      r.expScore = total ? (100 * (wins + m.draws / 2)) / total : null;
+    }
+    return [...map.values()].sort((a, b) => b.myGames - a.myGames || (b.expGames ?? 0) - (a.expGames ?? 0) || (b.engine ?? 0) - (a.engine ?? 0));
+  }, [node, color]);
+
+  const best = node?.engine?.lines[0];
+  const arrows: BoardArrow[] = best ? [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), kind: "info" }] : [];
+  const go = (uci: string) => onNavigate(color, [...path, uci]);
+  const plyNext = path.length + 1;
+
+  return (
+    <div className="explorer">
+      <div className="explorer-board">
+        <div className="row spread">
+          <div className="seg">
+            {(["white", "black"] as Side[]).map((c) => (
+              <button key={c} aria-pressed={color === c} onClick={() => onNavigate(c, [])}>
+                I play {c}
+              </button>
+            ))}
+          </div>
+          <div className="row">
+            <button onClick={() => onNavigate(color, [])} disabled={!path.length} title="Start position">⏮</button>
+            <button onClick={() => onNavigate(color, path.slice(0, -1))} disabled={!path.length} title="Back one move">◀</button>
+          </div>
+        </div>
+        {node && (
+          <PieceBoard id="explorer" fen={node.fen} orientation={color} arrows={arrows} onMove={go} />
+        )}
+        <p className="muted small">Drag a piece or click a move in the table. The blue arrow is the engine's choice.</p>
+      </div>
+
+      <div className="explorer-side">
+        {error && <p className="callout">{error}</p>}
+        {node && (
+          <>
+            <nav className="crumbs" aria-label="Moves so far">
+              <button className="link" onClick={() => onNavigate(color, [])}>Start</button>
+              {node.san_path.map((s, i) => (
+                <button key={i} className="link" onClick={() => onNavigate(color, path.slice(0, i + 1))}>
+                  {moveLabel(i + 1, s)}
+                </button>
+              ))}
+            </nav>
+            <h2 className="opening-name">
+              {node.opening ? `${node.opening.name}` : path.length ? "Unnamed position" : "Starting position"}
+              {node.opening && <span className="muted small"> · {node.opening.eco}</span>}
+            </h2>
+            <p className="small">
+              {node.stats.games ? (
+                <>
+                  You reached this position in <strong>{node.stats.games}</strong> games (as {color}): {node.stats.win}W{" "}
+                  {node.stats.draw}D {node.stats.loss}L, score <strong>{pct(node.stats.score)}</strong>.
+                </>
+              ) : (
+                "You haven't reached this position as " + color + " (with the current filters)."
+              )}{" "}
+              {node.engine && <>Engine: <strong>{pct(node.engine.win)}</strong> win chance for you.</>}
+            </p>
+            <p className="small muted">{node.my_turn ? "Your move." : "Opponent's move: what you've faced."}</p>
+
+            <table className="table moves">
+              <thead>
+                <tr>
+                  <th>Move</th>
+                  <th className="num">Your games</th>
+                  <th className="num">Your score</th>
+                  {node.my_turn && <th className="num" title="Average win chance lost when you played it">Your loss</th>}
+                  <th className="num" title="Engine win chance for you after this move">Engine</th>
+                  {node.explorer && <th className="num" title="Lichess players rated 1200–1600, blitz + rapid">Players ~1200–1600</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.uci} className="clickable-row" onClick={() => go(r.uci)}>
+                    <td><strong>{moveLabel(plyNext, r.san)}</strong>{best?.uci === r.uci && <span className="tag info">engine</span>}</td>
+                    <td className="num">{r.myGames || "–"}</td>
+                    <td className="num">{r.myGames ? pct(r.myScore) : "–"}</td>
+                    {node.my_turn && <td className="num">{r.myLoss === null ? "–" : `${r.myLoss.toFixed(1)}%`}</td>}
+                    <td className="num">{pct(r.engine)}</td>
+                    {node.explorer && (
+                      <td className="num">{r.expGames ? `${pct(r.expScore)} · ${r.expGames.toLocaleString()}` : "–"}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {best && best.pv.length > 1 && (
+              <p className="small muted">Engine line: {formatLine(best.pv, plyNext)}</p>
+            )}
+
+            {node.my_turn &&
+              (showSuggest ? (
+                <SuggestionPanel color={color} path={path} title="Suggested moves here" limit={4}
+                  onExplore={(c, p) => onNavigate(c, p)} />
+              ) : (
+                <button onClick={() => setShowSuggest(true)}>Suggest moves for this position</button>
+              ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

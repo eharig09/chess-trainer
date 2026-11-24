@@ -1,0 +1,230 @@
+// Typed wrappers around the FastAPI endpoints.
+
+export type Speed = "bullet" | "blitz" | "rapid" | "classical" | string;
+
+export interface Meta {
+  games: number;
+  date_min: string;
+  date_max: string;
+  years: { y: string; n: number }[];
+  speeds: { speed: Speed; n: number }[];
+  time_controls: { time_control: string; speed: Speed; n: number }[];
+  engine: { done: number; total: number; pct: number };
+  explorer: boolean;
+}
+
+export interface Filters {
+  dateFrom: string | null;
+  dateTo: string | null;
+  speeds: string[];
+  timeControls: string[];
+  ratedOnly: boolean;
+}
+
+export type WDL = { win: number; draw: number; loss: number };
+export type GamesSummary = { white: WDL; black: WDL };
+
+export type SquareMode = "find" | "name" | "color";
+export type Side = "white" | "black";
+
+export interface SquareAttempt {
+  session_id: string;
+  mode: SquareMode;
+  orientation: Side;
+  target: string;
+  answer: string | null;
+  correct: boolean;
+  ms: number;
+}
+
+export interface SquareStat {
+  target: string;
+  attempts: number;
+  correct: number;
+  avg_ms: number | null;
+}
+
+export interface SquareStats {
+  squares: Record<string, SquareStat>;
+  sessions: {
+    session_id: string;
+    mode: SquareMode;
+    orientation: Side;
+    started: string;
+    attempts: number;
+    correct: number;
+    avg_ms: number | null;
+  }[];
+}
+
+// ---------------------------------------------------------------- openings
+export interface OpeningStats {
+  games: number;
+  win: number;
+  draw: number;
+  loss: number;
+  score: number | null;
+  eval10: number | null;
+  n_eval10: number;
+  eval15: number | null;
+  n_eval15: number;
+  avg_loss: number | null;
+  top_names: { name: string; games: number }[];
+}
+export interface OpeningRow extends OpeningStats {
+  move: string;
+  uci: string | null;
+}
+export interface OpeningSummary {
+  white: OpeningRow[];
+  black: (OpeningStats & { opp_move: string; opp_uci: string | null; replies: OpeningRow[] })[];
+  families: Record<Side, (OpeningStats & { family: string })[]>;
+  coverage: { games: number; with_eval10: number };
+}
+export interface TreeChild {
+  uci: string;
+  san: string;
+  games: number;
+  win: number;
+  draw: number;
+  loss: number;
+  score: number | null;
+  eval10: number | null;
+  n_eval10: number;
+  win_after: number | null;
+  avg_loss: number | null;
+}
+export interface EngineInfo {
+  win: number;
+  lines: { uci: string; san: string; win: number; pv: string[] }[];
+}
+export interface TreeNode {
+  color: Side;
+  path: string[];
+  san_path: string[];
+  fen: string;
+  my_turn: boolean;
+  opening: { eco: string; name: string } | null;
+  stats: OpeningStats;
+  children: TreeChild[];
+  engine: EngineInfo | null;
+  explorer?: { total: number; moves: { uci: string; san: string; white: number; draws: number; black: number }[] };
+}
+export interface Leak {
+  color: Side;
+  path: string[];
+  san_path: string[];
+  fen: string;
+  played_san: string;
+  played_uci: string;
+  best_san: string;
+  best_uci: string;
+  times_played: number;
+  times_reached: number;
+  avg_loss: number;
+  win_before: number | null;
+  win_after: number | null;
+  opening: string;
+  game_ids: string[];
+  move_number: number;
+  repeated: boolean;
+}
+export interface SetupInfo {
+  name: string;
+  lines: string[];
+  plans: string;
+  load: "low" | "medium" | "high";
+  style: string[];
+}
+export interface Candidate {
+  uci: string;
+  san: string;
+  overall: number | null;
+  components: Partial<Record<"sound" | "results" | "fit" | "load", number>>;
+  engine_win: number | null;
+  explorer: { games: number; score: number | null } | null;
+  mine: TreeChild | undefined | null;
+  is_current: boolean;
+  why: string[];
+  adopted: boolean;
+  setups: SetupInfo[];
+}
+export interface Suggestions {
+  node: TreeNode;
+  my_turn: boolean;
+  candidates: Candidate[];
+  explorer_available?: boolean;
+  current?: string | null;
+}
+export interface RepertoireItem {
+  id: number;
+  color: Side;
+  path: string;
+  san_line: string;
+  name: string | null;
+  source: "adopted" | "current";
+  note: string | null;
+  created_at: string;
+}
+
+export function filterQuery(f: Filters): string {
+  const p = new URLSearchParams();
+  if (f.dateFrom) p.set("date_from", f.dateFrom);
+  if (f.dateTo) p.set("date_to", f.dateTo);
+  f.speeds.forEach((s) => p.append("speed", s));
+  f.timeControls.forEach((t) => p.append("tc", t));
+  if (f.ratedOnly) p.set("rated_only", "true");
+  return p.toString();
+}
+
+async function get<T>(path: string): Promise<T> {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`);
+  return r.json();
+}
+
+const withFilters = (base: string, f: Filters, extra: Record<string, string> = {}) => {
+  const q = new URLSearchParams(filterQuery(f));
+  Object.entries(extra).forEach(([k, v]) => q.set(k, v));
+  return `${base}?${q}`;
+};
+
+export const api = {
+  openingSummary: (f: Filters) => get<OpeningSummary>(withFilters("/api/openings/summary", f)),
+  openingTree: (color: Side, path: string[], f: Filters) =>
+    get<TreeNode>(withFilters("/api/openings/tree", f, { color, path: path.join(",") })),
+  openingLeaks: (f: Filters) => get<Leak[]>(withFilters("/api/openings/leaks", f)),
+  openingSuggestions: (color: Side, path: string[], f: Filters) =>
+    get<Suggestions>(withFilters("/api/openings/suggestions", f, { color, path: path.join(",") })),
+  repertoire: () => get<RepertoireItem[]>("/api/repertoire"),
+  addRepertoire: (item: { color: Side; path: string[]; name?: string; source?: "adopted" | "current"; note?: string }) =>
+    send<{ ok: boolean; san_line: string; name: string | null }>("POST", "/api/repertoire", item),
+  deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),
+  meta: () => get<Meta>("/api/meta"),
+  gamesSummary: (f: Filters) => get<GamesSummary>(`/api/games/summary?${filterQuery(f)}`),
+  squareStats: (mode?: SquareMode, orientation?: Side) => {
+    const p = new URLSearchParams();
+    if (mode) p.set("mode", mode);
+    if (orientation) p.set("orientation", orientation);
+    return get<SquareStats>(`/api/squares/stats?${p}`);
+  },
+  saveSquareAttempts: async (attempts: SquareAttempt[]) => {
+    const r = await fetch("/api/squares/attempts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(attempts),
+    });
+    if (!r.ok) throw new Error(`save failed: ${r.status}`);
+    return r.json() as Promise<{ saved: number }>;
+  },
+};

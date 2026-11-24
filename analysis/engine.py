@@ -1,0 +1,192 @@
+"""Background Stockfish analysis of every position in the DB.
+
+Usage:
+    python -m analysis.engine                  # analyse everything not yet cached
+    python -m analysis.engine --workers 3 --nodes 1000000
+    python -m analysis.engine --status         # print progress and exit
+
+Resumable: results are cached per position (EPD); stopping and restarting only loses in-flight work.
+Most recent games are analysed first, so reports become useful early.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import queue
+import threading
+import time
+
+import chess
+import chess.engine
+
+from analysis.common import STOCKFISH, connect
+
+
+def pending_positions(con) -> list[str]:
+    """Positions without an eval, ordered by the most recent game they occur in."""
+    rows = con.execute(
+        """
+        WITH pos AS (
+            SELECT m.epd_before AS epd, g.date AS date FROM moves m JOIN games g ON g.id = m.game_id
+            UNION ALL
+            SELECT final_epd, date FROM games
+        )
+        SELECT epd, MAX(date) AS d FROM pos
+        WHERE epd NOT IN (SELECT epd FROM evals)
+           -- quick single-line evals made on demand by the app get redone at full strength
+           OR epd IN (SELECT epd FROM evals WHERE best_uci IS NOT NULL AND json_array_length(multipv) < 2)
+        GROUP BY epd ORDER BY d DESC
+        """
+    ).fetchall()
+    return [r["epd"] for r in rows]
+
+
+def status(con) -> dict:
+    total = con.execute(
+        "SELECT COUNT(*) FROM (SELECT epd_before FROM moves UNION SELECT final_epd FROM games)"
+    ).fetchone()[0]
+    done = con.execute("SELECT COUNT(*) FROM evals").fetchone()[0]
+    return {"done": done, "total": total, "pct": round(100 * done / total, 1) if total else 0.0}
+
+
+def _score(pov_score: chess.engine.PovScore) -> tuple[int | None, int | None]:
+    s = pov_score.white()
+    return s.score(), s.mate()
+
+
+def analyse_epd(eng: chess.engine.SimpleEngine, epd: str, nodes: int, multipv: int) -> tuple:
+    """One position → a row for the evals table."""
+    name = eng.id.get("name", "stockfish")
+    board = chess.Board()
+    board.set_epd(epd)
+    if board.is_game_over():
+        if board.is_checkmate():   # side to move is mated
+            return (epd, None, -1 if board.turn == chess.WHITE else 1, None, "[]", 0, 0, name)
+        return (epd, 0, None, None, "[]", 0, 0, name)
+    infos = eng.analyse(board, chess.engine.Limit(nodes=nodes), multipv=multipv)
+    lines = []
+    for info in infos:
+        if "pv" not in info:
+            continue
+        cp, mate = _score(info["score"])
+        lines.append({"uci": info["pv"][0].uci(), "cp": cp, "mate": mate,
+                      "pv": [m.uci() for m in info["pv"][:12]]})
+    top = infos[0]
+    cp, mate = _score(top["score"])
+    return (epd, cp, mate, lines[0]["uci"] if lines else None, json.dumps(lines),
+            top.get("nodes", 0), top.get("depth", 0), name)
+
+
+def worker(jobs: queue.Queue, results: queue.Queue, nodes: int, multipv: int, hash_mb: int) -> None:
+    eng = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
+    eng.configure({"Threads": 1, "Hash": hash_mb})
+    try:
+        while (epd := jobs.get()) is not None:
+            results.put(analyse_epd(eng, epd, nodes, multipv))
+    finally:
+        eng.quit()
+
+
+# ------------------------------------------------------------------ on-demand analysis (used by the API)
+_live_engine: chess.engine.SimpleEngine | None = None
+_live_lock = threading.Lock()
+
+
+def close_live_engine() -> None:
+    """Stop the on-demand engine (called on server shutdown so reloads don't hang)."""
+    global _live_engine
+    with _live_lock:
+        if _live_engine is not None:
+            try:
+                _live_engine.quit()
+            except Exception:
+                pass
+            _live_engine = None
+
+
+def ensure_evals(con, epds: list[str], nodes: int = 1_000_000, multipv: int = 3) -> int:
+    """Analyse any of `epds` not yet in the cache (same settings as the batch job). Returns how many ran."""
+    global _live_engine
+    wanted = list(dict.fromkeys(epds))
+    if not wanted:
+        return 0
+    have = set()
+    for epd, n_lines, best in con.execute(
+            f"SELECT epd, json_array_length(multipv), best_uci FROM evals WHERE epd IN ({','.join('?' * len(wanted))})",
+            wanted):
+        b = chess.Board()
+        b.set_epd(epd)
+        # good enough if terminal, or it has as many lines as asked for (or as there are legal moves)
+        if best is None or n_lines >= min(multipv, b.legal_moves.count()):
+            have.add(epd)
+    missing = [e for e in wanted if e not in have]
+    if not missing:
+        return 0
+    with _live_lock:
+        if _live_engine is None:
+            _live_engine = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
+            _live_engine.configure({"Threads": 2, "Hash": 64})
+        rows = [analyse_epd(_live_engine, e, nodes, multipv) for e in missing]
+    con.executemany("INSERT OR REPLACE INTO evals (epd,cp,mate,best_uci,multipv,nodes,depth,engine) "
+                    "VALUES (?,?,?,?,?,?,?,?)", rows)
+    con.commit()
+    return len(rows)
+
+
+def run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:
+    con = connect()
+    todo = pending_positions(con)
+    st = status(con)
+    print(f"{st['done']}/{st['total']} cached; {len(todo)} to analyse "
+          f"with {workers} workers @ {nodes:,} nodes", flush=True)
+    if not todo:
+        return
+
+    jobs: queue.Queue = queue.Queue()
+    results: queue.Queue = queue.Queue()
+    for epd in todo:
+        jobs.put(epd)
+    for _ in range(workers):
+        jobs.put(None)
+    threads = [threading.Thread(target=worker, args=(jobs, results, nodes, multipv, hash_mb), daemon=True)
+               for _ in range(workers)]
+    for t in threads:
+        t.start()
+
+    start, written = time.time(), 0
+    while written < len(todo):
+        try:
+            row = results.get(timeout=5)
+        except queue.Empty:
+            if not any(t.is_alive() for t in threads):
+                break
+            continue
+        con.execute("INSERT OR REPLACE INTO evals (epd,cp,mate,best_uci,multipv,nodes,depth,engine) "
+                    "VALUES (?,?,?,?,?,?,?,?)", row)
+        written += 1
+        if written % 25 == 0:
+            con.commit()
+        if written % 250 == 0:
+            rate = written / (time.time() - start)
+            eta_min = (len(todo) - written) / rate / 60
+            print(f"{written}/{len(todo)}  {rate:.1f} pos/s  ETA {eta_min:.0f} min", flush=True)
+    con.commit()
+    print(f"Finished: {written} positions in {(time.time() - start) / 60:.1f} min", flush=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--workers", type=int, default=3, help="parallel single-thread engines")
+    ap.add_argument("--nodes", type=int, default=1_000_000, help="node budget per position")
+    ap.add_argument("--multipv", type=int, default=3)
+    ap.add_argument("--hash", type=int, default=128, help="MB hash per engine")
+    ap.add_argument("--status", action="store_true")
+    a = ap.parse_args()
+    if a.status:
+        print(status(connect()))
+        return
+    run(a.workers, a.nodes, a.multipv, a.hash)
+
+
+if __name__ == "__main__":
+    main()

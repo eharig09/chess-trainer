@@ -1,0 +1,55 @@
+# Chess Trainer
+
+A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](PLAN.md) for the roadmap.
+
+## Layout
+| Path | What |
+|---|---|
+| `data/raw/` | Lichess PGN exports |
+| `data/trainer.db` | SQLite: games, moves, engine evals, training history |
+| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client) |
+| `data/ref/openings/` | Lichess chess-openings dataset (CC0) used for opening names |
+| `server/` | FastAPI API (`main.py`, `openings_api.py`) + shared game filter (`filters.py`) |
+| `web/` | React + Vite front end |
+| `engines/stockfish.exe` | Stockfish 19 (not committed) |
+
+## First-time setup
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+cd web; npm install; cd ..
+# Download Stockfish (Windows x86-64) from https://stockfishchess.org/download/ into engines\stockfish.exe
+```
+
+## Everyday commands (run from the project root)
+```powershell
+# Import new PGNs placed in data\raw\ (already-imported games are skipped)
+.venv\Scripts\python -m analysis.ingest
+
+# Engine analysis. Resumable and cached per position; safe to stop with Ctrl+C.
+.venv\Scripts\python -m analysis.engine --workers 3       # use fewer workers to keep the laptop cooler
+.venv\Scripts\python -m analysis.engine --status
+
+# Run the app (serves the built web UI too) → http://127.0.0.1:8000
+cd web; npm run build; cd ..
+.venv\Scripts\python -m uvicorn server.main:app --port 8000
+
+# Re-label opening names (after updating data/ref/openings/*.tsv)
+.venv\Scripts\python -m analysis.names
+
+# Front-end development with hot reload → http://localhost:5173 (proxies /api to :8000)
+cd web; npm run dev
+```
+
+## Optional: compare with players at your rating
+The Lichess Opening Explorer requires a (free) personal API token. Create one at
+https://lichess.org/account/oauth/token (no scopes needed) and put it in a `.env` file in the project root:
+```
+LICHESS_TOKEN=lip_xxxxxxxxxxxxxxxx
+```
+Restart the server. The opening explorer and suggestions will then show how 1200–1600 rated players score
+with each move (blitz + rapid). Responses are cached in the database, so each position is fetched once.
+Without a token, suggestions use the engine and your own games only.
+
+## Notes
+- `uvicorn --reload` can hang on Windows when started from a background shell; restart the server manually instead.

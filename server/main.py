@@ -1,0 +1,116 @@
+"""FastAPI app: serves analysis results and records training progress.
+
+Dev:  .venv/Scripts/python -m uvicorn server.main:app --reload --port 8000
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from analysis import explorer
+from analysis.common import ROOT
+from analysis.engine import close_live_engine, status as engine_status
+from server.deps import db
+from server.filters import GameFilter, game_filter
+from server.openings_api import router as openings_router
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs
+
+
+app = FastAPI(title="Chess Trainer", lifespan=lifespan)
+app.include_router(openings_router)
+
+
+# ---------------------------------------------------------------- meta / filters
+@app.get("/api/meta")
+def meta(con=Depends(db)):
+    """Everything the UI needs to build filter controls, plus engine progress."""
+    dr = con.execute("SELECT MIN(date), MAX(date), COUNT(*) FROM games").fetchone()
+    speeds = con.execute("SELECT speed, COUNT(*) n FROM games GROUP BY speed ORDER BY n DESC").fetchall()
+    tcs = con.execute(
+        "SELECT time_control, speed, COUNT(*) n FROM games GROUP BY time_control ORDER BY n DESC"
+    ).fetchall()
+    years = con.execute("SELECT substr(date,1,4) y, COUNT(*) n FROM games GROUP BY y ORDER BY y").fetchall()
+    return {
+        "games": dr[2],
+        "date_min": dr[0],
+        "date_max": dr[1],
+        "years": [dict(r) for r in years],
+        "speeds": [dict(r) for r in speeds],
+        "time_controls": [dict(r) for r in tcs],
+        "engine": engine_status(con),
+        "explorer": explorer.token() is not None,
+    }
+
+
+@app.get("/api/games/summary")
+def games_summary(f: GameFilter = Depends(game_filter), con=Depends(db)):
+    where, params = f.where()
+    rows = con.execute(
+        f"SELECT my_color, result, COUNT(*) n FROM games g WHERE {where} GROUP BY my_color, result", params
+    ).fetchall()
+    out = {c: {"win": 0, "draw": 0, "loss": 0} for c in ("white", "black")}
+    for r in rows:
+        if r["result"] in out[r["my_color"]]:
+            out[r["my_color"]][r["result"]] = r["n"]
+    return out
+
+
+# ---------------------------------------------------------------- square trainer
+class SquareAttempt(BaseModel):
+    session_id: str
+    mode: str = Field(pattern="^(find|name|color)$")
+    orientation: str = Field(pattern="^(white|black)$")
+    target: str = Field(pattern="^[a-h][1-8]$")
+    answer: str | None = None
+    correct: bool
+    ms: int = Field(ge=0, le=600_000)
+
+
+@app.post("/api/squares/attempts")
+def add_square_attempts(attempts: list[SquareAttempt], con=Depends(db)):
+    con.executemany(
+        "INSERT INTO square_attempts (session_id, mode, orientation, target, answer, correct, ms) "
+        "VALUES (?,?,?,?,?,?,?)",
+        [(a.session_id, a.mode, a.orientation, a.target, a.answer, int(a.correct), a.ms) for a in attempts],
+    )
+    con.commit()
+    return {"saved": len(attempts)}
+
+
+@app.get("/api/squares/stats")
+def square_stats(mode: str | None = None, orientation: str | None = None, days: int | None = None,
+                 con=Depends(db)):
+    """Per-square accuracy and speed, plus recent session history."""
+    cond, params = ["1=1"], []
+    if mode:
+        cond.append("mode = ?"); params.append(mode)
+    if orientation:
+        cond.append("orientation = ?"); params.append(orientation)
+    if days:
+        cond.append("ts >= datetime('now', ?)"); params.append(f"-{days} days")
+    where = " AND ".join(cond)
+    squares = con.execute(
+        f"""SELECT target, COUNT(*) attempts, SUM(correct) correct,
+                   CAST(AVG(CASE WHEN correct THEN ms END) AS INTEGER) avg_ms
+            FROM square_attempts WHERE {where} GROUP BY target""", params
+    ).fetchall()
+    sessions = con.execute(
+        f"""SELECT session_id, mode, orientation, MIN(ts) started, COUNT(*) attempts, SUM(correct) correct,
+                   CAST(AVG(CASE WHEN correct THEN ms END) AS INTEGER) avg_ms
+            FROM square_attempts WHERE {where}
+            GROUP BY session_id ORDER BY started DESC LIMIT 30""", params
+    ).fetchall()
+    return {"squares": {r["target"]: dict(r) for r in squares}, "sessions": [dict(r) for r in sessions]}
+
+
+# ---------------------------------------------------------------- production build of the web app
+_dist = ROOT / "web" / "dist"
+if _dist.exists():
+    app.mount("/", StaticFiles(directory=_dist, html=True), name="web")

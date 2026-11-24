@@ -1,30 +1,33 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
-import { Endgames } from "./features/endgames/Endgames";
-import { Openings } from "./features/openings/Openings";
 import { PlanHub } from "./features/plan/PlanHub";
-import { GamesRoute } from "./features/review/GamesList";
-import { Journal } from "./features/review/Journal";
-import { SquareTrainer } from "./features/squares/SquareTrainer";
-import { Tactics } from "./features/tactics/Tactics";
-import { Think } from "./features/think/Think";
-import { Themes } from "./features/themes/Themes";
+
+// every page except the home page loads its code on first visit
+const Endgames = lazy(() => import("./features/endgames/Endgames").then((m) => ({ default: m.Endgames })));
+const Openings = lazy(() => import("./features/openings/Openings").then((m) => ({ default: m.Openings })));
+const GamesRoute = lazy(() => import("./features/review/GamesList").then((m) => ({ default: m.GamesRoute })));
+const Journal = lazy(() => import("./features/review/Journal").then((m) => ({ default: m.Journal })));
+const SquareTrainer = lazy(() => import("./features/squares/SquareTrainer").then((m) => ({ default: m.SquareTrainer })));
+const Tactics = lazy(() => import("./features/tactics/Tactics").then((m) => ({ default: m.Tactics })));
+const Think = lazy(() => import("./features/think/Think").then((m) => ({ default: m.Think })));
+const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
 type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames";
 
-const NAV: { id: Route; label: string; ready: boolean }[] = [
-  { id: "plan", label: "My plan", ready: true },
-  { id: "games", label: "Games", ready: true },
-  { id: "journal", label: "Error journal", ready: true },
-  { id: "overview", label: "Overview", ready: true },
-  { id: "squares", label: "Squares", ready: true },
-  { id: "openings", label: "Openings", ready: true },
-  { id: "tactics", label: "Tactics", ready: true },
-  { id: "think", label: "Think & calculate", ready: true },
-  { id: "themes", label: "Positional themes", ready: true },
-  { id: "endgames", label: "Endgames", ready: true },
+const NAV: { id: Route; label: string; group: string }[] = [
+  { id: "plan", label: "My plan", group: "" },
+  { id: "games", label: "Games", group: "Review" },
+  { id: "journal", label: "Error journal", group: "Review" },
+  { id: "tactics", label: "Tactics", group: "Train" },
+  { id: "think", label: "Think & calculate", group: "Train" },
+  { id: "endgames", label: "Endgames", group: "Train" },
+  { id: "squares", label: "Squares", group: "Train" },
+  { id: "openings", label: "Openings", group: "Study" },
+  { id: "themes", label: "Positional themes", group: "Study" },
+  { id: "overview", label: "Overview", group: "Stats" },
 ];
+const TITLES: Record<Route, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label])) as Record<Route, string>;
 
 const routeFromHash = (): Route => {
   const h = window.location.hash.replace("#/", "").split(/[/?]/)[0] as Route;
@@ -52,19 +55,25 @@ export default function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  useEffect(() => { document.title = `${TITLES[route]} · Chess Trainer`; }, [route]);
   const { meta, offline } = useMeta();
+  let lastGroup = "";
 
   return (
     <FilterProvider>
       <div className="shell">
         <nav className="nav">
           <div className="brand">♞ Trainer</div>
-          {NAV.map((n) => (
-            <a key={n.id} href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined}>
-              {n.label}
-              {!n.ready && <small className="soon">soon</small>}
-            </a>
-          ))}
+          {NAV.map((n) => {
+            const head = n.group && n.group !== lastGroup ? n.group : null;
+            lastGroup = n.group;
+            return (
+              <div key={n.id} className="nav-item">
+                {head && <span className="nav-group">{head}</span>}
+                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined}>{n.label}</a>
+              </div>
+            );
+          })}
           <div className="nav-foot">
             {offline ? (
               <span className="muted small">API offline</span>
@@ -74,6 +83,7 @@ export default function App() {
           </div>
         </nav>
         <main>
+          <Suspense fallback={<p className="muted">Loading…</p>}>
           {route === "plan" && <PlanHub />}
           {route === "games" && <GamesRoute />}
           {route === "journal" && <Journal />}
@@ -84,6 +94,7 @@ export default function App() {
           {route === "think" && <Think />}
           {route === "themes" && <Themes />}
           {route === "endgames" && <Endgames />}
+          </Suspense>
         </main>
       </div>
     </FilterProvider>

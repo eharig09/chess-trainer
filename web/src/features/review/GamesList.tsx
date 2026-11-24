@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type GameListRow } from "../../api";
 import { formatTc } from "../../filters";
+import { shortDate } from "../../lib/format";
 import { GameReview } from "./GameReview";
 
 /** #/games → list, #/games/<id> → review */
@@ -60,13 +61,13 @@ export function GamesList() {
               const st = g.review_status ? STATUS[g.review_status] : null;
               return (
                 <tr key={g.id}>
-                  <td>{g.date}</td>
+                  <td className="date">{shortDate(g.date)}</td>
                   <td>{formatTc(g.time_control)} <span className="muted small">{g.speed}</span>{g.serious ? <span className="tag info">serious</span> : null}</td>
                   <td>{g.opponent} {g.opp_elo ? <span className="muted small">({g.opp_elo})</span> : null} <span className="muted small">· {g.my_color}</span></td>
                   <td className="small">{g.opening ?? "–"}</td>
                   <td>{g.result}{g.termination === "Time forfeit" ? <span className="muted small"> (time)</span> : null}</td>
                   <td>{st ? <span className={`badge ${st.cls}`}>{st.label}</span> : <span className="muted small">–</span>}</td>
-                  <td><a href={`#/games/${g.id}`}>{g.review_status === "done" ? "Open" : "Review"} →</a></td>
+                  <td className="nowrap"><a href={`#/games/${g.id}`}>{g.review_status === "done" ? "Open" : "Review"} →</a></td>
                 </tr>
               );
             })}

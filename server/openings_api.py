@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from analysis import explorer, openings
 from analysis.engine import ensure_evals
+from server.cache import cached
 from server.deps import db
 from server.filters import GameFilter, game_filter
 
@@ -33,7 +34,7 @@ def _color(color: str) -> str:
 
 @router.get("/openings/summary")
 def opening_summary(f: GameFilter = Depends(game_filter), con=Depends(db)):
-    return openings.summary(_games(con, f))
+    return cached(con, "openings.summary", vars(f), lambda: openings.summary(_games(con, f)))
 
 
 @router.get("/openings/tree")
@@ -55,7 +56,8 @@ def opening_tree(color: str, path: str = "", f: GameFilter = Depends(game_filter
 
 @router.get("/openings/leaks")
 def opening_leaks(color: str | None = None, f: GameFilter = Depends(game_filter), con=Depends(db)):
-    return openings.leaks(_games(con, f, _color(color) if color else None))
+    return cached(con, "openings.leaks", [vars(f), color],
+                  lambda: openings.leaks(_games(con, f, _color(color) if color else None)))
 
 
 @router.get("/openings/suggestions")

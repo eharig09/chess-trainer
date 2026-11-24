@@ -118,12 +118,16 @@ export function PlanHub() {
           <span className="tile-num">{ov.ratings.puzzle_start}</span>
           <span className="muted small">from your plan</span>
         </div>
-        <div className="tile">
-          <span className="tile-label">Engine analysis</span>
-          <span className="tile-num small-num">{ov.engine_running ? "Running" : "Idle"}</span>
-          <span className="muted small">new games are analysed automatically</span>
-        </div>
+        {ov.engine_running && (
+          <div className="tile">
+            <span className="tile-label">Engine analysis</span>
+            <span className="tile-num small-num">Running</span>
+            <span className="muted small">new games are being analysed</span>
+          </div>
+        )}
       </div>
+
+      <DueToday />
 
       <div className="plan-grid">
         <div className="card today">
@@ -394,6 +398,32 @@ function Tracker({ rows, current, onToggle }: { rows: TrackerRow[]; current: num
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Everything waiting today, across the app, one click away. */
+function DueToday() {
+  const [q, setQ] = useState<Awaited<ReturnType<typeof api.planQueue>> | null>(null);
+  useEffect(() => { api.planQueue().then(setQ).catch(() => setQ(null)); }, []);
+  if (!q) return null;
+  const items = [
+    { n: q.unreviewed.length, label: "serious games to review", href: q.unreviewed[0] ? `#/games/${q.unreviewed[0].id}` : "#/games" },
+    { n: q.tactics, label: "puzzles due", href: "#/tactics/due" },
+    { n: q.journal, label: "journal cards due", href: "#/journal" },
+    { n: q.endgames, label: "endgame tests due", href: "#/endgames" },
+    { n: q.repertoire.black + q.repertoire.white, label: "repertoire lines to drill", href: "#/openings/repertoire" },
+  ];
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Due today</h2>
+      <ul className="due-today">
+        {items.map((it) => (
+          <li key={it.label}>
+            <a href={it.href} className={it.n ? "" : "zero"}><span className="n">{it.n}</span><span className="small">{it.label}</span></a>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

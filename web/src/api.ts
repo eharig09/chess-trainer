@@ -589,6 +589,8 @@ export const api = {
     first_uci: string | null; seconds: number; line_text: string | null; motif_guess: string | null; hints: number }) =>
     send<PuzzleAttemptResult>("POST", `/api/tactics/puzzle/${id}/attempt`, a),
   plan: () => get<PlanOverview>("/api/plan"),
+  planQueue: () => get<{ tactics: number; endgames: number; journal: number; repertoire: Record<Side, number>;
+    unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[] }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),
   planMeasures: () => get<Record<"baseline" | "since_all" | "since_serious", PlanMeasures>>("/api/plan/measures"),

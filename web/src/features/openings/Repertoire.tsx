@@ -4,6 +4,7 @@ import { api, type RepertoireItem, type RepGame, type RepNote, type Side } from 
 import { LineControls, MoveTree } from "../../components/MoveTree";
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
 import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
+import { shortDate } from "../../lib/format";
 import { useLines } from "../../lib/useLines";
 import { RepertoireDrill } from "./RepertoireDrill";
 
@@ -191,7 +192,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               <tbody>
                 {games.map((g) => (
                   <tr key={g.id}>
-                    <td className="small">{g.date}</td>
+                    <td className="small date">{shortDate(g.date)}</td>
                     <td className="small">{g.opponent} <span className="muted">({g.my_color})</span></td>
                     <td className="small">{EXIT_TEXT[g.exit.kind]?.(g) ?? g.exit.kind}</td>
                     <td>{g.exit.noted ? <span className="badge good">✓ noted</span>

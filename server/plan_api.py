@@ -1,7 +1,7 @@
 """Study-plan hub: today's task, weekly targets with progress from my games, review sheet, measures, Lichess sync."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from analysis import engine, plan
 from analysis.common import SERIOUS_SQL
 from analysis.sync import sync as lichess_sync
+from server.cache import cached
 from server.deps import db
 
 router = APIRouter(prefix="/api")
@@ -78,7 +79,10 @@ def plan_tracker(con=Depends(db)):
 @router.get("/plan/measures")
 def plan_measures(con=Depends(db)):
     s = plan.ensure_initialized(con)
-    start = s["start_date"]
+    return cached(con, "plan.measures", s["start_date"], lambda: _measures(con, s["start_date"]))
+
+
+def _measures(con, start: str) -> dict:
     before_ids = [r[0] for r in con.execute(
         "SELECT id FROM games WHERE date < ? ORDER BY date DESC, utc_time DESC LIMIT 50", (start,))]
     baseline = plan.measures(con, f"g.id IN ({','.join('?' * len(before_ids))})", before_ids) if before_ids else {"games": 0}
@@ -135,3 +139,23 @@ def plan_setting(si: SettingIn, con=Depends(db)):
 @router.post("/sync")
 def sync_now(con=Depends(db)):
     return lichess_sync(con)
+
+
+@router.get("/plan/queue")
+def plan_queue(con=Depends(db)):
+    """Everything waiting for me today, across the app (for the 'Due today' card)."""
+    today = date.today().isoformat()
+    one = lambda sql, *a: con.execute(sql, a).fetchone()[0] or 0
+    rep_due = {c: one("""SELECT COUNT(*) FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
+                         WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", c, today) for c in ("white", "black")}
+    since = (date.today() - timedelta(days=14)).isoformat()
+    unreviewed = [dict(r) for r in con.execute(
+        f"""SELECT g.id, g.date, g.opponent, g.my_color, g.result FROM games g LEFT JOIN game_reviews r ON r.game_id = g.id
+            WHERE {SERIOUS_SQL} AND g.date >= ? AND (r.status IS NULL OR r.status != 'done') ORDER BY g.date DESC""", (since,))]
+    return {
+        "tactics": one("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", today),
+        "endgames": one("SELECT COUNT(*) FROM endgame_review WHERE due <= ?", today),
+        "journal": one("SELECT COUNT(*) FROM journal WHERE due IS NOT NULL AND due <= ?", today),
+        "repertoire": rep_due,
+        "unreviewed": unreviewed,
+    }

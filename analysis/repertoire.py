@@ -49,11 +49,17 @@ def rep_index(con, color: str) -> dict:
     return {"pos": pos}
 
 
-def game_exit(con, game_id: str) -> dict:
+def game_exit(con, game_id: str, indexes: dict | None = None) -> dict:
+    """Where the game left my lines. Pass `indexes` (color -> rep_index) to reuse them across many games."""
     g = con.execute("SELECT id, my_color FROM games WHERE id=?", (game_id,)).fetchone()
     if not g:
         return {"kind": "unknown"}
-    idx = rep_index(con, g["my_color"])
+    if indexes is not None:
+        if g["my_color"] not in indexes:
+            indexes[g["my_color"]] = rep_index(con, g["my_color"])
+        idx = indexes[g["my_color"]]
+    else:
+        idx = rep_index(con, g["my_color"])
     if not idx["pos"]:
         return {"kind": "no_repertoire", "color": g["my_color"]}
     moves = con.execute("SELECT ply, san, uci, epd_before, fen_before, is_mine FROM moves WHERE game_id=? ORDER BY ply",

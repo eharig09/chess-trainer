@@ -116,7 +116,7 @@ def books(con=Depends(db)):
     mine = [_mine_study(r) for r in con.execute("SELECT * FROM endgame_mine ORDER BY date DESC")]
     out.append({"id": "mine", "title": "From my games",
                 "description": "Endings from your own games where the result slipped away. "
-                               "Grows as the engine analysis finishes (run analysis.endgames again).",
+                               "New ones are added automatically after each sync and engine pass.",
                 "studies": [_summary(s, prog) for s in mine]})
     return out
 

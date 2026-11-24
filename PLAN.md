@@ -368,6 +368,30 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - *Drill my lines*: play my side of a line from memory while the opponent follows the line. Slips show the right move. Lines are spaced 1/3/7/16/35/80 days.
 - The plan's weekly "repertoire review" counts days with a note added or a line drilled.
 
+**Built: variety, fixes and polish (2026-11-24)**
+- *Endgames, "Can it be done?"* (`analysis/endgame_drills.py`): random positions per concept, each checked with the tablebase.
+  - Quizzes: can the king catch the pawn? K+P win or draw? rook pawn win or draw? queen vs 7th-rank pawn win or draw?
+  - Answers come balanced. Each explanation is drawn on the board: the pawn's square, or the key squares.
+  - "Prove it" plays the position out with the coach, starting with my move.
+  - Studies get "New position like this": square, key squares, opposition, rook pawn, Q vs pawn, both basic mates, and Lucena/Philidor on other files.
+  - Quiz days count as endgame sessions.
+- *Motif tags corrected*:
+  - forks need the forking piece to win the target
+  - pins ignore pawns and pieces forced to block a check
+  - sacrifices exclude trades and immediate recaptures
+  - deflection includes attacking a defender away
+  - discovered attacks need the uncovered piece to win material
+- *Explore other lines* after any tactics puzzle or theme position: an analysis board with the solution, my game move and engine lines.
+- *Themes*: practice pages work from a direct link or reload; a finished master game offers "Next game".
+- *Performance*:
+  - heavy reports (opening summary and leaks, plan measures) are cached until games, evals or the repertoire change: ~250 ms down to ~15 ms
+  - the repertoire games list builds its position index once: 115 ms down to 13 ms
+  - pages load on demand: the first-load script is 251 KB instead of 512 KB.
+- *UX*:
+  - grouped navigation (Review / Train / Study / Stats) that becomes a top bar on narrow screens
+  - page titles, a favicon, visible keyboard focus, short dates that don't wrap
+  - a *Due today* card on My plan: serious games to review, puzzles, journal cards, endgame tests and repertoire lines due, each one click away.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:

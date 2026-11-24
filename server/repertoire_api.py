@@ -1,0 +1,94 @@
+"""Repertoire workflow: position notes, where games left my lines, line drills."""
+from __future__ import annotations
+
+import chess
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from analysis import repertoire as rp
+from server.deps import db
+
+router = APIRouter(prefix="/api/repertoire")
+
+
+def _epd(path: list[str]) -> str:
+    b = chess.Board()
+    for u in path:
+        mv = chess.Move.from_uci(u)
+        if mv not in b.legal_moves:
+            raise HTTPException(400, f"illegal move {u}")
+        b.push(mv)
+    return b.epd()
+
+
+@router.get("/notes")
+def notes(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    rows = [dict(r) for r in con.execute(
+        """SELECT n.*, g.date game_date, g.opponent FROM repertoire_notes n LEFT JOIN games g ON g.id = n.game_id
+           WHERE n.color=? ORDER BY n.created_at""", (color,))]
+    return {"notes": rows, "fields": rp.FIELDS}
+
+
+class NoteIn(BaseModel):
+    color: str = Field(pattern="^(white|black)$")
+    path: list[str] = Field(max_length=80)
+    field: str
+    text: str = Field(min_length=1, max_length=2000)
+    game_id: str | None = None
+    ply: int | None = None
+
+
+@router.post("/notes")
+def add_note(n: NoteIn, con=Depends(db)):
+    if n.field not in rp.FIELDS:
+        raise HTTPException(400, "unknown field")
+    cur = con.execute("""INSERT INTO repertoire_notes (color, path, epd, field, text, game_id, ply) VALUES (?,?,?,?,?,?,?)""",
+                      (n.color, " ".join(n.path), _epd(n.path), n.field, n.text.strip(), n.game_id, n.ply))
+    con.commit()
+    return {"id": cur.lastrowid}
+
+
+@router.delete("/notes/{nid}")
+def delete_note(nid: int, con=Depends(db)):
+    con.execute("DELETE FROM repertoire_notes WHERE id=?", (nid,))
+    con.commit()
+    return {"ok": True}
+
+
+@router.get("/exit/{game_id}")
+def game_exit(game_id: str, con=Depends(db)):
+    e = rp.game_exit(con, game_id)
+    e["noted"] = bool(con.execute("SELECT 1 FROM repertoire_notes WHERE game_id=?", (game_id,)).fetchone())
+    e["default_field"] = rp.DEFAULT_FIELD.get(e["kind"])
+    e["fields"] = rp.FIELDS
+    return e
+
+
+@router.get("/games")
+def recent_games(limit: int = Query(15, le=60), con=Depends(db)):
+    out = []
+    for g in con.execute("""SELECT id, date, opponent, my_color, result, time_control FROM games
+                            ORDER BY date DESC, utc_time DESC LIMIT ?""", (limit,)):
+        e = rp.game_exit(con, g["id"])
+        e["noted"] = bool(con.execute("SELECT 1 FROM repertoire_notes WHERE game_id=?", (g["id"],)).fetchone())
+        out.append({**dict(g), "exit": e})
+    return out
+
+
+@router.get("/drill/next")
+def drill_next(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    r = rp.drill_next(con, color)
+    due = con.execute("""SELECT COUNT(*) FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
+                         WHERE r.color=? AND (d.due IS NULL OR d.due <= date('now'))""", (color,)).fetchone()[0]
+    return {"line": r, "due": due}
+
+
+class DrillIn(BaseModel):
+    ok: bool
+
+
+@router.post("/drill/{rep_id}")
+def drill_done(rep_id: int, d: DrillIn, con=Depends(db)):
+    if not con.execute("SELECT 1 FROM repertoire WHERE id=?", (rep_id,)).fetchone():
+        raise HTTPException(404, "no such line")
+    return rp.drill_result(con, rep_id, d.ok)

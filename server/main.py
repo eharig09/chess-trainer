@@ -23,6 +23,7 @@ from server.tactics_api import router as tactics_router
 from server.lines_api import router as lines_router
 from server.drills_api import router as drills_router
 from server.themes_api import router as themes_router
+from server.repertoire_api import router as repertoire_router
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -31,6 +32,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Chess Trainer", lifespan=lifespan)
+app.include_router(repertoire_router)
 app.include_router(openings_router)
 app.include_router(endgames_router)
 app.include_router(plan_router)

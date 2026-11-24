@@ -470,6 +470,18 @@ export interface MasterGuess {
   master_win?: number | null; guess_win?: number | null;
 }
 
+// ---------------------------------------------------------------- repertoire workflow
+export interface RepNote {
+  id: number; color: Side; path: string; epd: string; field: string; text: string; game_id: string | null;
+  ply: number | null; created_at: string; game_date: string | null; opponent: string | null;
+}
+export interface RepExit {
+  kind: "mine" | "theirs" | "line_end" | "not_covered" | "no_repertoire" | "complete" | "unknown";
+  color: Side; ply?: number; fen?: string; epd?: string; played?: string; played_uci?: string; expected?: string[];
+  rep_path?: string[] | null; names?: string[]; noted?: boolean; default_field?: string | null; fields?: Record<string, string>;
+}
+export interface RepGame { id: string; date: string; opponent: string; my_color: Side; result: string; time_control: string; exit: RepExit }
+
 export function filterQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.dateFrom) p.set("date_from", f.dateFrom);
@@ -540,6 +552,14 @@ export const api = {
   masterGuess: (id: string, ply: number, uci: string) => send<MasterGuess>("POST", `/api/masters/${id}/guess`, { ply, uci }),
   masterFinish: (id: string, b: { side: Side; guessed: number; exact: number; points: number; max_points: number; finished: boolean }) =>
     send<{ ok: boolean; counted: boolean }>("POST", `/api/masters/${id}/finish`, b),
+  repNotes: (color: Side) => get<{ notes: RepNote[]; fields: Record<string, string> }>(`/api/repertoire/notes?color=${color}`),
+  addRepNote: (b: { color: Side; path: string[]; field: string; text: string; game_id?: string | null; ply?: number | null }) =>
+    send<{ id: number }>("POST", "/api/repertoire/notes", b),
+  deleteRepNote: (id: number) => send<{ ok: boolean }>("DELETE", `/api/repertoire/notes/${id}`),
+  repExit: (gameId: string) => get<RepExit>(`/api/repertoire/exit/${gameId}`),
+  repGames: (limit = 15) => get<RepGame[]>(`/api/repertoire/games?limit=${limit}`),
+  repDrillNext: (color: Side) => get<{ line: RepertoireItem | null; due: number }>(`/api/repertoire/drill/next?color=${color}`),
+  repDrillDone: (repId: number, ok: boolean) => send<{ streak: number; due: string }>("POST", `/api/repertoire/drill/${repId}`, { ok }),
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
   saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),
   tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),
@@ -582,7 +602,7 @@ export const api = {
   openingLeaks: (f: Filters) => get<Leak[]>(withFilters("/api/openings/leaks", f)),
   openingSuggestions: (color: Side, path: string[], f: Filters) =>
     get<Suggestions>(withFilters("/api/openings/suggestions", f, { color, path: path.join(",") })),
-  repertoire: () => get<RepertoireItem[]>("/api/repertoire"),
+  repertoire: (color?: Side) => get<RepertoireItem[]>(`/api/repertoire${color ? `?color=${color}` : ""}`),
   addRepertoire: (item: { color: Side; path: string[]; name?: string; source?: "adopted" | "current"; note?: string }) =>
     send<{ ok: boolean; san_line: string; name: string | null }>("POST", "/api/repertoire", item),
   deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),

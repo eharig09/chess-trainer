@@ -6,13 +6,14 @@ import { GameReview } from "./GameReview";
 /** #/games → list, #/games/<id> → review */
 export function GamesRoute() {
   const parse = () => window.location.hash.replace(/^#\/games\/?/, "").split("?")[0];
+  const plyParam = () => Number(new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("ply")) || null;
   const [id, setId] = useState(parse);
   useEffect(() => {
     const on = () => setId(parse());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return id ? <GameReview key={id} gameId={id} /> : <GamesList />;
+  return id ? <GameReview key={id} gameId={id} initialPly={plyParam()} /> : <GamesList />;
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {

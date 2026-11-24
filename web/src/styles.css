@@ -445,3 +445,11 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .notes-card h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
 .notes { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.88rem; }
 .notes .note { margin: 0 0.3rem 0 0; color: var(--ink); font-size: inherit; }
+
+/* ---------- repertoire */
+.rep-field h4 { margin: 0.5rem 0 0.2rem; font-size: 0.88rem; color: var(--ink-2); }
+.rep-note-form { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.6rem; }
+.rep-note-form select { align-self: flex-start; }
+.mt-move.var-move { font-style: italic; color: var(--ink-2); }
+.mt-move.var-move.on { color: var(--accent-ink); }
+.repertoire .table.compact td:first-child { white-space: nowrap; }

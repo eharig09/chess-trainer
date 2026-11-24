@@ -39,14 +39,22 @@ export function useLines(opts: {
   key: string | null;            // server storage key; null = don't persist
   startFen: string;
   base?: string[];               // locked main line (the game, in a review)
+  locked?: string[][];           // more locked lines (a repertoire)
   navigate?: (p: string[]) => void;   // where keys/buttons go (default: goTo). The Explorer routes via the URL.
   keys?: boolean;
 }): Lines {
   const { key, startFen, base = [], keys = true } = opts;
-  const baseKey = base.join(",");
+  const locked = opts.locked ?? [];
+  const baseKey = base.join(",") + "|" + locked.map((l) => l.join(",")).join(";");
+  const withLocked = (t: LineTree): LineTree => {
+    let tree = t;
+    for (const l of [...locked].reverse()) tree = addPath(tree, startFen, l, true);
+    if (base.length) tree = addPath(tree, startFen, base, true);
+    return tree;
+  };
   const init = (): S => {
-    const tree = base.length ? addPath(emptyTree(), startFen, base, true) : emptyTree();
-    return { tree, line: [...base], path: [] };
+    const tree = withLocked(emptyTree());
+    return { tree, line: base.length ? [...base] : continuation(tree, []), path: [] };
   };
   const [s, setS] = useState<S>(init);
   const [loaded, setLoaded] = useState(!key);
@@ -58,12 +66,18 @@ export function useLines(opts: {
     let alive = true;
     setLoaded(!key);
     skipSave.current = true;
-    if (!key) { setS(init()); return; }
+    if (!key) {
+      setS((cur) => {
+        const fresh = init();
+        const path = nodeAt(fresh.tree, cur.path) ? cur.path : [];
+        return { ...fresh, path, line: [...path, ...continuation(fresh.tree, path)] };
+      });
+      return;
+    }
     api.getLines(key).then((stored) => {
       if (!alive) return;
       setS((cur) => {
-        let tree: LineTree = stored?.tree ?? emptyTree();
-        if (base.length) tree = addPath(tree, startFen, base, true);
+        let tree: LineTree = withLocked(stored?.tree ?? emptyTree());
         tree = addPath(tree, startFen, cur.path);
         const storedLine = stored?.line && nodeAt(tree, stored.line) ? stored.line : null;
         const line = storedLine && isPrefix(cur.path, storedLine) ? storedLine

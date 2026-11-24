@@ -1,57 +1,221 @@
-import { useEffect, useState } from "react";
-import { api, type RepertoireItem, type Side } from "../../api";
-import { formatLine } from "../../components/PieceBoard";
+import { Chess } from "chess.js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, type RepertoireItem, type RepGame, type RepNote, type Side } from "../../api";
+import { LineControls, MoveTree } from "../../components/MoveTree";
+import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
+import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
+import { useLines } from "../../lib/useLines";
+import { RepertoireDrill } from "./RepertoireDrill";
+
+const epd3 = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
+const EXIT_TEXT: Record<string, (g: RepGame) => string> = {
+  mine: (g) => `You left your lines with ${g.exit.played} (your move: ${g.exit.expected?.join(" / ")})`,
+  theirs: (g) => `Opponent left your lines with ${g.exit.played} (you prepared ${g.exit.expected?.join(" / ")})`,
+  line_end: (g) => `Your line ended; the game went on with ${g.exit.played}`,
+  not_covered: (g) => `Not covered by your lines (${g.exit.played})`,
+  no_repertoire: (g) => `No ${g.my_color} repertoire yet`,
+  complete: () => "Stayed in your lines the whole game",
+};
 
 export function Repertoire({ onExplore }: { onExplore: (color: Side, path: string[]) => void }) {
+  const [color, setColor] = useState<Side>("black");
   const [items, setItems] = useState<RepertoireItem[] | null>(null);
-  const load = () => api.repertoire().then(setItems).catch(() => setItems([]));
-  useEffect(() => {
-    load();
-  }, []);
+  const [notes, setNotes] = useState<RepNote[]>([]);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [games, setGames] = useState<RepGame[]>([]);
+  const [drill, setDrill] = useState(false);
+  const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
+    { field: "placement", text: "", game_id: null, ply: null });
+  const [msg, setMsg] = useState<string | null>(null);
 
-  const remove = async (id: number) => {
+  const loadItems = useCallback(() => api.repertoire().then(setItems).catch(() => setItems([])), []);
+  const loadNotes = useCallback(() => api.repNotes(color).then((r) => { setNotes(r.notes); setFields(r.fields); }), [color]);
+  useEffect(() => { loadItems(); api.repGames(20).then(setGames).catch(() => setGames([])); }, [loadItems]);
+  useEffect(() => { loadNotes(); }, [loadNotes]);
+
+  const mine = useMemo(() => (items ?? []).filter((i) => i.color === color), [items, color]);
+  // most-populated branch first at every step, so the main line is the one with the most lines behind it
+  const locked = useMemo(() => {
+    const paths = mine.map((i) => i.path.split(" "));
+    const count = (pre: string[]) => paths.filter((q) => isPrefix(pre, q)).length;
+    const key = (pth: string[]) => pth.map((_, k) => count(pth.slice(0, k + 1)));
+    return [...paths].sort((a, b) => {
+      const ka = key(a), kb = key(b);
+      for (let k = 0; k < Math.min(ka.length, kb.length); k++) {
+        if (a[k] !== b[k]) return kb[k] - ka[k] || (a[k] < b[k] ? -1 : 1);
+      }
+      return a.length - b.length;
+    });
+  }, [mine]);
+  const lines = useLines({ key: null, startFen: START_FEN, locked });
+  const path = lines.path;
+  const node = path.length ? (nodeAt(lines.tree, path) as LineNode | null) : null;
+  const inRep = !path.length || !!node?.locked;
+  const endsWithMine = path.length > 0 && (path.length % 2 === 1) === (color === "white");
+  const exactLines = mine.filter((i) => i.path === path.join(" "));
+  const throughLines = mine.filter((i) => isPrefix(path, i.path.split(" ")));
+  const fenNow = lines.fen;
+
+  // notes on the way to this position, plus notes on the same position reached by another move order
+  const here = notes.filter((n) => {
+    const p = n.path ? n.path.split(" ") : [];
+    if (isPrefix(p, path)) return true;
+    return epd3(fenAt(p)) === epd3(fenNow);
+  });
+  const notedPaths = useMemo(() => new Set(notes.map((n) => n.path)), [notes]);
+
+  if (drill) return <RepertoireDrill color={color} onExit={() => { setDrill(false); loadItems(); }} />;
+  if (!items) return <p className="muted">Loading…</p>;
+
+  const addLine = async () => {
+    await api.addRepertoire({ color, path, source: "current" });
+    setMsg("Added to your repertoire.");
+    loadItems();
+  };
+  const removeLine = async (id: number) => {
+    if (!window.confirm("Remove this line from your repertoire?")) return;
     await api.deleteRepertoire(id);
-    load();
+    loadItems();
+  };
+  const saveNote = async () => {
+    if (!draft.text.trim()) return;
+    await api.addRepNote({ color, path, field: draft.field, text: draft.text, game_id: draft.game_id, ply: draft.ply });
+    setDraft({ field: draft.field, text: "", game_id: null, ply: null });
+    loadNotes();
+    api.repGames(20).then(setGames);
+  };
+  const noteFromGame = (g: RepGame) => {
+    if (!g.exit.rep_path) return;
+    if (g.my_color !== color) setColor(g.my_color);
+    lines.goTo(g.exit.rep_path);
+    setDraft({ field: g.exit.default_field ?? "placement", text: "", game_id: g.id, ply: g.exit.ply ?? null,
+      hint: `${g.date} vs ${g.opponent}: ${EXIT_TEXT[g.exit.kind]?.(g) ?? ""}` });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  if (!items) return <p className="muted">Loading…</p>;
-  if (!items.length)
-    return (
-      <p className="muted">
-        Nothing here yet. Use "Adopt these lines" on a suggestion in the Report tab. Adopted lines become your opening
-        drills (coming in a later phase).
-      </p>
-    );
+  const grouped = Object.keys(fields).map((f) => ({ f, list: here.filter((n) => n.field === f) })).filter((x) => x.list.length);
+  const plyLabel = (p: string) => {
+    const parts = p ? p.split(" ") : [];
+    if (!parts.length) return "start";
+    const c = new Chess();
+    let san = "";
+    for (const u of parts) san = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san;
+    return moveLabel(parts.length, san);
+  };
 
   return (
-    <div>
-      {(["white", "black"] as Side[]).map((color) => {
-        const list = items.filter((i) => i.color === color);
-        if (!list.length) return null;
-        return (
-          <section key={color}>
-            <h2>As {color}</h2>
-            <table className="table">
-              <thead>
-                <tr><th>Line</th><th>Name</th><th>Added</th><th /></tr>
-              </thead>
+    <div className="repertoire">
+      <div className="row spread" style={{ marginBottom: "0.8rem" }}>
+        <div className="seg">
+          {(["black", "white"] as Side[]).map((c) => (
+            <button key={c} aria-pressed={color === c} onClick={() => { setColor(c); lines.goTo([]); }}>
+              As {c} ({(items ?? []).filter((i) => i.color === c).length})
+            </button>
+          ))}
+        </div>
+        <button className="primary" disabled={!mine.length} onClick={() => setDrill(true)}>Drill my {color} lines</button>
+      </div>
+
+      {color === "white" && !mine.length && (
+        <p className="callout">
+          Weeks 9–12 of your plan start with choosing one main first move as White (the plan suggests 1.e4). Play the
+          moves you want on the board and add each line here, or{" "}
+          <button className="link" onClick={() => onExplore("white", [])}>look at suggestions in the explorer</button>.
+        </p>
+      )}
+
+      <div className="explorer">
+        <div className="explorer-board">
+          <PieceBoard drawable id={`rep-${color}`} fen={fenNow} orientation={color} askPromotion
+            lastMove={path[path.length - 1] ?? null} onMove={(u) => lines.goTo([...path, u])} />
+          <LineControls lines={lines} onNav={lines.goTo} allowClear={false} />
+          <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} onSelect={lines.goTo}
+            marked={notedPaths} cellClass={(_, n) => (n.locked ? "" : "var-move")}
+            empty="No lines yet: play moves on the board and add them." />
+          <p className="small muted">Your lines are the moves in the list; a dot marks a position with notes. Play other moves to
+            try ideas (not saved until you add the line).</p>
+        </div>
+
+        <div className="explorer-side">
+          <h2 className="opening-name">{throughLines[0]?.name ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire")}</h2>
+          <p className="small">
+            {path.length ? formatLine(path.map((_, i) => lines.tree && sanAt(lines.tree, path.slice(0, i + 1))), 1) : "Start position"}
+            {" · "}{inRep ? `${throughLines.length} line${throughLines.length === 1 ? "" : "s"} through here` : "not in your repertoire"}
+          </p>
+          <div className="row wrap">
+            {!inRep && endsWithMine && <button className="primary" onClick={addLine}>Add this line to my repertoire</button>}
+            {!inRep && !endsWithMine && path.length > 0 && <span className="small muted">End the line on your own move to add it.</span>}
+            {exactLines.map((i) => <button key={i.id} className="small-btn" onClick={() => removeLine(i.id)}>Remove this line</button>)}
+            <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
+          </div>
+          {msg && <p className="small good-ink">{msg}</p>}
+
+          <div className="card">
+            <h3>Notes for this position</h3>
+            {grouped.length === 0 && <p className="small muted">No notes yet on the way to this position.</p>}
+            {grouped.map(({ f, list }) => (
+              <div key={f} className="rep-field">
+                <h4>{fields[f]}</h4>
+                <ul className="plain">
+                  {list.map((n) => (
+                    <li key={n.id}>
+                      {n.text}{" "}
+                      <span className="small muted">
+                        (at {plyLabel(n.path)}{n.game_id ? ` · from your game vs ${n.opponent}, ${n.game_date}` : ""})
+                      </span>{" "}
+                      <button className="link small" onClick={async () => { await api.deleteRepNote(n.id); loadNotes(); }}>delete</button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div className="rep-note-form">
+              {draft.hint && <p className="small hint">{draft.hint}</p>}
+              <div className="row wrap">
+                <select value={draft.field} onChange={(e) => setDraft({ ...draft, field: e.target.value })} aria-label="Note type">
+                  {Object.entries(fields).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+                <span className="small muted">for {plyLabel(path.join(" "))}</span>
+              </div>
+              <textarea rows={2} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                placeholder="e.g. Bishop to f5 before ...e6; break with ...c5 against the Advance" className="lesson-input" />
+              <button className="primary" disabled={!draft.text.trim()} onClick={saveNote}>Save note</button>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3>Where your recent games left your lines</h3>
+            <p className="small muted">The plan: after each game, review only until the position became unfamiliar and add one
+              useful note.</p>
+            <table className="table compact">
               <tbody>
-                {list.map((i) => (
-                  <tr key={i.id}>
-                    <td><code>{formatLine(i.san_line.split(" "))}</code></td>
-                    <td className="small">{i.name ?? "–"}</td>
-                    <td className="small muted">{i.created_at.slice(0, 10)}</td>
-                    <td className="row">
-                      <button className="link" onClick={() => onExplore(color, i.path.split(" "))}>Explore</button>
-                      <button className="link" onClick={() => remove(i.id)}>Remove</button>
-                    </td>
+                {games.map((g) => (
+                  <tr key={g.id}>
+                    <td className="small">{g.date}</td>
+                    <td className="small">{g.opponent} <span className="muted">({g.my_color})</span></td>
+                    <td className="small">{EXIT_TEXT[g.exit.kind]?.(g) ?? g.exit.kind}</td>
+                    <td>{g.exit.noted ? <span className="badge good">✓ noted</span>
+                      : g.exit.rep_path ? <button className="link small" onClick={() => noteFromGame(g)}>Add a note</button> : null}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </section>
-        );
-      })}
+          </div>
+        </div>
+      </div>
     </div>
   );
+}
+
+function fenAt(path: string[]): string {
+  const c = new Chess();
+  for (const u of path) {
+    try { c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
+  }
+  return c.fen();
+}
+
+function sanAt(tree: import("../../lib/lines").LineTree, p: string[]): string {
+  const n = nodeAt(tree, p) as LineNode | null;
+  return n?.san ?? "?";
 }

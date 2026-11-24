@@ -344,6 +344,31 @@ CREATE TABLE IF NOT EXISTS master_attempts (
     finished    INTEGER NOT NULL,        -- reached the end (or 20+ guesses): counts as a studied master game
     ts          TEXT DEFAULT (datetime('now'))
 );
+-- Repertoire workflow (analysis/repertoire.py): notes on positions in my lines, line drills.
+CREATE TABLE IF NOT EXISTS repertoire_notes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    color       TEXT NOT NULL,
+    path        TEXT NOT NULL,           -- space-separated UCI from the start (a path in my repertoire tree)
+    epd         TEXT NOT NULL,           -- position the note is about (transpositions share notes)
+    field       TEXT NOT NULL,           -- placement | breaks | tactics | exchanges | sidelines | reminder
+    text        TEXT NOT NULL,
+    game_id     TEXT,                    -- the game that prompted it, if any
+    ply         INTEGER,
+    created_at  TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS repertoire_drill (
+    rep_id      INTEGER PRIMARY KEY,
+    streak      INTEGER NOT NULL DEFAULT 0,
+    due         TEXT NOT NULL,
+    last_result TEXT,
+    last_ts     TEXT
+);
+CREATE TABLE IF NOT EXISTS repertoire_activity (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,           -- drill
+    ref         TEXT,
+    ts          TEXT DEFAULT (datetime('now'))
+);
 -- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
 CREATE TABLE IF NOT EXISTS analysis_lines (
     key        TEXT PRIMARY KEY,

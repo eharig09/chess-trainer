@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Mistake, type ReviewPayload, type ReviewRecord } from "../../api";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
 import { LineControls, MoveTree } from "../../components/MoveTree";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { START_FEN, type LineNode } from "../../lib/lines";
 import { useLines } from "../../lib/useLines";
+import { RepertoireCard } from "./RepertoireCard";
 import { formatTc } from "../../filters";
 
 const KINDS = [
@@ -17,7 +18,7 @@ const KINDS = [
 const fmtClock = (s: number | null) =>
   s === null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export function GameReview({ gameId }: { gameId: string }) {
+export function GameReview({ gameId, initialPly = null }: { gameId: string; initialPly?: number | null }) {
   const [data, setData] = useState<ReviewPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<ReviewRecord>>({});
@@ -45,6 +46,10 @@ export function GameReview({ gameId }: { gameId: string }) {
   const cursor = gamePly;
   const setCursor = (n: number) => lines.goTo(gameUcis.slice(0, n));
   useEffect(() => setNoteDraft(data?.notes[String(cursor)] ?? ""), [cursor, data]);
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (data && lines.loaded && initialPly !== null && !jumped.current) { jumped.current = true; setCursor(initialPly); }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <section className="page"><p className="callout">{error}</p></section>;
   if (!data) return <section className="page"><p className="muted">Loading game…</p></section>;
@@ -177,6 +182,8 @@ export function GameReview({ gameId }: { gameId: string }) {
               {draft.distrust_ply ? ` · distrust ${label(draft.distrust_ply)}` : ""}
             </p>
           </div>
+
+          <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} />
 
           {!revealed && (
             <div className="card">

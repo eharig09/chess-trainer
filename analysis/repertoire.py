@@ -1,0 +1,115 @@
+"""Repertoire workflow (plan weeks 9–12): notes per position, where each game left my repertoire, line drills.
+
+Positions are matched by EPD, so transpositions count (1.d4 c6 2.e4 d5 is my Caro-Kann). For each game:
+  mine      I played something other than my repertoire move  -> note the move to remember
+  theirs    the opponent left my lines                          -> note the sideline
+  line_end  the game followed my line to its end                 -> note the plan from there
+  not_covered / no_repertoire / complete
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import chess
+
+FIELDS = {
+    "placement": "Piece placement",
+    "breaks": "Pawn breaks",
+    "tactics": "Recurring tactics",
+    "exchanges": "Favorable exchanges",
+    "sidelines": "Sidelines",
+    "reminder": "Move to remember",
+}
+INTERVALS = [1, 3, 7, 16, 35, 80]
+
+
+def label(ply: int, san: str) -> str:
+    return f"{(ply + 1) // 2}{'.' if ply % 2 else '...'}{san}"
+
+
+def rep_index(con, color: str) -> dict:
+    """epd -> {moves: {uci: san}, path: [uci...] (first path reaching it), names: set} for every position in my lines."""
+    pos: dict[str, dict] = {}
+    for r in con.execute("SELECT path, name FROM repertoire WHERE color=?", (color,)):
+        b = chess.Board()
+        path: list[str] = []
+        for u in r["path"].split():
+            mv = chess.Move.from_uci(u)
+            if mv not in b.legal_moves:
+                break
+            e = pos.setdefault(b.epd(), {"moves": {}, "path": list(path), "names": set()})
+            e["moves"][u] = b.san(mv)
+            if r["name"]:
+                e["names"].add(r["name"])
+            b.push(mv)
+            path.append(u)
+        pos.setdefault(b.epd(), {"moves": {}, "path": list(path), "names": set()})
+        if r["name"]:
+            pos[b.epd()]["names"].add(r["name"])
+    return {"pos": pos}
+
+
+def game_exit(con, game_id: str) -> dict:
+    g = con.execute("SELECT id, my_color FROM games WHERE id=?", (game_id,)).fetchone()
+    if not g:
+        return {"kind": "unknown"}
+    idx = rep_index(con, g["my_color"])
+    if not idx["pos"]:
+        return {"kind": "no_repertoire", "color": g["my_color"]}
+    moves = con.execute("SELECT ply, san, uci, epd_before, fen_before, is_mine FROM moves WHERE game_id=? ORDER BY ply",
+                        (game_id,)).fetchall()
+    inside = False
+    for m in moves:
+        e = idx["pos"].get(m["epd_before"])
+        if e is None or not e["moves"]:
+            # inside my lines until now: the prepared line ended here; otherwise my lines never covered this game
+            return _exit("line_end" if inside else "not_covered", m, e, g, None)
+        inside = True
+        if m["uci"] in e["moves"]:
+            continue
+        return _exit("mine" if m["is_mine"] else "theirs", m, e, g, e["moves"])
+    return {"kind": "complete", "color": g["my_color"]}
+
+
+def _exit(kind: str, m, e: dict | None, g, expected: dict | None) -> dict:
+    return {"kind": kind, "color": g["my_color"], "ply": m["ply"], "fen": m["fen_before"], "epd": m["epd_before"],
+            "played": label(m["ply"], m["san"]), "played_uci": m["uci"],
+            "expected": [label(m["ply"], s) for s in (expected or {}).values()],
+            "rep_path": e["path"] if e else None, "names": sorted(e["names"]) if e else []}
+
+
+DEFAULT_FIELD = {"mine": "reminder", "theirs": "sidelines", "line_end": "placement", "not_covered": "sidelines"}
+
+
+def drill_next(con, color: str) -> dict | None:
+    today = date.today().isoformat()
+    rows = con.execute(
+        """SELECT r.*, d.streak, d.due FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
+           WHERE r.color=? ORDER BY (d.due IS NULL) DESC, d.due ASC, r.id""", (color,)).fetchall()
+    for r in rows:
+        if r["due"] is None or r["due"] <= today:
+            return dict(r)
+    return None
+
+
+def drill_result(con, rep_id: int, ok: bool) -> dict:
+    r = con.execute("SELECT streak FROM repertoire_drill WHERE rep_id=?", (rep_id,)).fetchone()
+    streak = ((r["streak"] if r else 0) + 1) if ok else 0
+    days = INTERVALS[min(streak, len(INTERVALS)) - 1] if streak else 1
+    due = (date.today() + timedelta(days=days)).isoformat()
+    con.execute("""INSERT INTO repertoire_drill (rep_id, streak, due, last_result, last_ts) VALUES (?,?,?,?,datetime('now'))
+                   ON CONFLICT(rep_id) DO UPDATE SET streak=excluded.streak, due=excluded.due,
+                   last_result=excluded.last_result, last_ts=excluded.last_ts""",
+                (rep_id, streak, due, "ok" if ok else "failed"))
+    con.execute("INSERT INTO repertoire_activity (kind, ref) VALUES ('drill', ?)", (str(rep_id),))
+    con.commit()
+    return {"streak": streak, "due": due}
+
+
+def week_repertoire(con, a: str, b: str) -> int:
+    """Days in [a, b] with repertoire work (a note added or a line drilled): the plan's 'repertoire review'."""
+    return con.execute(
+        """SELECT COUNT(DISTINCT d) FROM (
+               SELECT substr(created_at,1,10) d FROM repertoire_notes
+               UNION ALL SELECT substr(ts,1,10) FROM repertoire_activity)
+           WHERE d BETWEEN ? AND ?""", (a, b)).fetchone()[0]

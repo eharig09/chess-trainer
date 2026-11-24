@@ -343,6 +343,24 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - Plans: Slav main line, Advance Short system
 - Guess-the-move for my side: an exact guess scores 2 points; a guess within 3% of the master's move (engine) scores 1. Each move is annotated with theme notes (worst piece improved, rook to an open file or the 7th, pawn breaks, isolated or doubled pawns once the position settles, passed pawns, trades and minor-piece imbalances). Guessing 20 moves, or to the end, counts toward the weekly "master games" target.
 
+**Built: repertoire workflow (2026-11-24)**
+- *Openings → My repertoire* shows all my lines as one tree (most-populated branch as the main line).
+  - Click any move to see its notes.
+  - Play other moves to try ideas; "Add this line to my repertoire" appears once the line ends on my move.
+  - Lines can be removed.
+  - With no White repertoire yet, the White tab explains week 9's first step (choose a first move; the plan suggests 1.e4).
+- Notes attach to positions, using the plan's fields: piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines, plus "move to remember".
+  - A note applies to every position deeper in the line and to the same position reached by another move order.
+  - Noted positions get a dot.
+- Where each game left my lines (`analysis/repertoire.py`, matched by position so transpositions count):
+  - "you left your repertoire with 1...e6 (your move: 1...c6)"
+  - "opponent left your lines with 2.Nc3"
+  - "your line ended"
+  - "not covered"
+- A *Repertoire check* card in game review jumps to that position, with a one-note form whose field is chosen for the situation (sidelines / move to remember / plan). The repertoire page lists recent games with "Add a note".
+- *Drill my lines*: play my side of a line from memory while the opponent follows the line. Slips show the right move. Lines are spaced 1/3/7/16/35/80 days.
+- The plan's weekly "repertoire review" counts days with a note added or a line drilled.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
@@ -356,6 +374,6 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 3. ~~**Tactics from my own games, including puzzles that don't announce a tactic.**~~ Built (see above). Missed and allowed tactics, mixed with quiet positions where I first decide whether a tactic exists. The slow-puzzle procedure is built in (forcing moves → best defence → name the motif). Sessions count toward the weekly tactics target automatically.
 4. ~~**Thinking-routine drill and calculation worksheet.**~~ Built (see above). The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
 5. ~~**Positional themes (weeks 5–8).**~~ Built (see above). Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
-6. **Repertoire workflow (weeks 9–12).** Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
+6. ~~**Repertoire workflow (weeks 9–12).**~~ Built (see above). Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
 7. **Teaching toolkit.** A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
 8. **History track.** Seven units, each with famous games played as "guess the move".

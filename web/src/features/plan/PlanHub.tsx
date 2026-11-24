@@ -176,6 +176,7 @@ export function PlanHub() {
                     <span>
                       {k === "tactics" ? <a href="#/tactics/slow">start a session</a>
                         : k === "calc" ? <a href="#/think/calc">start a worksheet</a>
+                          : k === "master_game" ? <a href="#/themes">guess-the-move games</a>
                           : AUTO_NOTE[k] ?? (MANUAL.has(k) ? "log it here" : "")}
                     </span>
                     {MANUAL.has(k) && (

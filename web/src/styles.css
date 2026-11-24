@@ -430,3 +430,18 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 .worksheet-result p { margin: 0; }
 .mt-move .mt-mark { color: var(--good); font-weight: 700; }
 .mt-move.on .mt-mark { color: inherit; }
+
+/* ---------- positional themes */
+.theme-kinds { list-style: none; padding: 0; margin: 0 0 0.8rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.theme-kinds li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+a.button.disabled { opacity: 0.45; pointer-events: none; }
+.tiles.compact { margin: 0; }
+.tiles.compact .tile { min-width: 90px; padding: 0.5rem 0.7rem; }
+.tiles.compact .tile-num { font-size: 1.4rem; }
+.game-text { line-height: 1.7; }
+.game-text .book { color: var(--muted); }
+.game-text .cur { background: var(--accent); color: var(--accent-ink); border-radius: 4px; padding: 0 3px; }
+.notes-card { margin: 0; }
+.notes-card h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.notes { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.88rem; }
+.notes .note { margin: 0 0.3rem 0 0; color: var(--ink); font-size: inherit; }

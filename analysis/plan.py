@@ -15,6 +15,7 @@ from analysis.catalog import CATALOG
 from analysis.common import SERIOUS_SQL, win_pct
 from analysis.drills import week_calc_sessions
 from analysis.tactics import week_sessions
+from analysis.themes import week_master_games
 
 WEEKS = 16
 
@@ -230,14 +231,14 @@ def week_progress(con, start: date, week: int) -> dict:
         "SELECT DISTINCT substr(ts,1,10) FROM endgame_attempts WHERE substr(ts,1,10) BETWEEN ? AND ?", (a, b))}
     manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
     auto = {"tactics": week_sessions(con, a, b), "endgame": len(endgame_days),   # counted by the app itself
-            "calc": week_calc_sessions(con, a, b)}
+            "calc": week_calc_sessions(con, a, b), "master_game": week_master_games(con, a, b)}
     counts = {
         "serious_games": len(serious),
         "analyzed": sum(1 for g in serious if g["analyzed"]),
         "tactics": manual("tactics") + auto["tactics"],
         "calc": manual("calc") + auto["calc"],
         "endgame": auto["endgame"] + manual("endgame"),
-        "master_game": manual("master_game"),
+        "master_game": manual("master_game") + auto["master_game"],
         "repertoire": manual("repertoire"),
         "blitz_max": len(blitz_days),
         "teaching": manual("teaching"),

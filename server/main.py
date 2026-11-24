@@ -22,6 +22,7 @@ from server.review_api import router as review_router
 from server.tactics_api import router as tactics_router
 from server.lines_api import router as lines_router
 from server.drills_api import router as drills_router
+from server.themes_api import router as themes_router
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -37,6 +38,7 @@ app.include_router(review_router)
 app.include_router(tactics_router)
 app.include_router(lines_router)
 app.include_router(drills_router)
+app.include_router(themes_router)
 
 
 # ---------------------------------------------------------------- meta / filters

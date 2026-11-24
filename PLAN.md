@@ -324,6 +324,25 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - afterwards I can step through my own line on the board.
 - Worksheet sessions count toward the weekly "Calculation sessions" target at 15 minutes or 3 worksheets. Progress shows the average score per question and per part.
 
+**Built: drawings on analysis boards (2026-11-24)**
+- Right-click a square to circle it, right-drag for an arrow. Colour comes from the modifier key: Shift red, Alt blue, Shift+Alt yellow. Repeating a drawing removes it.
+- The explorer and game review save drawings per position in the variation tree. Positions with drawings get a dot in the move list, and there's a "Clear marks" button.
+- Puzzle, drill, endgame and journal boards allow drawing that isn't saved.
+
+**Built: positional themes (2026-11-24)**
+- `analysis/themes.py` has detectors for the plan's four themes, built from board features plus the cached engine lines. Positions that are already tactics puzzles are skipped. First run found:
+  - Piece activity: worst piece 17, rooks 85, development 47
+  - Pawn structure: pawn breaks 202, passed pawns 30, self-inflicted weaknesses 45
+  - Exchanges: trades when ahead 4, trades that helped the opponent 56
+  - Plans: failed conversions 48, patience/prophylaxis 172
+- You practise "find the engine's move" on each kind; the explanation and what you played in the game follow.
+- Master games come from the Lichess masters database (`analysis/masters.py`, token required), starting from Caro-Kann / Slav positions chosen per theme:
+  - Piece activity: Classical, Karpov
+  - Pawn structure: Panov IQP, Advance
+  - Exchanges: Exchange Caro, Slav Exchange
+  - Plans: Slav main line, Advance Short system
+- Guess-the-move for my side: an exact guess scores 2 points; a guess within 3% of the master's move (engine) scores 1. Each move is annotated with theme notes (worst piece improved, rook to an open file or the 7th, pawn breaks, isolated or doubled pawns once the position settles, passed pawns, trades and minor-piece imbalances). Guessing 20 moves, or to the end, counts toward the weekly "master games" target.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
@@ -336,7 +355,7 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
    I confirm the category and write a lesson. Entries become review cards.
 3. ~~**Tactics from my own games, including puzzles that don't announce a tactic.**~~ Built (see above). Missed and allowed tactics, mixed with quiet positions where I first decide whether a tactic exists. The slow-puzzle procedure is built in (forcing moves → best defence → name the motif). Sessions count toward the weekly tactics target automatically.
 4. ~~**Thinking-routine drill and calculation worksheet.**~~ Built (see above). The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
-5. **Positional themes (weeks 5–8).** Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
+5. ~~**Positional themes (weeks 5–8).**~~ Built (see above). Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
 6. **Repertoire workflow (weeks 9–12).** Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
 7. **Teaching toolkit.** A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
 8. **History track.** Seven units, each with famous games played as "guess the move".

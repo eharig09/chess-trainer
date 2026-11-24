@@ -302,6 +302,48 @@ CREATE TABLE IF NOT EXISTS drill_attempts (
     score       REAL,                    -- 0..1 overall
     detail      TEXT                     -- JSON per-step / per-part scores
 );
+-- Positional themes (analysis/themes.py): examples from my games and master games for guess-the-move.
+CREATE TABLE IF NOT EXISTS theme_examples (
+    id          TEXT PRIMARY KEY,        -- <game>-<ply>-<kind>
+    theme       TEXT NOT NULL,           -- activity | structure | exchanges | plans
+    kind        TEXT NOT NULL,
+    game_id     TEXT NOT NULL,
+    ply         INTEGER NOT NULL,
+    fen         TEXT NOT NULL,
+    best_uci    TEXT NOT NULL,
+    played_uci  TEXT NOT NULL,
+    loss        REAL,
+    note        TEXT
+);
+CREATE TABLE IF NOT EXISTS theme_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    example_id  TEXT NOT NULL,
+    uci         TEXT,
+    correct     INTEGER NOT NULL,
+    ts          TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS master_games (
+    id          TEXT PRIMARY KEY,        -- Lichess masters database id
+    theme       TEXT NOT NULL,
+    start_name  TEXT,
+    start_line  TEXT,                    -- SAN moves shown before guessing starts
+    white       TEXT, black TEXT, white_elo INTEGER, black_elo INTEGER,
+    year        INTEGER,
+    winner      TEXT,
+    pgn         TEXT,                    -- fetched when first opened
+    fetched_at  TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS master_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id     TEXT NOT NULL,
+    side        TEXT NOT NULL,
+    guessed     INTEGER NOT NULL,        -- moves guessed
+    exact       INTEGER NOT NULL,
+    points      INTEGER NOT NULL,
+    max_points  INTEGER NOT NULL,
+    finished    INTEGER NOT NULL,        -- reached the end (or 20+ guesses): counts as a studied master game
+    ts          TEXT DEFAULT (datetime('now'))
+);
 -- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
 CREATE TABLE IF NOT EXISTS analysis_lines (
     key        TEXT PRIMARY KEY,

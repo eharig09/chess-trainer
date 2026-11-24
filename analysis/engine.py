@@ -188,11 +188,12 @@ def run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:
 
 
 def _after_pass() -> None:
-    """Rebuild what depends on full-strength evals: tactics from my games, my endgame studies."""
-    from analysis import endgames, tactics
+    """Rebuild what depends on full-strength evals: tactics, theme examples, my endgame studies."""
+    from analysis import endgames, tactics, themes
     con = connect()
     try:
         print("tactics:", tactics.generate(con), flush=True)
+        print("themes:", themes.generate(con), flush=True)
         endgames.scan(con)
         print("endgame studies rescanned", flush=True)
     except Exception as exc:     # never lose the engine results over a post-processing bug

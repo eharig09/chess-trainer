@@ -442,6 +442,34 @@ export interface DrillSummary {
   routine_questions: { label: string; text: string }[];
 }
 
+// ---------------------------------------------------------------- positional themes & master games
+export interface ThemeKind { kind: string; label: string; n: number; tried: number; correct: number }
+export interface MasterGameRow {
+  id: string; theme: string; start_name: string; white: string; black: string; white_elo: number | null;
+  black_elo: number | null; year: number | null; winner: string | null; best: number | null; finished: number | null;
+}
+export interface ThemeInfo {
+  id: string; week: number; title: string; focus: string; kinds: ThemeKind[];
+  starts: { name: string; line: string }[]; masters: MasterGameRow[];
+}
+export interface ThemeExample {
+  id: string; theme: string; kind: string; label: string; fen: string; color: Side; game_id: string; ply: number;
+  game: { date: string; opponent: string; opp_elo: number | null; time_control: string; my_color: Side };
+  last_move: { uci: string; label: string } | null;
+}
+export interface ThemeAttemptResult {
+  correct: boolean; exact: boolean; san: string; best_san: string; best_uci: string; played_san: string;
+  played_uci: string; game_loss: number; loss: number; note: string;
+}
+export interface MasterMove { ply: number; san: string; uci: string; fen_before: string; notes: { theme: string; text: string }[] }
+export interface MasterGame extends Omit<MasterGameRow, "best" | "finished"> {
+  start_line: string; moves: MasterMove[]; start_ply: number; result: string; event: string; date: string;
+}
+export interface MasterGuess {
+  exact: boolean; points: number; guess_san: string; master_san: string; diff: number | null;
+  master_win?: number | null; guess_win?: number | null;
+}
+
 export function filterQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.dateFrom) p.set("date_from", f.dateFrom);
@@ -503,6 +531,15 @@ export const api = {
   drillAttempt: (b: { session_id: number | null; kind: "routine" | "calc"; game_id: string; ply: number; seconds: number;
     score: number; detail: Record<string, number> }) => send<{ ok: boolean; session: DrillSession | null }>("POST", "/api/drills/attempt", b),
   drillSummary: () => get<DrillSummary>("/api/drills/summary"),
+  themes: () => get<{ themes: ThemeInfo[]; week: number; has_token: boolean }>("/api/themes"),
+  themeExample: (theme: string, kind?: string | null) =>
+    get<ThemeExample>(`/api/themes/example?theme=${theme}${kind ? `&kind=${kind}` : ""}`),
+  themeAttempt: (id: string, uci: string) => send<ThemeAttemptResult>("POST", `/api/themes/example/${id}/attempt`, { uci }),
+  fetchMasters: (theme: string) => send<{ added: number }>("POST", `/api/themes/${theme}/masters/fetch`),
+  masterGame: (id: string) => get<MasterGame>(`/api/masters/${id}`),
+  masterGuess: (id: string, ply: number, uci: string) => send<MasterGuess>("POST", `/api/masters/${id}/guess`, { ply, uci }),
+  masterFinish: (id: string, b: { side: Side; guessed: number; exact: number; points: number; max_points: number; finished: boolean }) =>
+    send<{ ok: boolean; counted: boolean }>("POST", `/api/masters/${id}/finish`, b),
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
   saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),
   tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),

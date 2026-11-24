@@ -453,3 +453,23 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .mt-move.var-move { font-style: italic; color: var(--ink-2); }
 .mt-move.var-move.on { color: var(--accent-ink); }
 .repertoire .table.compact td:first-child { white-space: nowrap; }
+
+/* ---------- annotations, drawings, engine lines */
+.annotate { display: flex; flex-direction: column; gap: 0.45rem; }
+.annotate-head { justify-content: space-between; align-items: center; }
+.annotate textarea { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem; font: inherit; color: inherit; resize: vertical; }
+.glyphs { display: inline-flex; gap: 2px; }
+.glyph { min-width: 2.1rem; padding: 0.2rem 0.35rem; font-weight: 700; font-size: 0.85rem; }
+.glyph[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.marks-row .chip { text-transform: none; padding: 0.3rem 0.65rem; font-size: 0.85rem; }
+.line-banner { margin: 0 0 0.5rem; padding: 0.35rem 0.6rem; border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.drawing-bar { margin: 0; gap: 0.4rem; min-height: 1.6rem; align-items: center; }
+.mt-glyph { font-weight: 700; margin-left: 1px; }
+.mt-glyph.g1, .mt-glyph.g2 { color: inherit; }
+.mt-comment { color: var(--ink-2); font-size: 0.84rem; font-style: italic; margin: 0 0.35rem; }
+.mt-comment-row { color: var(--ink-2); font-size: 0.85rem; font-style: italic; padding: 0.15rem 0.6rem 0.3rem 2.8rem; }
+.engine-panel { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; }
+.engine-line { display: grid; grid-template-columns: 3.4rem 1fr; gap: 0.5rem; align-items: baseline; font-size: 0.88rem; }
+.engine-line .eval { font-weight: 700; text-align: right; }
+.engine-line .pv { display: flex; flex-wrap: wrap; gap: 0 0.3rem; }
+.pv-move { padding: 0; font-size: 0.88rem; }

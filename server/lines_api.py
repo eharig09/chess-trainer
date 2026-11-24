@@ -6,6 +6,10 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import chess
+
+from analysis.common import win_pct
+from analysis.engine import ensure_evals
 from server.deps import db
 
 router = APIRouter(prefix="/api/lines")
@@ -39,3 +43,43 @@ def put_lines(key: str, body: LinesIn, con=Depends(db)):
                 (key, tree, json.dumps(body.line)))
     con.commit()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- engine lines for an analysis board
+class AnalyseIn(BaseModel):
+    fen: str
+
+
+def _labels(board: chess.Board, pv: list[str]) -> tuple[list[str], list[str], list[str]]:
+    b, sans, labels, ucis = board.copy(), [], [], []
+    for i, u in enumerate(pv):
+        mv = chess.Move.from_uci(u)
+        if mv not in b.legal_moves:
+            break
+        san = b.san(mv)
+        n = b.fullmove_number
+        labels.append(f"{n}.{san}" if b.turn == chess.WHITE else (f"{n}...{san}" if i == 0 else san))
+        sans.append(san)
+        ucis.append(u)
+        b.push(mv)
+    return ucis, sans, labels
+
+
+@router.post("/analyse")
+def analyse(a: AnalyseIn, con=Depends(db)):
+    """Top engine lines (White's point of view) for any position; cached like every other eval."""
+    try:
+        board = chess.Board(a.fen)
+    except ValueError:
+        raise HTTPException(400, "bad FEN")
+    if board.is_game_over():
+        return {"lines": []}
+    ensure_evals(con, [board.epd()], nodes=600_000, multipv=3)
+    r = con.execute("SELECT multipv FROM evals WHERE epd=?", (board.epd(),)).fetchone()
+    out = []
+    for line in json.loads(r["multipv"] or "[]") if r else []:
+        ucis, sans, labels = _labels(board, line.get("pv", [])[:10])
+        out.append({"uci": line["uci"], "cp": line.get("cp"), "mate": line.get("mate"),
+                    "win_white": round(win_pct(line.get("cp"), line.get("mate")), 1),
+                    "pv": ucis, "pv_san": sans, "labels": labels})
+    return {"lines": out}

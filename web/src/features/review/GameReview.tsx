@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Mistake, type ReviewPayload, type ReviewRecord } from "../../api";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
+import { DrawingBar, EnginePanel, MoveAnnotation } from "../../components/Annotate";
 import { LineControls, MoveTree } from "../../components/MoveTree";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
-import { START_FEN, type LineNode } from "../../lib/lines";
+import { nodeAt, START_FEN, type LineNode } from "../../lib/lines";
+import { useDrawings } from "../../lib/useDrawings";
 import { useLines } from "../../lib/useLines";
 import { RepertoireCard } from "./RepertoireCard";
 import { formatTc } from "../../filters";
@@ -22,7 +24,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const [data, setData] = useState<ReviewPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<ReviewRecord>>({});
-  const [noteDraft, setNoteDraft] = useState("");
+  const [engineOn, setEngineOn] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [lesson, setLesson] = useState("");
 
@@ -45,7 +47,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const onGame = gamePly === lines.path.length;
   const cursor = gamePly;
   const setCursor = (n: number) => lines.goTo(gameUcis.slice(0, n));
-  useEffect(() => setNoteDraft(data?.notes[String(cursor)] ?? ""), [cursor, data]);
+  const drawings = useDrawings(lines.savedShapes, lines.path.join(" "));
   const jumped = useRef(false);
   useEffect(() => {
     if (data && lines.loaded && initialPly !== null && !jumped.current) { jumped.current = true; setCursor(initialPly); }
@@ -75,11 +77,16 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   };
   const toggleMark = (field: "turning_ply" | "confused_ply" | "distrust_ply") =>
     save({ [field]: draft[field] === cursor ? null : cursor });
-  const saveNote = async () => {
-    if ((data.notes[String(cursor)] ?? "") === noteDraft.trim()) return;
-    await api.saveNote(gameId, cursor, noteDraft);
-    setData((d) => d && { ...d, notes: { ...d.notes, [String(cursor)]: noteDraft.trim() } });
+  // one comment box for whatever move is on the board: game moves keep their note on the server (it counts as
+  // pre-engine analysis), moves in my own lines keep it in the line tree
+  const saveComment = async (text: string) => {
+    if (onGame) {
+      await api.saveNote(gameId, cursor, text);
+      setData((d) => d && { ...d, notes: { ...d.notes, [String(cursor)]: text } });
+    } else lines.annotate(lines.path, { comment: text });
   };
+  const here = lines.path.length ? (nodeAt(lines.tree, lines.path) as LineNode | null) : null;
+  const hereLabel = here ? moveLabel(lines.path.length, here.san) : "Start position";
   const anyNotes = Object.values(data.notes).some((n) => n) || !!draft.considered?.trim() || !!draft.expected?.trim();
   const canReveal = !!draft.turning_ply && anyNotes;
 
@@ -129,7 +136,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
         <div className="review-board">
           {fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows} askPromotion
             lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
-            shapes={lines.shapes} onShapesChange={lines.setShapes} />}
+            shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
           <div className="row spread">
             <LineControls lines={lines} onNav={lines.goTo} />
             <span className="small muted">
@@ -137,57 +144,67 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                 : curMove ? `${label(cursor)}${curMove.clock_after !== null ? ` · ${fmtClock(curMove.clock_after)} left` : ""}` : "Start position"}
             </span>
           </div>
-          {revealed && next && (
+          <DrawingBar d={drawings} onSave={lines.saveShapes} />
+          {revealed && next && onGame && (
             <p className="small"><span className="bad-ink">Red</span>: your move {next.label}. <span className="good-ink">Green</span>: engine's {next.best_san}.</p>
           )}
           <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
             mistakes={revealed ? mistakeAt : new Map()} />
-          <p className="small muted">Drag pieces to try other moves: each line is saved with this review, and the game stays the main line.
-            Right-click a square to mark it, right-drag for an arrow (Shift red, Alt blue, Shift+Alt yellow); drawings are saved per position.</p>
+          <p className="small muted">Drag pieces to explore other moves at any point. Your lines are saved with this review; the
+            game stays the main line.</p>
         </div>
 
         <div className="review-side">
-          {!onGame && (
-            <div className="card">
-              <h2>Your line from {label(cursor)}</h2>
-              <p className="small">
-                You're exploring a line that leaves the game after {cursor ? label(cursor) : "the start"}. It's saved with this review.
-                Marks and notes below belong to the game position you branched from.
-              </p>
-              <button onClick={() => setCursor(cursor)}>Back to the game at {cursor ? label(cursor) : "the start"}</button>
-            </div>
-          )}
-          {/* ---------- marks & note for the current move: always available */}
           <div className="card">
-            <h2>{cursor ? `At ${label(cursor)}` : "Before the first move"}</h2>
-            <div className="row wrap">
-              <button aria-pressed={draft.turning_ply === cursor} disabled={!cursor} onClick={() => toggleMark("turning_ply")}>
-                ⚑ Game became difficult here
-              </button>
-              <button aria-pressed={draft.confused_ply === cursor} disabled={!cursor} onClick={() => toggleMark("confused_ply")}>
-                ? First felt confused here
-              </button>
-              <button aria-pressed={draft.distrust_ply === cursor} disabled={!curMove?.is_mine} onClick={() => toggleMark("distrust_ply")}>
-                ?! First move I now distrust
-              </button>
-            </div>
-            <label className="field-block">
-              <span>Note for this move (what you saw, what you expected, candidates)</span>
-              <textarea rows={3} value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} onBlur={saveNote}
-                placeholder={cursor ? "e.g. Wanted Nf5 but feared ...g6; expected Qd2" : "Overall plan or feelings going in"} />
-            </label>
+            {!onGame && (
+              <p className="line-banner small">
+                Exploring your own line from {cursor ? label(cursor) : "the start"}.{" "}
+                <button className="link" onClick={() => setCursor(cursor)}>Back to the game</button>
+              </p>
+            )}
+            <MoveAnnotation label={hereLabel} glyph={here?.glyph}
+              comment={onGame ? data.notes[String(cursor)] : here?.comment}
+              onGlyph={here ? (gl) => lines.annotate(lines.path, { glyph: gl }) : undefined} onComment={saveComment}
+              placeholder={!onGame ? "What does this line show?" : cursor ? "What did you see, fear or expect here during the game?"
+                : "Your plan or feelings going into the game"}>
+              {onGame && cursor > 0 && (
+                <div className="row wrap marks-row">
+                  <button className="chip" aria-pressed={draft.turning_ply === cursor} onClick={() => toggleMark("turning_ply")}
+                    title="Where the game became difficult">⚑ Turning point</button>
+                  <button className="chip" aria-pressed={draft.confused_ply === cursor} onClick={() => toggleMark("confused_ply")}
+                    title="Where you first felt confused">? Felt confused</button>
+                  <button className="chip" aria-pressed={draft.distrust_ply === cursor} disabled={!curMove?.is_mine}
+                    onClick={() => toggleMark("distrust_ply")} title="The first of your moves you now distrust">?! Distrust</button>
+                </div>
+              )}
+            </MoveAnnotation>
             <p className="small muted">
-              {draft.turning_ply ? `Turning point: ${label(draft.turning_ply)}` : "No turning point marked yet"}
+              {draft.turning_ply ? `Turning point ${label(draft.turning_ply)}` : "No turning point yet"}
               {draft.confused_ply ? ` · confused at ${label(draft.confused_ply)}` : ""}
               {draft.distrust_ply ? ` · distrust ${label(draft.distrust_ply)}` : ""}
             </p>
           </div>
 
+          {revealed && (
+            <div className="card">
+              <div className="row spread">
+                <h2 style={{ margin: 0 }}>Engine</h2>
+                <button className="small-btn" aria-pressed={engineOn} onClick={() => setEngineOn(!engineOn)}>{engineOn ? "Hide" : "Show"} engine lines</button>
+              </div>
+              {engineOn ? (
+                <>
+                  <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} />
+                  <p className="small muted">Click a move in a line to play the line up to there; it becomes one of your lines.</p>
+                </>
+              ) : <p className="small muted">Top engine lines for whatever position is on the board, including your own lines.</p>}
+            </div>
+          )}
+
           <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} />
 
           {!revealed && (
             <div className="card">
-              <h2>Your analysis (no engine yet)</h2>
+              <h2>Before the engine</h2>
               <label className="field-block">
                 <span>{data.questions[1]}</span>
                 <textarea rows={2} value={draft.considered ?? ""} onChange={(e) => setDraft({ ...draft, considered: e.target.value })}
@@ -208,14 +225,13 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                   ))}
                 </div>
               </fieldset>
-              <p className="small muted">Use the buttons above on the board position to answer "where did I first feel confused" and "which move do I now distrust".</p>
               <button className="primary big" disabled={!canReveal || !!busy} onClick={doReveal}>
                 {busy ?? "Reveal the engine"}
               </button>
               {!canReveal && (
                 <p className="small muted">
                   First {!draft.turning_ply ? "mark where the game became difficult" : ""}{!draft.turning_ply && !anyNotes ? " and " : ""}
-                  {!anyNotes ? "write at least one note or answer" : ""}.
+                  {!anyNotes ? "comment on a move or answer a question" : ""}.
                 </p>
               )}
             </div>
@@ -270,6 +286,7 @@ function GameTree({ lines, startFen, moves, review, notes, mistakes }: {
   const isGame = (n: LineNode, p: string[]) => !!n.locked && p.length <= moves.length;
   return (
     <MoveTree tree={lines.tree} startFen={startFen} path={lines.path} line={lines.line} onSelect={lines.goTo} marked={lines.marked}
+      commentFor={(p, n) => (isGame(n, p) ? notes[String(p.length)] || undefined : n.comment)}
       cellClass={(p, n) => {
         if (!isGame(n, p)) return "var-move";
         const m = moves[p.length - 1];
@@ -282,7 +299,6 @@ function GameTree({ lines, startFen, moves, review, notes, mistakes }: {
         const mk = mistakes.get(ply);
         const flags = [
           review.turning_ply === ply && "⚑", review.confused_ply === ply && "?", review.distrust_ply === ply && "?!",
-          notes[String(ply)] && "✎",
         ].filter(Boolean).join(" ");
         return (
           <>

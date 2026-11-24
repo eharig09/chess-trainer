@@ -42,23 +42,27 @@ interface Props {
   onSquareClick?: (square: string) => void;
   /** Coloured square marks: picked / good / bad / missed. */
   marks?: Record<string, SquareMark>;
-  /** My drawings (arrows / marked squares). With onShapesChange they're saved by the caller. */
+  /** Drawings shown on the board (controlled). Use with onShapesChange, e.g. from useDrawings. */
   shapes?: Shape[];
   onShapesChange?: (s: Shape[]) => void;
-  /** Allow drawing without saving (cleared when the position changes). */
+  /** Allow drawing with the board keeping them itself (cleared when the position changes). */
   drawable?: boolean;
 }
 
-// right-click a square to mark it, right-drag for an arrow; Shift = red, Alt = blue, Shift+Alt = yellow
+// Like Lichess: right-click a square to circle it, right-drag for an arrow, left-click clears.
+// Colours: plain green, Shift/Ctrl red, Alt/Meta blue, Shift+Alt yellow.
 export const SHAPE_COLORS: Record<ShapeColor, string> = {
   green: "rgba(21, 120, 27, 0.8)", red: "rgba(200, 40, 40, 0.8)", blue: "rgba(0, 72, 170, 0.8)", yellow: "rgba(230, 143, 0, 0.85)",
 };
 function shapeColor(e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): ShapeColor {
-  if ((e.shiftKey && e.altKey) || e.metaKey) return "yellow";
-  if (e.shiftKey || e.ctrlKey) return "red";
-  if (e.altKey) return "blue";
+  const red = e.shiftKey || e.ctrlKey, blue = e.altKey || e.metaKey;
+  if (red && blue) return "yellow";
+  if (red) return "red";
+  if (blue) return "blue";
   return "green";
 }
+const squareOf = (e: ReactMouseEvent) =>
+  (e.target as HTMLElement).closest?.("[data-square]")?.getAttribute("data-square") ?? null;
 const ring = (c: string) =>
   `radial-gradient(circle, transparent 0 60%, ${c} 61% 70%, transparent 71%)`;
 
@@ -76,18 +80,39 @@ export function PieceBoard({
 }: Props) {
   const [pending, setPending] = useState<{ from: string; to: string; color: Side } | null>(null);
   const [local, setLocal] = useState<Shape[]>([]);
-  const [drawStart, setDrawStart] = useState<string | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
+  const [draw, setDraw] = useState<{ from: string; over: string; color: ShapeColor } | null>(null);
   const canDraw = !!onShapesChange || !!drawable;
-  const drawn = onShapesChange ? shapes ?? [] : drawable ? local : shapes ?? [];
+  const drawn = onShapesChange ? shapes ?? [] : local;
   const commit = (list: Shape[]) => (onShapesChange ? onShapesChange(list) : setLocal(list));
-  useEffect(() => { if (!onShapesChange) setLocal([]); }, [fen, onShapesChange]);
+  useEffect(() => { setLocal([]); setDraw(null); }, [fen]);
   useEffect(() => {
-    if (!drawStart) return;
-    const up = (e: MouseEvent) => { if (e.button === 2) { setDrawStart(null); setHover(null); } };
+    if (!draw) return;                       // a right-drag released off the board draws nothing
+    const up = (e: MouseEvent) => { if (e.button === 2) setDraw(null); };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
-  }, [drawStart]);
+  }, [draw]);
+  const onDown = (e: ReactMouseEvent) => {
+    if (!canDraw) return;
+    if (e.button === 2) {
+      const sq = squareOf(e);
+      if (sq) setDraw({ from: sq, over: sq, color: shapeColor(e) });
+    } else if (e.button === 0 && drawn.length) {
+      commit([]);                            // a left click clears the drawings
+    }
+  };
+  const onOver = (e: ReactMouseEvent) => {
+    if (!draw) return;
+    const sq = squareOf(e);
+    const color = shapeColor(e);
+    if (sq && (sq !== draw.over || color !== draw.color)) setDraw({ ...draw, over: sq, color });
+  };
+  const onUp = (e: ReactMouseEvent) => {
+    if (e.button !== 2 || !draw) return;
+    const sq = squareOf(e) ?? draw.over;
+    const color = shapeColor(e);
+    commit(toggleShape(drawn, sq === draw.from ? { from: sq, color } : { from: draw.from, to: sq, color }));
+    setDraw(null);
+  };
   const squareStyles: Record<string, CSSProperties> = {};
   if (lastMove) {
     squareStyles[lastMove.slice(0, 2)] = { boxShadow: "inset 0 0 0 100px rgba(240, 200, 60, 0.38)" };
@@ -96,10 +121,11 @@ export function PieceBoard({
   for (const [sq, m] of Object.entries(marks ?? {})) squareStyles[sq] = { ...squareStyles[sq], ...MARK_STYLE[m] };
   for (const sh of drawn) if (!sh.to) squareStyles[sh.from] = { ...squareStyles[sh.from], backgroundImage: ring(SHAPE_COLORS[sh.color]) };
   const drawnArrows = drawn.filter((sh) => sh.to).map((sh) => ({ startSquare: sh.from, endSquare: sh.to!, color: SHAPE_COLORS[sh.color] }));
-  if (drawStart && hover && hover !== drawStart) drawnArrows.push({ startSquare: drawStart, endSquare: hover, color: "rgba(21, 120, 27, 0.45)" });
+  if (draw && draw.over !== draw.from) drawnArrows.push({ startSquare: draw.from, endSquare: draw.over, color: SHAPE_COLORS[draw.color].replace(/[\d.]+\)$/, "0.5)") });
 
   return (
-    <div className="piece-board" onContextMenu={canDraw ? (e) => e.preventDefault() : undefined}>
+    <div className="piece-board" onContextMenu={canDraw ? (e) => e.preventDefault() : undefined}
+      onMouseDownCapture={onDown} onMouseMove={onOver} onMouseUpCapture={onUp}>
       <Chessboard
         options={{
           id,
@@ -111,16 +137,6 @@ export function PieceBoard({
           animationDurationInMs: 150,
           squareStyles,
           arrows: [...arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: ARROW_COLORS[a.kind] })), ...drawnArrows],
-          onSquareMouseDown: canDraw ? ({ square }, e: ReactMouseEvent) => {
-            if (e.button === 2) { setDrawStart(square); setHover(square); }
-          } : undefined,
-          onMouseOverSquare: canDraw ? ({ square }) => { if (drawStart) setHover(square); } : undefined,
-          onSquareMouseUp: canDraw ? ({ square }, e: ReactMouseEvent) => {
-            if (e.button !== 2 || !drawStart) return;
-            const color = shapeColor(e);
-            commit(toggleShape(drawn, drawStart === square ? { from: square, color } : { from: drawStart, to: square, color }));
-            setDrawStart(null); setHover(null);
-          } : undefined,
           lightSquareStyle: { backgroundColor: "var(--sq-light)" },
           darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
           lightSquareNotationStyle: { color: "var(--coord-on-light)" },

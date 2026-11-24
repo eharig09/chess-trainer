@@ -482,6 +482,10 @@ export interface RepExit {
 }
 export interface RepGame { id: string; date: string; opponent: string; my_color: Side; result: string; time_control: string; exit: RepExit }
 
+export interface AnalysisLine {
+  uci: string; cp: number | null; mate: number | null; win_white: number; pv: string[]; pv_san: string[]; labels: string[];
+}
+
 export function filterQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.dateFrom) p.set("date_from", f.dateFrom);
@@ -560,6 +564,7 @@ export const api = {
   repGames: (limit = 15) => get<RepGame[]>(`/api/repertoire/games?limit=${limit}`),
   repDrillNext: (color: Side) => get<{ line: RepertoireItem | null; due: number }>(`/api/repertoire/drill/next?color=${color}`),
   repDrillDone: (repId: number, ok: boolean) => send<{ streak: number; due: string }>("POST", `/api/repertoire/drill/${repId}`, { ok }),
+  analyse: (fen: string) => send<{ lines: AnalysisLine[] }>("POST", "/api/lines/analyse", { fen }),
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
   saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),
   tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),

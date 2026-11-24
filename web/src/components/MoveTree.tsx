@@ -19,13 +19,17 @@ interface Props {
   empty?: ReactNode;
   /** Path keys of positions with drawings: flagged with a dot. */
   marked?: Set<string>;
+  /** Comment for a move, if it isn't stored on the node (e.g. a game move's note in a review). */
+  commentFor?: (p: string[], n: LineNode) => string | undefined;
 }
 
 type Item =
   | { kind: "move"; node: LineNode; path: string[]; ply: number }
+  | { kind: "comment"; text: string; key: string }
   | { kind: "vars"; parent: LineTree | LineNode; parentPath: string[]; ply: number };
 
-export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellClass, empty, marked }: Props) {
+export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellClass, empty, marked, commentFor }: Props) {
+  const commentOf = (p: string[], n: LineNode) => commentFor?.(p, n) ?? n.comment;
   const box = useRef<HTMLDivElement>(null);
   const curKey = path.join(" ");
   useEffect(() => {
@@ -44,7 +48,7 @@ export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellC
     return (
       <button key={p.join(" ")} className={`mt-move${on ? " on" : ""}${ahead ? " ahead" : ""} ${cellClass?.(p, n, ply) ?? ""}`}
         onClick={() => onSelect(p)} title={on ? "Current position" : undefined}>
-        {label}{decorate?.(p, n, ply)}{marked?.has(p.join(" ")) && <span className="mt-mark" title="Has arrows or marked squares"> •</span>}
+        {label}{n.glyph && <span className={`mt-glyph g${n.glyph.length}`}>{n.glyph}</span>}{decorate?.(p, n, ply)}{marked?.has(p.join(" ")) && <span className="mt-mark" title="Has arrows or marked squares"> •</span>}
       </button>
     );
   };
@@ -63,6 +67,8 @@ export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellC
       const label = white ? `${(ply + 1) / 2}.${node.san}` : needNumber ? `${ply / 2}...${node.san}` : node.san;
       out.push(btn(p, node, ply, label));
       needNumber = false;
+      const cm = commentOf(p, node);
+      if (cm) { out.push(<span key={`c${p.join(" ")}`} className="mt-comment">{cm}</span>); needNumber = true; }
       if (!first && prev.children.length > 1) {
         const pp = p.slice(0, -1);
         prev.children.slice(1).forEach((_, j) => {
@@ -88,6 +94,8 @@ export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellC
       const n: LineNode = parent.children[0];
       const np = [...p, n.uci];
       items.push({ kind: "move", node: n, path: np, ply });
+      const cm = commentOf(np, n);
+      if (cm) items.push({ kind: "comment", text: cm, key: np.join(" ") });
       if (parent.children.length > 1) items.push({ kind: "vars", parent, parentPath: p, ply });
       parent = n;
       p = np;
@@ -117,6 +125,10 @@ export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellC
         row.b = btn(it.path, it.node, it.ply, it.node.san);
         flush();
       }
+    } else if (it.kind === "comment") {
+      if (row && !(row as { b: unknown }).b) flush();
+      else flush();
+      rows.push(<div key={`c${it.key}`} className="mt-comment-row">{it.text}</div>);
     } else {
       flush();
       rows.push(
@@ -158,11 +170,6 @@ export function LineControls({ lines, onNav, onRemove, allowClear = true }: {
       <div className="row">
         <button className="small-btn" disabled={!canPromote(lines.tree, here)} onClick={() => lines.promote(here)}
           title="Make this line the main line">Make main line</button>
-        {lines.shapes.length > 0 && (
-          <button className="small-btn" onClick={() => lines.setShapes([])} title="Remove the arrows and marks on this position">
-            Clear marks
-          </button>
-        )}
         <button className="small-btn" disabled={!removable} title="Delete this move and everything after it"
           onClick={() => (onRemove ?? lines.remove)(here)}>Delete from here</button>
         {allowClear && n > 1 && (

@@ -324,10 +324,17 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - afterwards I can step through my own line on the board.
 - Worksheet sessions count toward the weekly "Calculation sessions" target at 15 minutes or 3 worksheets. Progress shows the average score per question and per part.
 
-**Built: drawings on analysis boards (2026-11-24)**
-- Right-click a square to circle it, right-drag for an arrow. Colour comes from the modifier key: Shift red, Alt blue, Shift+Alt yellow. Repeating a drawing removes it.
-- The explorer and game review save drawings per position in the variation tree. Positions with drawings get a dot in the move list, and there's a "Clear marks" button.
-- Puzzle, drill, endgame and journal boards allow drawing that isn't saved.
+**Built: drawings, comments and engine lines on analysis boards (2026-11-24, reworked)**
+- Drawings work like other chess programs. Right-click a square to circle it, right-drag for an arrow.
+  - Colours: Shift/Ctrl red, Alt/Meta blue, both yellow.
+  - Drawings are temporary: they vanish when the position changes or on a left click.
+  - "Save drawings" keeps them on that position. They show again whenever I return; a click hides them; "Show saved drawings" and "Delete saved drawings" manage them.
+- Moves can carry a comment and a move mark (!!, !, !?, ?!, ?, ??), shown inline in the move list like PGN annotations. The explorer saves them in its line tree.
+- In game review, one comment box serves whatever move is on the board:
+  - game moves keep the pre-engine note (and turning-point / confused / distrust toggles)
+  - moves in my own lines keep their comment in the line tree.
+  This replaces the separate "note" box and "your line" card. The plan's questions sit in one "Before the engine" card.
+- After the reveal, an *Engine* panel shows the top 3 lines for whatever position is on the board, including my own lines. Clicking a move plays the line up to there as a new line (`POST /api/lines/analyse`).
 
 **Built: positional themes (2026-11-24)**
 - `analysis/themes.py` has detectors for the plan's four themes, built from board features plus the cached engine lines. Positions that are already tactics puzzles are skipped. First run found:

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Side, type TreeNode } from "../../api";
+import { DrawingBar, MoveAnnotation } from "../../components/Annotate";
 import { LineControls, MoveTree } from "../../components/MoveTree";
 import { formatLine, moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
-import { isPrefix, START_FEN } from "../../lib/lines";
+import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
+import { useDrawings } from "../../lib/useDrawings";
 import { useLines } from "../../lib/useLines";
 import { useFilterKey, useFilters } from "../../filters";
 import { SuggestionPanel } from "./SuggestionPanel";
@@ -36,6 +38,8 @@ export function Explorer({ color, path, onNavigate }: Props) {
   const lines = useLines({ key: `openings-${color}`, startFen: START_FEN, navigate: (p) => onNavigate(color, p) });
   const pathKey = path.join(",");
   useEffect(() => { lines.goTo(path); }, [pathKey, color]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const drawings = useDrawings(lines.savedShapes, `${color}|${pathKey}`);
+  const here = path.length ? (nodeAt(lines.tree, path) as LineNode | null) : null;
 
   useEffect(() => {
     let alive = true;
@@ -95,16 +99,21 @@ export function Explorer({ color, path, onNavigate }: Props) {
         </div>
         {node && (
           <PieceBoard id="explorer" fen={node.fen} orientation={color} arrows={arrows} onMove={go}
-            shapes={lines.shapes} onShapesChange={lines.setShapes} />
+            shapes={drawings.shapes} onShapesChange={drawings.setShapes} />
         )}
         <LineControls lines={lines} onNav={(p) => onNavigate(color, p)}
           onRemove={(p) => { lines.remove(p); if (isPrefix(p, path)) onNavigate(color, p.slice(0, -1)); }} />
+        <DrawingBar d={drawings} onSave={lines.saveShapes} />
         <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} marked={lines.marked}
           onSelect={(p) => onNavigate(color, p)} empty="Drag a piece or click a move in the table to start a line." />
+        {here && (
+          <MoveAnnotation label={moveLabel(path.length, here.san)} glyph={here.glyph} comment={here.comment}
+            onGlyph={(g) => lines.annotate(path, { glyph: g })} onComment={(c) => lines.annotate(path, { comment: c })}
+            placeholder="Comment on this move (saved with your lines)" />
+        )}
         <p className="muted small">
           Every line you try is kept. Going back keeps the moves ahead (▶ replays them); a different move starts a new
-          line. The blue arrow is the engine's choice. Right-click a square to mark it, right-drag to draw an arrow
-          (Shift red, Alt blue, Shift+Alt yellow); drawings are saved with the position.
+          line. The blue arrow is the engine's choice.
         </p>
       </div>
 

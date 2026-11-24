@@ -8,7 +8,13 @@ export interface LineNode {
   children: LineNode[];
   /** Game moves in a review: can't be deleted or demoted. */
   locked?: boolean;
+  /** Annotation after the move, like a PGN comment. */
+  comment?: string;
+  /** Move assessment shown after the SAN: !!, !, !?, ?!, ?, ?? */
+  glyph?: string;
 }
+
+export const GLYPHS = ["!!", "!", "!?", "?!", "?", "??"] as const;
 export interface LineTree {
   children: LineNode[];
   /** Drawn arrows and marked squares, per position (key: pathKey). */
@@ -125,6 +131,20 @@ function mapAt(tree: LineTree, parentPath: string[], fn: (parent: LineTree | Lin
   }
   fn(cur);
   return root;
+}
+
+/** Set or clear the comment / glyph of the move at `path`. */
+export function annotate(tree: LineTree, path: string[], patch: { comment?: string; glyph?: string }): LineTree {
+  if (!path.length || !nodeAt(tree, path)) return tree;
+  return mapAt(tree, path.slice(0, -1), (parent) => {
+    parent.children = parent.children.map((c) => {
+      if (c.uci !== path[path.length - 1]) return c;
+      const n: LineNode = { ...c, ...patch };
+      if (!n.comment) delete n.comment;
+      if (!n.glyph) delete n.glyph;
+      return n;
+    });
+  });
 }
 
 /** Remove the move at `path` and everything after it (not for locked moves). */

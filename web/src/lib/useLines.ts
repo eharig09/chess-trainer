@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import {
-  addPath, continuation, emptyTree, fenAt, isPrefix, nodeAt, pathKey, promote as promoteIn, pruneShapes, removeAt,
+  addPath, annotate as annotateIn, continuation, emptyTree, fenAt, isPrefix, nodeAt, pathKey, promote as promoteIn,
+  pruneShapes, removeAt,
   type LineTree, type Shape,
 } from "./lines";
 
@@ -28,12 +29,16 @@ export interface Lines {
   remove: (p: string[]) => void;
   promote: (p: string[]) => void;
   clear: () => void;
-  /** Arrows and marked squares drawn on the current position (saved with the tree). */
-  shapes: Shape[];
-  setShapes: (s: Shape[]) => void;
+  /** Drawings saved (intentionally) on the current position. */
+  savedShapes: Shape[];
+  saveShapes: (s: Shape[]) => void;
+  /** Comment / glyph on a move. */
+  annotate: (p: string[], patch: { comment?: string; glyph?: string }) => void;
   /** Positions that have drawings (path keys), e.g. to flag them in the move list. */
   marked: Set<string>;
 }
+
+const EMPTY: Shape[] = [];
 
 export function useLines(opts: {
   key: string | null;            // server storage key; null = don't persist
@@ -144,7 +149,10 @@ export function useLines(opts: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [baseKey, startFen]);
 
-  const setShapes = useCallback((list: Shape[]) => setS((cur) => {
+  const annotate = useCallback((p: string[], patch: { comment?: string; glyph?: string }) =>
+    setS((cur) => ({ ...cur, tree: annotateIn(cur.tree, p, patch) })), []);
+
+  const saveShapes = useCallback((list: Shape[]) => setS((cur) => {
     const k = pathKey(cur.path);
     const shapes = { ...(cur.tree.shapes ?? {}) };
     if (list.length) shapes[k] = list;
@@ -153,8 +161,8 @@ export function useLines(opts: {
   }), []);
 
   return {
-    ...s, loaded, goTo, prev, next, end, remove, promote, clear, setShapes,
-    shapes: s.tree.shapes?.[pathKey(s.path)] ?? [],
+    ...s, loaded, goTo, prev, next, end, remove, promote, clear, saveShapes, annotate,
+    savedShapes: s.tree.shapes?.[pathKey(s.path)] ?? EMPTY,
     marked: new Set(Object.keys(s.tree.shapes ?? {})),
     fen: fenAt(startFen, s.path) ?? startFen,
     lineThrough: (p: string[]) => [...p, ...continuation(s.tree, p)],

@@ -8,7 +8,7 @@ import type { Drawings } from "../lib/useDrawings";
 export function DrawingBar({ d, onSave }: { d: Drawings; onSave: (s: typeof d.shapes) => void }) {
   const hasSaved = d.saved.length > 0;
   if (!d.dirty && !hasSaved) {
-    return <p className="drawing-bar muted small">Right-click a square or right-drag an arrow to draw (Shift red, Alt blue, both yellow). Left-click clears.</p>;
+    return null;   // how to draw is explained in the move list's ? help
   }
   return (
     <div className="drawing-bar row wrap">

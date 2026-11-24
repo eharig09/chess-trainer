@@ -392,6 +392,22 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - page titles, a favicon, visible keyboard focus, short dates that don't wrap
   - a *Due today* card on My plan: serious games to review, puzzles, journal cards, endgame tests and repertoire lines due, each one click away.
 
+**Built: one-screen analysis and look and feel (2026-11-24)**
+- *Analysis workspace* (`web/src/components/Workspace.tsx`), used by game review, explorer, repertoire and the analysis board after puzzles and theme positions:
+  - the board is sized from the space left in the window, so the board, the move list and the tools are always on one screen
+  - wide screens get three columns (board | moves | tools); laptops get the board beside a column with the move list on top and the tools scrolling under it; narrow screens stack
+  - training screens (tactics, endgames, think, journal cards, master games) size the board the same way; master-game moves moved beside the board
+- *Line navigation*: ▶ always follows the main line, or the variation I'm already in. Variations are entered on purpose:
+  - ↓ steps into a variation (or to the next alternative move), ↑ steps back out to the line it branched from
+  - at a branch point the controls list the choices ("Next: 6.c3 6.Bh6")
+  - F or ⇅ flips the board; the mouse wheel over the board steps through moves; a ? button lists every shortcut
+- *Look and feel*:
+  - Lichess-style move list
+  - line editing (make main line, delete) only shows when it applies
+  - softer current-move highlight, card shadows, hover states, an accent bar on the current page in the sidebar
+  - game list rows open on click; serious unreviewed games get a "Review" button and results are coloured
+  - Due today now sits at the top of My plan, with waiting items highlighted
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:

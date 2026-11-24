@@ -90,6 +90,33 @@ export function continuation(tree: LineTree, path: string[]): string[] {
   return out;
 }
 
+const indexIn = (tree: LineTree, path: string[]) => {
+  const parent = nodeAt(tree, path.slice(0, -1));
+  return parent ? { parent, i: parent.children.findIndex((c) => c.uci === path[path.length - 1]) } : null;
+};
+
+/** ↓ — into the next line: the next alternative to the current move, or else the first variation of the next move. */
+export function lineDown(tree: LineTree, path: string[]): string[] | null {
+  if (path.length) {
+    const at = indexIn(tree, path);
+    if (at && at.i >= 0 && at.i < at.parent.children.length - 1) return [...path.slice(0, -1), at.parent.children[at.i + 1].uci];
+  }
+  const here = nodeAt(tree, path);
+  return here && here.children.length > 1 ? [...path, here.children[1].uci] : null;
+}
+
+/** ↑ — back out: the previous alternative to the current move, or else back to the line this variation branched from. */
+export function lineUp(tree: LineTree, path: string[]): string[] | null {
+  if (!path.length) return null;
+  const at = indexIn(tree, path);
+  if (at && at.i > 0) return [...path.slice(0, -1), at.parent.children[at.i - 1].uci];
+  for (let k = path.length - 1; k >= 0; k--) {
+    const par = nodeAt(tree, path.slice(0, k));
+    if (par && par.children[0] && par.children[0].uci !== path[k]) return [...path.slice(0, k), par.children[0].uci];
+  }
+  return null;
+}
+
 /** Copy-on-write insert of `path`; new moves become the last variation at their branch point. */
 export function addPath(tree: LineTree, startFen: string, path: string[], locked = false): LineTree {
   if (!path.length) return tree;

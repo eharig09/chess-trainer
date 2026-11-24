@@ -1,6 +1,7 @@
 // Board with pieces (react-chessboard), styled to match the square trainer board.
 import { Chess } from "chess.js";
 import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { useFlip } from "../lib/flip";
 import { Chessboard } from "react-chessboard";
 import type { Side } from "../api";
 import { toggleShape, type Shape, type ShapeColor } from "../lib/lines";
@@ -79,6 +80,8 @@ export function PieceBoard({
   id, fen, orientation, arrows = [], onMove, showNotation = true, movableColor, askPromotion = false, lastMove,
   onSquareClick, marks, shapes, onShapesChange, drawable,
 }: Props) {
+  const { flipped } = useFlip();
+  const shownOrientation: Side = flipped ? (orientation === "white" ? "black" : "white") : orientation;
   const [pending, setPending] = useState<{ from: string; to: string; color: Side } | null>(null);
   const [local, setLocal] = useState<Shape[]>([]);
   const [draw, setDraw] = useState<{ from: string; over: string; color: ShapeColor } | null>(null);
@@ -131,7 +134,7 @@ export function PieceBoard({
         options={{
           id,
           position: fen,
-          boardOrientation: orientation,
+          boardOrientation: shownOrientation,
           showNotation,
           allowDragging: !!onMove && !pending,
           allowDrawingArrows: false,

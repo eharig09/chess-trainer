@@ -5,6 +5,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import {
   canPromote, countLines as countLeaves, isPrefix, nodeAt as nodeAtTree, plyOffset, samePath, type LineNode, type LineTree,
 } from "../lib/lines";
+import { useFlip } from "../lib/flip";
+import { moveLabel } from "./PieceBoard";
 import type { Lines } from "../lib/useLines";
 
 interface Props {
@@ -148,7 +150,7 @@ export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellC
   );
 }
 
-/** ⏮ ◀ ▶ ⏭ plus line editing for an analysis board. */
+/** ⏮ ◀ ▶ ⏭ (and flip, inside a workspace) plus line editing, shown only when it applies. */
 export function LineControls({ lines, onNav, onRemove, allowClear = true }: {
   lines: Lines;
   onNav: (p: string[]) => void;
@@ -158,25 +160,43 @@ export function LineControls({ lines, onNav, onRemove, allowClear = true }: {
   const here = lines.path;
   const node = here.length ? nodeAtPath(lines.tree, here) : null;
   const removable = !!node && !node.locked;
+  const promotable = canPromote(lines.tree, here);
   const n = countLeaves(lines.tree);
+  const { toggle } = useFlip();
+  const choices = (here.length ? node?.children : lines.tree.children) ?? [];
   return (
     <div className="line-controls">
-      <div className="row">
-        <button onClick={() => onNav([])} disabled={!here.length} title="Start (Home)">⏮</button>
-        <button onClick={() => lines.prev && onNav(lines.prev)} disabled={!lines.prev} title="Back (←)">◀</button>
-        <button onClick={() => lines.next && onNav(lines.next)} disabled={!lines.next} title="Forward along this line (→)">▶</button>
-        <button onClick={() => lines.end && onNav(lines.end)} disabled={!lines.end} title="End of this line (End)">⏭</button>
+      <div className="nav-row">
+        <button onClick={() => onNav([])} disabled={!here.length} title="Start (Home)" aria-label="Start">⏮</button>
+        <button onClick={() => lines.prev && onNav(lines.prev)} disabled={!lines.prev} title="Back (←)" aria-label="Back">◀</button>
+        <button onClick={() => lines.next && onNav(lines.next)} disabled={!lines.next} title="Forward along this line (→)" aria-label="Forward">▶</button>
+        <button onClick={() => lines.end && onNav(lines.end)} disabled={!lines.end} title="End of this line (End)" aria-label="End">⏭</button>
+        <button onClick={() => lines.up && onNav(lines.up)} disabled={!lines.up} title="Out of the variation / previous line (↑)" aria-label="Previous line">↑</button>
+        <button onClick={() => lines.down && onNav(lines.down)} disabled={!lines.down} title="Into a variation / next line (↓)" aria-label="Next line">↓</button>
+        {toggle && <button onClick={toggle} title="Flip the board (F)" aria-label="Flip the board">⇅</button>}
       </div>
-      <div className="row">
-        <button className="small-btn" disabled={!canPromote(lines.tree, here)} onClick={() => lines.promote(here)}
-          title="Make this line the main line">Make main line</button>
-        <button className="small-btn" disabled={!removable} title="Delete this move and everything after it"
-          onClick={() => (onRemove ?? lines.remove)(here)}>Delete from here</button>
-        {allowClear && n > 1 && (
-          <button className="small-btn" title="Delete every line on this board"
-            onClick={() => { if (window.confirm(`Delete all ${n} lines on this board?`)) lines.clear(); }}>Clear all</button>
-        )}
-      </div>
+      {choices.length > 1 && (
+        <div className="branch-row" role="group" aria-label="Moves from here">
+          <span className="small muted">Next:</span>
+          {choices.map((c, i) => (
+            <button key={c.uci} className={`branch${i === 0 ? " main" : ""}`} onClick={() => onNav([...here, c.uci])}
+              title={i === 0 ? "Main line (▶)" : i === 1 ? "Enter this variation (↓)" : "Enter this variation"}>
+              {moveLabel(plyOffset(lines.startFen) + here.length + 1, c.san)}
+            </button>
+          ))}
+        </div>
+      )}
+      {(promotable || removable || (allowClear && n > 1)) && (
+        <div className="edit-row">
+          {promotable && <button className="ghost" onClick={() => lines.promote(here)} title="Make this line the main line">↑ Make main line</button>}
+          {removable && <button className="ghost" title="Delete this move and everything after it"
+            onClick={() => (onRemove ?? lines.remove)(here)}>✕ Delete from here</button>}
+          {allowClear && n > 1 && (
+            <button className="ghost" title="Delete every line on this board"
+              onClick={() => { if (window.confirm(`Delete all ${n} lines on this board?`)) lines.clear(); }}>Clear all lines</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

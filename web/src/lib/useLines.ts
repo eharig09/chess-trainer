@@ -1,11 +1,12 @@
 // State for an analysis board with a persistent variation tree.
 //   path  = the position shown (moves from the start)
-//   line  = the line I'm on: going back keeps the moves ahead, so ▶ replays them, until I play a different
-//           move — that creates a new line (the old one stays in the tree as a variation).
+//   line  = where ▶ leads from here: the main continuation (each move's first reply). Inside a variation that is
+//           the rest of the variation; at a branch point it is always the main line. Variations are entered on
+//           purpose: click a move, ↓ to step into a variation, ↑ to step back out to the line it came from.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import {
-  addPath, annotate as annotateIn, continuation, emptyTree, fenAt, isPrefix, nodeAt, pathKey, promote as promoteIn,
+  addPath, annotate as annotateIn, continuation, emptyTree, fenAt, isPrefix, lineDown, lineUp, nodeAt, pathKey, promote as promoteIn,
   pruneShapes, removeAt,
   type LineTree, type Shape,
 } from "./lines";
@@ -24,6 +25,10 @@ export interface Lines {
   prev: string[] | null;
   next: string[] | null;
   end: string[] | null;
+  /** ↑ / ↓: out of / into variations. */
+  up: string[] | null;
+  down: string[] | null;
+  startFen: string;
   /** The main continuation after a path (to select a move "and what follows"). */
   lineThrough: (p: string[]) => string[];
   remove: (p: string[]) => void;
@@ -84,10 +89,7 @@ export function useLines(opts: {
       setS((cur) => {
         let tree: LineTree = withLocked(stored?.tree ?? emptyTree());
         tree = addPath(tree, startFen, cur.path);
-        const storedLine = stored?.line && nodeAt(tree, stored.line) ? stored.line : null;
-        const line = storedLine && isPrefix(cur.path, storedLine) ? storedLine
-          : [...cur.path, ...continuation(tree, cur.path)];
-        return { tree, line, path: cur.path };
+        return { tree, line: [...cur.path, ...continuation(tree, cur.path)], path: cur.path };
       });
       setLoaded(true);
     }).catch(() => alive && setLoaded(true));
@@ -106,8 +108,7 @@ export function useLines(opts: {
   const goTo = useCallback((p: string[]) => {
     setS((cur) => {
       const tree = addPath(cur.tree, startFen, p);
-      const line = isPrefix(p, cur.line) ? cur.line : [...p, ...continuation(tree, p)];
-      return { tree, line, path: p };
+      return { tree, line: [...p, ...continuation(tree, p)], path: p };
     });
   }, [startFen]);
 
@@ -115,6 +116,8 @@ export function useLines(opts: {
   const prev = s.path.length ? s.path.slice(0, -1) : null;
   const next = s.line.length > s.path.length && isPrefix(s.path, s.line) ? s.line.slice(0, s.path.length + 1) : null;
   const end = s.line.length > s.path.length && isPrefix(s.path, s.line) ? s.line : null;
+  const up = lineUp(s.tree, s.path);
+  const down = lineDown(s.tree, s.path);
 
   useEffect(() => {
     if (!keys) return;
@@ -124,22 +127,26 @@ export function useLines(opts: {
       if (e.key === "ArrowRight" && next) { e.preventDefault(); nav(next); }
       if (e.key === "Home" && s.path.length) { e.preventDefault(); nav([]); }
       if (e.key === "End" && end) { e.preventDefault(); nav(end); }
+      if (e.key === "ArrowUp" && up) { e.preventDefault(); nav(up); }
+      if (e.key === "ArrowDown" && down) { e.preventDefault(); nav(down); }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [keys, prev, next, end, nav, s.path.length]);
+  }, [keys, prev, next, end, up, down, nav, s.path.length]);
 
   const remove = useCallback((p: string[]) => {
     setS((cur) => {
       const tree = removeAt(cur.tree, p);
       if (tree === cur.tree) return cur;
       const path = isPrefix(p, cur.path) ? p.slice(0, -1) : cur.path;
-      const line = isPrefix(p, cur.line) ? [...path, ...continuation(tree, path)] : cur.line;
-      return { tree, line, path };
+      return { tree, line: [...path, ...continuation(tree, path)], path };
     });
   }, []);
 
-  const promote = useCallback((p: string[]) => setS((cur) => ({ ...cur, tree: promoteIn(cur.tree, p) })), []);
+  const promote = useCallback((p: string[]) => setS((cur) => {
+    const tree = promoteIn(cur.tree, p);
+    return { ...cur, tree, line: [...cur.path, ...continuation(tree, cur.path)] };
+  }), []);
 
   const clear = useCallback(() => setS((cur) => {
     const fresh = init();
@@ -161,7 +168,7 @@ export function useLines(opts: {
   }), []);
 
   return {
-    ...s, loaded, goTo, prev, next, end, remove, promote, clear, saveShapes, annotate,
+    ...s, loaded, goTo, prev, next, end, up, down, startFen, remove, promote, clear, saveShapes, annotate,
     savedShapes: s.tree.shapes?.[pathKey(s.path)] ?? EMPTY,
     marked: new Set(Object.keys(s.tree.shapes ?? {})),
     fen: fenAt(startFen, s.path) ?? startFen,

@@ -17,6 +17,12 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ counted: boolean } | null>(null);
   const timer = useRef<number | null>(null);
+  const movesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = movesRef.current;
+    const el = box?.querySelector(".cur") as HTMLElement | null;
+    if (box && el) box.scrollTop = el.offsetTop - box.clientHeight / 2;
+  }, [cur]);
 
   useEffect(() => {
     api.masterGame(id).then((x) => { setG(x); setCur(x.start_ply); }).catch(() => setError("Couldn't load this game from Lichess."));
@@ -95,13 +101,6 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
         <div className="study-board">
           <PieceBoard drawable id={`mg-${g.id}`} fen={fen} orientation={side} movableColor={side} askPromotion
             lastMove={cur > 0 ? g.moves[cur - 1].uci : null} onMove={myTurn && !busy ? guess : undefined} />
-          <p className="small muted game-text">
-            {shown.map((m) => (
-              <span key={m.ply} className={m.ply === cur ? "cur" : m.ply <= g.start_ply ? "book" : ""}>
-                {m.ply % 2 ? `${Math.ceil(m.ply / 2)}.` : ""}{m.san}{" "}
-              </span>
-            ))}
-          </p>
         </div>
 
         <aside className="study-side">
@@ -111,6 +110,17 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
             <div className="tile"><span className="tile-num">{exact}</span><span className="tile-label">exact guesses</span></div>
             <div className="tile"><span className="tile-num">{log.length}</span>
               <span className="tile-label">{log.length >= MIN_GUESSES ? "✓ counts for your plan" : `of ${MIN_GUESSES} to count`}</span></div>
+          </div>
+
+          <div className="card game-moves" ref={movesRef}>
+            <p className="small game-text">
+              {shown.length === 0 && <span className="muted">The moves appear here.</span>}
+              {shown.map((m) => (
+                <span key={m.ply} className={m.ply === cur ? "cur" : m.ply <= g.start_ply ? "book" : ""}>
+                  {m.ply % 2 ? `${Math.ceil(m.ply / 2)}.` : ""}{m.san}{" "}
+                </span>
+              ))}
+            </p>
           </div>
 
           {cur >= n ? (

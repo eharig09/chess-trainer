@@ -110,6 +110,8 @@ export function PlanHub() {
         })}
       </div>
 
+      <DueToday />
+
       <div className="tiles">
         <RatingTile label="Rapid" base={base.rapid?.rating} now={cur.rapid?.rating} target={`${ov.settings.target_rapid[0]}–${ov.settings.target_rapid[1]}`} />
         <RatingTile label="Blitz" base={base.blitz?.rating} now={cur.blitz?.rating} />
@@ -126,8 +128,6 @@ export function PlanHub() {
           </div>
         )}
       </div>
-
-      <DueToday />
 
       <div className="plan-grid">
         <div className="card today">
@@ -420,7 +420,7 @@ function DueToday() {
       <ul className="due-today">
         {items.map((it) => (
           <li key={it.label}>
-            <a href={it.href} className={it.n ? "" : "zero"}><span className="n">{it.n}</span><span className="small">{it.label}</span></a>
+            <a href={it.href} className={it.n ? "has" : "zero"}><span className="n">{it.n}</span><span className="small">{it.label}</span></a>
           </li>
         ))}
       </ul>

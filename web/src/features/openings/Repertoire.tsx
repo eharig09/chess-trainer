@@ -1,7 +1,8 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type RepertoireItem, type RepGame, type RepNote, type Side } from "../../api";
-import { LineControls, MoveTree } from "../../components/MoveTree";
+import { MoveTree } from "../../components/MoveTree";
+import { MovesPanel, Workspace } from "../../components/Workspace";
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
 import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { shortDate } from "../../lib/format";
@@ -91,7 +92,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     lines.goTo(g.exit.rep_path);
     setDraft({ field: g.exit.default_field ?? "placement", text: "", game_id: g.id, ply: g.exit.ply ?? null,
       hint: `${g.date} vs ${g.opponent}: ${EXIT_TEXT[g.exit.kind]?.(g) ?? ""}` });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document.querySelector(".ws-tools")?.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const grouped = Object.keys(fields).map((f) => ({ f, list: here.filter((n) => n.field === f) })).filter((x) => x.list.length);
@@ -125,23 +126,23 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
         </p>
       )}
 
-      <div className="explorer">
-        <div className="explorer-board">
-          <PieceBoard drawable id={`rep-${color}`} fen={fenNow} orientation={color} askPromotion
-            lastMove={path[path.length - 1] ?? null} onMove={(u) => lines.goTo([...path, u])} />
-          <LineControls lines={lines} onNav={lines.goTo} allowClear={false} />
-          <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} onSelect={lines.goTo}
-            marked={notedPaths} cellClass={(_, n) => (n.locked ? "" : "var-move")}
-            empty="No lines yet: play moves on the board and add them." />
-          <p className="small muted">Your lines are the moves in the list; a dot marks a position with notes. Play other moves to
-            try ideas (not saved until you add the line).</p>
-        </div>
-
-        <div className="explorer-side">
+      <Workspace
+        nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
+        board={<PieceBoard drawable id={`rep-${color}`} fen={fenNow} orientation={color} askPromotion
+          lastMove={path[path.length - 1] ?? null} onMove={(u) => lines.goTo([...path, u])} />}
+        moves={
+          <MovesPanel lines={lines} onNav={lines.goTo} allowClear={false}
+            head={<span className="small muted">Your lines · <span title="A dot marks a position with notes">• has notes</span></span>}>
+            <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} onSelect={lines.goTo}
+              marked={notedPaths} cellClass={(_, n) => (n.locked ? "" : "var-move")}
+              empty="No lines yet: play moves on the board and add them." />
+          </MovesPanel>
+        }
+        tools={<>
           <h2 className="opening-name">{throughLines[0]?.name ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire")}</h2>
           <p className="small">
             {path.length ? formatLine(path.map((_, i) => lines.tree && sanAt(lines.tree, path.slice(0, i + 1))), 1) : "Start position"}
-            {" · "}{inRep ? `${throughLines.length} line${throughLines.length === 1 ? "" : "s"} through here` : "not in your repertoire"}
+            {" · "}{inRep ? `${throughLines.length} line${throughLines.length === 1 ? "" : "s"} through here` : "not in your repertoire (try moves freely; nothing is saved until you add the line)"}
           </p>
           <div className="row wrap">
             {!inRep && endsWithMine && <button className="primary" onClick={addLine}>Add this line to my repertoire</button>}
@@ -162,7 +163,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
                     <li key={n.id}>
                       {n.text}{" "}
                       <span className="small muted">
-                        (at {plyLabel(n.path)}{n.game_id ? ` · from your game vs ${n.opponent}, ${n.game_date}` : ""})
+                        (at {plyLabel(n.path)}{n.game_id ? ` · from your game vs ${n.opponent}, ${shortDate(n.game_date)}` : ""})
                       </span>{" "}
                       <button className="link small" onClick={async () => { await api.deleteRepNote(n.id); loadNotes(); }}>delete</button>
                     </li>
@@ -202,8 +203,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               </tbody>
             </table>
           </div>
-        </div>
-      </div>
+        </>}
+      />
     </div>
   );
 }

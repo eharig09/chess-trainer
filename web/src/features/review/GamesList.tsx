@@ -60,14 +60,19 @@ export function GamesList() {
             {rows.map((g) => {
               const st = g.review_status ? STATUS[g.review_status] : null;
               return (
-                <tr key={g.id}>
+                <tr key={g.id} className="clickable-row" onClick={() => { window.location.hash = `#/games/${g.id}`; }}>
                   <td className="date">{shortDate(g.date)}</td>
-                  <td>{formatTc(g.time_control)} <span className="muted small">{g.speed}</span>{g.serious ? <span className="tag info">serious</span> : null}</td>
+                  <td className="nowrap">{formatTc(g.time_control)} <span className="muted small">{g.speed}</span>{g.serious ? <span className="tag info">serious</span> : null}</td>
                   <td>{g.opponent} {g.opp_elo ? <span className="muted small">({g.opp_elo})</span> : null} <span className="muted small">· {g.my_color}</span></td>
                   <td className="small">{g.opening ?? "–"}</td>
-                  <td>{g.result}{g.termination === "Time forfeit" ? <span className="muted small"> (time)</span> : null}</td>
-                  <td>{st ? <span className={`badge ${st.cls}`}>{st.label}</span> : <span className="muted small">–</span>}</td>
-                  <td className="nowrap"><a href={`#/games/${g.id}`}>{g.review_status === "done" ? "Open" : "Review"} →</a></td>
+                  <td className={`result-cell ${g.result === "win" ? "good-ink" : g.result === "loss" ? "bad-ink" : "muted"}`}>{g.result}{g.termination === "Time forfeit" ? <span className="muted small"> (time)</span> : null}</td>
+                  <td>{st ? <span className={`badge nowrap ${st.cls}`}>{st.label}</span> : <span className="muted small">–</span>}</td>
+                  <td className="nowrap">
+                    <a href={`#/games/${g.id}`} onClick={(e) => e.stopPropagation()}
+                      className={g.serious && g.review_status !== "done" ? "button primary small-btn" : ""}>
+                      {g.review_status === "done" ? "Open" : "Review"} →
+                    </a>
+                  </td>
                 </tr>
               );
             })}

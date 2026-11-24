@@ -210,15 +210,17 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
         <button onClick={onExit}>End session</button>
       </header>
 
+      {analysing && result ? (
+        <AnalysisBoard id={p.id} startFen={p.fen} base={p.line} orientation={p.solver}
+          extra={p.played_uci && p.played_uci !== p.line[0] ? [[p.played_uci]] : []} onClose={() => setAnalysing(false)}>
+          <ResultPanel p={p} r={result} feedback={feedback} decision={unannounced ? decision : null} guess={guess}
+            onReplay={() => { setAnalysing(false); playSolution(); }} onNext={() => next(session)} onAnalyse={() => {}} analysing />
+        </AnalysisBoard>
+      ) : (
       <div className="study">
         <div className="study-board">
-          {analysing ? (
-            <AnalysisBoard id={p.id} startFen={p.fen} base={p.line} orientation={p.solver}
-              extra={p.played_uci && p.played_uci !== p.line[0] ? [[p.played_uci]] : []} onClose={() => setAnalysing(false)} />
-          ) : <>
           <PieceBoard drawable id={`pz-${p.id}`} fen={fen} orientation={p.solver} movableColor={p.solver} askPromotion
             lastMove={lastMove} arrows={arrows} onMove={stage === "solve" && !busy ? onMove : undefined} />
-          </>}
           <p className="small muted">From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</p>
         </div>
 
@@ -291,6 +293,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
           )}
         </aside>
       </div>
+      )}
     </section>
   );
 }

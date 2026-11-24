@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Side, type TreeNode } from "../../api";
 import { DrawingBar, MoveAnnotation } from "../../components/Annotate";
-import { LineControls, MoveTree } from "../../components/MoveTree";
+import { MoveTree } from "../../components/MoveTree";
+import { MovesPanel, Workspace } from "../../components/Workspace";
 import { formatLine, moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { useDrawings } from "../../lib/useDrawings";
@@ -26,6 +27,7 @@ interface Row {
   expScore: number | null;
 }
 
+const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v)}%`);
 
 export function Explorer({ color, path, onNavigate }: Props) {
@@ -82,43 +84,32 @@ export function Explorer({ color, path, onNavigate }: Props) {
 
   const best = node?.engine?.lines[0];
   const arrows: BoardArrow[] = best ? [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), kind: "info" }] : [];
-  const go = (uci: string) => onNavigate(color, [...path, uci]);
+  const go = (uci: string) => onNavigate(color, [...lines.path, uci]);
   const plyNext = path.length + 1;
 
   return (
-    <div className="explorer">
-      <div className="explorer-board">
-        <div className="row spread">
-          <div className="seg">
-            {(["white", "black"] as Side[]).map((c) => (
-              <button key={c} aria-pressed={color === c} onClick={() => onNavigate(c, [])}>
-                I play {c}
-              </button>
-            ))}
-          </div>
-        </div>
-        {node && (
-          <PieceBoard id="explorer" fen={node.fen} orientation={color} arrows={arrows} onMove={go}
-            shapes={drawings.shapes} onShapesChange={drawings.setShapes} />
-        )}
-        <LineControls lines={lines} onNav={(p) => onNavigate(color, p)}
-          onRemove={(p) => { lines.remove(p); if (isPrefix(p, path)) onNavigate(color, p.slice(0, -1)); }} />
-        <DrawingBar d={drawings} onSave={lines.saveShapes} />
-        <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} marked={lines.marked}
-          onSelect={(p) => onNavigate(color, p)} empty="Drag a piece or click a move in the table to start a line." />
-        {here && (
-          <MoveAnnotation label={moveLabel(path.length, here.san)} glyph={here.glyph} comment={here.comment}
-            onGlyph={(g) => lines.annotate(path, { glyph: g })} onComment={(c) => lines.annotate(path, { comment: c })}
-            placeholder="Comment on this move (saved with your lines)" />
-        )}
-        <p className="muted small">
-          Every line you try is kept. Going back keeps the moves ahead (▶ replays them); a different move starts a new
-          line. The blue arrow is the engine's choice.
-        </p>
-      </div>
-
-      <div className="explorer-side">
+    <Workspace
+      nav={{ prev: lines.prev ? () => onNavigate(color, lines.prev!) : null, next: lines.next ? () => onNavigate(color, lines.next!) : null }}
+      board={<PieceBoard id="explorer" fen={lines.fen} orientation={color} arrows={node && node.fen === lines.fen ? arrows : []} onMove={go}
+        shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
+      under={<DrawingBar d={drawings} onSave={lines.saveShapes} />}
+      moves={
+        <MovesPanel lines={lines} onNav={(p) => onNavigate(color, p)}
+          onRemove={(p) => { lines.remove(p); if (isPrefix(p, path)) onNavigate(color, p.slice(0, -1)); }}
+          head={
+            <div className="seg compact" role="group" aria-label="Which side you play">
+              {(["white", "black"] as Side[]).map((c) => (
+                <button key={c} aria-pressed={color === c} onClick={() => onNavigate(c, [])}>I play {c}</button>
+              ))}
+            </div>
+          }>
+          <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} marked={lines.marked}
+            onSelect={(p) => onNavigate(color, p)} empty="Drag a piece or click a move in the table to start a line. Every line you try is kept." />
+        </MovesPanel>
+      }
+      tools={<>
         {error && <p className="callout">{error}</p>}
+        {!node && !error && <p className="muted">Loading…</p>}
         {node && (
           <>
             <h2 className="opening-name">
@@ -136,17 +127,17 @@ export function Explorer({ color, path, onNavigate }: Props) {
               )}{" "}
               {node.engine && <>Engine: <strong>{pct(node.engine.win)}</strong> win chance for you.</>}
             </p>
-            <p className="small muted">{node.my_turn ? "Your move." : "Opponent's move: what you've faced."}</p>
+            <p className="small muted">{node.my_turn ? "Your move." : "Opponent's move: what you've faced."} The blue arrow is the engine's choice.</p>
 
             <table className="table moves">
               <thead>
                 <tr>
                   <th>Move</th>
-                  <th className="num">Your games</th>
-                  <th className="num">Your score</th>
-                  {node.my_turn && <th className="num" title="Average win chance lost when you played it">Your loss</th>}
+                  <th className="num" title="Your games with this move">Games</th>
+                  <th className="num" title="Your score with this move">Score</th>
+                  {node.my_turn && <th className="num" title="Average win chance lost when you played it">Loss</th>}
                   <th className="num" title="Engine win chance for you after this move">Engine</th>
-                  {node.explorer && <th className="num" title="Lichess players rated 1200–1600, blitz + rapid">Players ~1200–1600</th>}
+                  {node.explorer && <th className="num" title="Lichess players rated 1200–1600, blitz + rapid: your score · games">Club players</th>}
                 </tr>
               </thead>
               <tbody>
@@ -158,7 +149,7 @@ export function Explorer({ color, path, onNavigate }: Props) {
                     {node.my_turn && <td className="num">{r.myLoss === null ? "–" : `${r.myLoss.toFixed(1)}%`}</td>}
                     <td className="num">{pct(r.engine)}</td>
                     {node.explorer && (
-                      <td className="num">{r.expGames ? `${pct(r.expScore)} · ${r.expGames.toLocaleString()}` : "–"}</td>
+                      <td className="num">{r.expGames ? <>{pct(r.expScore)} <span className="muted">· {compact(r.expGames)}</span></> : "–"}</td>
                     )}
                   </tr>
                 ))}
@@ -166,6 +157,14 @@ export function Explorer({ color, path, onNavigate }: Props) {
             </table>
             {best && best.pv.length > 1 && (
               <p className="small muted">Engine line: {formatLine(best.pv, plyNext)}</p>
+            )}
+
+            {here && (
+              <div className="card">
+                <MoveAnnotation label={moveLabel(path.length, here.san)} glyph={here.glyph} comment={here.comment}
+                  onGlyph={(g) => lines.annotate(path, { glyph: g })} onComment={(c) => lines.annotate(path, { comment: c })}
+                  placeholder="Comment on this move (saved with your lines)" />
+              </div>
             )}
 
             {node.my_turn &&
@@ -177,7 +176,8 @@ export function Explorer({ color, path, onNavigate }: Props) {
               ))}
           </>
         )}
-      </div>
-    </div>
+      </>}
+    />
   );
+
 }

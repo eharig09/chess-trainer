@@ -175,15 +175,20 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
         </div>
         <button onClick={onExit}>Back to {theme.title}</button>
       </header>
+      {analysing && res ? (
+        <AnalysisBoard id={ex.id} startFen={ex.fen} base={[res.best_uci]} extra={res.played_uci !== res.best_uci ? [[res.played_uci]] : []}
+          orientation={ex.color} onClose={() => setAnalysing(false)}>
+          <div className={`banner ${res.correct ? "good" : "bad"}`}>
+            <strong>{res.correct ? `✓ ${res.san}` : `✗ ${res.san}`} · engine: {res.best_san} · game: {res.played_san}</strong>
+            <span className="small">{res.note}</span>
+            <div className="row"><button className="primary" onClick={next}>Next position</button></div>
+          </div>
+        </AnalysisBoard>
+      ) : (
       <div className="study">
         <div className="study-board">
-          {analysing && res ? (
-            <AnalysisBoard id={ex.id} startFen={ex.fen} base={[res.best_uci]} extra={res.played_uci !== res.best_uci ? [[res.played_uci]] : []}
-              orientation={ex.color} onClose={() => setAnalysing(false)} />
-          ) : (
             <PieceBoard drawable id={`th-${ex.id}`} fen={ex.fen} orientation={ex.color} movableColor={ex.color} askPromotion
               arrows={arrows} lastMove={ex.last_move?.uci ?? null} onMove={!res && !busy ? play : undefined} />
-          )}
           <p className="small muted">From your game vs {g.opponent}{g.opp_elo ? ` (${g.opp_elo})` : ""} · {g.date} · {formatTc(g.time_control)}.
             {ex.last_move && <> Their last move: <strong>{ex.last_move.label}</strong>.</>}</p>
         </div>
@@ -206,6 +211,7 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
           )}
         </aside>
       </div>
+      )}
     </section>
   );
 }

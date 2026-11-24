@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Mistake, type ReviewPayload, type ReviewRecord } from "../../api";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
 import { DrawingBar, EnginePanel, MoveAnnotation } from "../../components/Annotate";
-import { LineControls, MoveTree } from "../../components/MoveTree";
+import { MoveTree } from "../../components/MoveTree";
+import { MovesPanel, Workspace } from "../../components/Workspace";
+import { shortDate } from "../../lib/format";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { useDrawings } from "../../lib/useDrawings";
@@ -114,15 +116,23 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   if (r.turning_ply) marks.push({ ply: r.turning_ply, label: "You", kind: "you" });
   if (data.engine?.turning) marks.push({ ply: data.engine.turning.ply, label: "Engine", kind: "engine" });
 
+  const headLine = !onGame ? (
+    <span>Your line from {cursor ? label(cursor) : "the start"} · <button className="link" onClick={() => setCursor(cursor)}>back to the game</button></span>
+  ) : curMove ? (
+    <span>{label(cursor)}{curMove.clock_after !== null ? <span className="muted"> · {fmtClock(curMove.clock_after)} left</span> : null}</span>
+  ) : <span>Start position</span>;
+  const markList = ([["⚑ turning point", draft.turning_ply], ["? confused", draft.confused_ply], ["?! distrust", draft.distrust_ply]] as [string, number | null | undefined][])
+    .filter(([, ply]) => !!ply) as [string, number][];
+
   return (
-    <section className="page wide">
-      <header className="page-head">
+    <section className="page full">
+      <header className="page-head compact">
         <div>
-          <a href="#/games" className="small">← Games</a>
+          <a href="#/games" className="back">← Games</a>
           <h1>vs {g.opponent}{g.opp_elo ? ` (${g.opp_elo})` : ""}</h1>
-          <p className="muted">
-            {g.date} · {formatTc(g.time_control)} {g.speed} · you had {g.my_color} · <strong>{g.result}</strong>
-            {g.termination === "Time forfeit" ? " on time" : ""} · {g.opening ?? ""}
+          <p className="muted small">
+            {shortDate(g.date)} · {formatTc(g.time_control)} {g.speed} · you had {g.my_color} · <strong>{g.result}</strong>
+            {g.termination === "Time forfeit" ? " on time" : ""}{g.opening ? ` · ${g.opening}` : ""}
           </p>
         </div>
         <ol className="steps" aria-label="Review steps">
@@ -132,36 +142,25 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
         </ol>
       </header>
 
-      <div className="review-layout">
-        <div className="review-board">
-          {fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows} askPromotion
-            lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
-            shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
-          <div className="row spread">
-            <LineControls lines={lines} onNav={lines.goTo} />
-            <span className="small muted">
-              {!onGame ? `Your line from ${label(cursor)}`
-                : curMove ? `${label(cursor)}${curMove.clock_after !== null ? ` · ${fmtClock(curMove.clock_after)} left` : ""}` : "Start position"}
-            </span>
-          </div>
+      <Workspace
+        nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
+        board={fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows} askPromotion
+          lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
+          shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
+        under={<>
           <DrawingBar d={drawings} onSave={lines.saveShapes} />
           {revealed && next && onGame && (
             <p className="small"><span className="bad-ink">Red</span>: your move {next.label}. <span className="good-ink">Green</span>: engine's {next.best_san}.</p>
           )}
-          <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
-            mistakes={revealed ? mistakeAt : new Map()} />
-          <p className="small muted">Drag pieces to explore other moves at any point. Your lines are saved with this review; the
-            game stays the main line.</p>
-        </div>
-
-        <div className="review-side">
+        </>}
+        moves={
+          <MovesPanel lines={lines} onNav={lines.goTo} head={headLine}>
+            <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
+              mistakes={revealed ? mistakeAt : new Map()} />
+          </MovesPanel>
+        }
+        tools={<>
           <div className="card">
-            {!onGame && (
-              <p className="line-banner small">
-                Exploring your own line from {cursor ? label(cursor) : "the start"}.{" "}
-                <button className="link" onClick={() => setCursor(cursor)}>Back to the game</button>
-              </p>
-            )}
             <MoveAnnotation label={hereLabel} glyph={here?.glyph}
               comment={onGame ? data.notes[String(cursor)] : here?.comment}
               onGlyph={here ? (gl) => lines.annotate(lines.path, { glyph: gl }) : undefined} onComment={saveComment}
@@ -178,29 +177,13 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                 </div>
               )}
             </MoveAnnotation>
-            <p className="small muted">
-              {draft.turning_ply ? `Turning point ${label(draft.turning_ply)}` : "No turning point yet"}
-              {draft.confused_ply ? ` · confused at ${label(draft.confused_ply)}` : ""}
-              {draft.distrust_ply ? ` · distrust ${label(draft.distrust_ply)}` : ""}
+            <p className="small muted mark-summary">
+              {markList.map(([t, ply]) => (
+                <button key={t} className="link small" onClick={() => setCursor(ply)} title="Go to this move">{t} {label(ply)}</button>
+              ))}
+              {!draft.turning_ply && <span>No turning point yet: go to the move where the game became difficult and mark it.</span>}
             </p>
           </div>
-
-          {revealed && (
-            <div className="card">
-              <div className="row spread">
-                <h2 style={{ margin: 0 }}>Engine</h2>
-                <button className="small-btn" aria-pressed={engineOn} onClick={() => setEngineOn(!engineOn)}>{engineOn ? "Hide" : "Show"} engine lines</button>
-              </div>
-              {engineOn ? (
-                <>
-                  <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} />
-                  <p className="small muted">Click a move in a line to play the line up to there; it becomes one of your lines.</p>
-                </>
-              ) : <p className="small muted">Top engine lines for whatever position is on the board, including your own lines.</p>}
-            </div>
-          )}
-
-          <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} />
 
           {!revealed && (
             <div className="card">
@@ -238,19 +221,37 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
           )}
 
           {revealed && data.engine && (
-            <>
-              <div className="card">
-                <h2>Engine check</h2>
-                <EvalGraph curve={data.engine.curve} labelFor={label} cursor={cursor} onSelect={setCursor} marks={marks}
-                  dots={data.engine.mistakes.map((m) => ({ ply: m.ply, severity: m.severity }))} />
-                <ul className="compare">
-                  {(data.comparison ?? []).map((c) => (
-                    <li key={c.text} className={c.ok === true ? "good-ink" : c.ok === false ? "bad-ink" : ""}>
-                      {c.ok === true ? "✓ " : c.ok === false ? "✗ " : "• "}<span className="ink">{c.text}</span>
-                    </li>
-                  ))}
-                </ul>
+            <div className="card">
+              <h2>Engine check</h2>
+              <EvalGraph curve={data.engine.curve} labelFor={label} cursor={cursor} onSelect={setCursor} marks={marks}
+                dots={data.engine.mistakes.map((m) => ({ ply: m.ply, severity: m.severity }))} />
+              <ul className="compare">
+                {(data.comparison ?? []).map((c) => (
+                  <li key={c.text} className={c.ok === true ? "good-ink" : c.ok === false ? "bad-ink" : ""}>
+                    {c.ok === true ? "✓ " : c.ok === false ? "✗ " : "• "}<span className="ink">{c.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {revealed && (
+            <div className="card">
+              <div className="row spread">
+                <h2 style={{ margin: 0 }}>Engine lines</h2>
+                <button className="small-btn" aria-pressed={engineOn} onClick={() => setEngineOn(!engineOn)}>{engineOn ? "Hide" : "Show"}</button>
               </div>
+              {engineOn ? (
+                <>
+                  <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} />
+                  <p className="small muted">Click a move to play the line up to there; it becomes one of your lines.</p>
+                </>
+              ) : <p className="small muted">Top engine lines for whatever position is on the board, including your own lines.</p>}
+            </div>
+          )}
+
+          {revealed && data.engine && (
+            <>
               <div className="card">
                 <h2>Your mistakes ({data.engine.mistakes.length})</h2>
                 {data.engine.mistakes.length === 0 && <p className="muted">No moves lost 10% or more. Well played.</p>}
@@ -273,8 +274,10 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
               </div>
             </>
           )}
-        </div>
-      </div>
+
+          <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} />
+        </>}
+      />
     </section>
   );
 }

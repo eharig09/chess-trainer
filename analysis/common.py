@@ -281,6 +281,27 @@ CREATE TABLE IF NOT EXISTS puzzle_attempts (
     motif_ok    INTEGER,
     hints       INTEGER NOT NULL DEFAULT 0
 );
+-- Thinking-routine drills and calculation worksheets (analysis/drills.py).
+CREATE TABLE IF NOT EXISTS drill_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,           -- routine | calc
+    started_at  TEXT DEFAULT (datetime('now')),
+    last_at     TEXT,
+    seconds     REAL NOT NULL DEFAULT 0,
+    attempted   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS drill_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id  INTEGER,
+    kind        TEXT NOT NULL,
+    game_id     TEXT NOT NULL,
+    ply         INTEGER NOT NULL,
+    fen         TEXT,
+    ts          TEXT DEFAULT (datetime('now')),
+    seconds     REAL,
+    score       REAL,                    -- 0..1 overall
+    detail      TEXT                     -- JSON per-step / per-part scores
+);
 -- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
 CREATE TABLE IF NOT EXISTS analysis_lines (
     key        TEXT PRIMARY KEY,

@@ -307,6 +307,23 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - Plan hub: the tactics target counts sessions automatically and links to a slow session, as do Monday/Thursday and the first-week puzzle task. The progress measures add "missed short tactics per game" (baseline 0.18) and the share of chances missed (32%).
 - The background engine job rebuilds tactics and personal endgame studies when it finishes. After the full pass there are 28 endgame studies from my games, up from 8.
 
+**Built: analysis lines kept (2026-11-24)**
+- An analysis board with a variation tree, used by the opening explorer and game review. Going back keeps the moves ahead, and ▶ / → replays them, until a different move is played. That starts a new line, and the old one stays as a variation. You can click any move, delete from a move, make a line the main line, or clear everything.
+- The explorer keeps one tree per colour. In a game review the game is the locked main line, my lines branch from it, and they're saved with the review (`analysis_lines`, `/api/lines/{key}`).
+
+**Built: Think & calculate (2026-11-24)**
+- *Thinking routine* on positions from my games, one question at a time and each graded from the board:
+  1. Click my pieces the last move newly attacks. Afterwards the app shows the opponent's threat from a null-move engine probe.
+  2. Find every legal check for both sides, collected by dragging.
+  3. Pick 2–3 candidates; the engine grades each (within 8% of best).
+  4. Click every hanging piece on either side: attacked and undefended, or attacked by a cheaper piece.
+  5. Play the move.
+- *Calculation worksheet* (no moving pieces): candidates, a main line typed in SAN, the opponent's best defence and an evaluation. The engine grades each part:
+  - every move of my line is checked; a move that can't be played counts as a failure and is reported as "a piece misplaced in your head"
+  - the evaluation is placed in a five-step band
+  - afterwards I can step through my own line on the board.
+- Worksheet sessions count toward the weekly "Calculation sessions" target at 15 minutes or 3 worksheets. Progress shows the average score per question and per part.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
@@ -318,7 +335,7 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 
    I confirm the category and write a lesson. Entries become review cards.
 3. ~~**Tactics from my own games, including puzzles that don't announce a tactic.**~~ Built (see above). Missed and allowed tactics, mixed with quiet positions where I first decide whether a tactic exists. The slow-puzzle procedure is built in (forcing moves → best defence → name the motif). Sessions count toward the weekly tactics target automatically.
-4. **Thinking-routine drill and calculation worksheet.** The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
+4. ~~**Thinking-routine drill and calculation worksheet.**~~ Built (see above). The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
 5. **Positional themes (weeks 5–8).** Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
 6. **Repertoire workflow (weeks 9–12).** Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
 7. **Teaching toolkit.** A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.

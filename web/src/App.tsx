@@ -8,8 +8,9 @@ import { GamesRoute } from "./features/review/GamesList";
 import { Journal } from "./features/review/Journal";
 import { SquareTrainer } from "./features/squares/SquareTrainer";
 import { Tactics } from "./features/tactics/Tactics";
+import { Think } from "./features/think/Think";
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "endgames";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "endgames";
 
 const NAV: { id: Route; label: string; ready: boolean }[] = [
   { id: "plan", label: "My plan", ready: true },
@@ -19,6 +20,7 @@ const NAV: { id: Route; label: string; ready: boolean }[] = [
   { id: "squares", label: "Squares", ready: true },
   { id: "openings", label: "Openings", ready: true },
   { id: "tactics", label: "Tactics", ready: true },
+  { id: "think", label: "Think & calculate", ready: true },
   { id: "endgames", label: "Endgames", ready: true },
 ];
 
@@ -77,6 +79,7 @@ export default function App() {
           {route === "squares" && <SquareTrainer />}
           {route === "openings" && <Openings meta={meta} />}
           {route === "tactics" && <Tactics meta={meta} />}
+          {route === "think" && <Think />}
           {route === "endgames" && <Endgames />}
         </main>
       </div>

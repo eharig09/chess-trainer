@@ -417,3 +417,14 @@ ul.plain { padding-left: 1.2rem; color: var(--ink-2); line-height: 1.6; }
 .mt-sub { color: var(--muted); display: inline-flex; flex-wrap: wrap; align-items: baseline; }
 .mt-empty { margin: 0.4rem; }
 .line-controls { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+
+/* ---------- think & calculate */
+.mode-grid.two { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+a.button { display: inline-block; align-self: flex-start; padding: 0.5rem 0.9rem; border-radius: 8px; border: 1px solid var(--line);
+  text-decoration: none; color: var(--ink); background: var(--surface); }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chips-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.chips-row .chip { text-transform: none; }
+.worksheet-result { display: flex; flex-direction: column; gap: 0.6rem; }
+.worksheet-result h3 { margin: 0 0 0.2rem; font-size: 0.95rem; }
+.worksheet-result p { margin: 0; }

@@ -7,9 +7,9 @@ A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](
 |---|---|
 | `data/raw/` | Lichess PGN exports |
 | `data/trainer.db` | SQLite: games, moves, engine evals, training history |
-| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client), `endgame_books.py` (study books), `coach.py` (move judging + opponent), `tablebase.py`, `endgames.py` (studies from my games), `plan.py` (my 16-week study plan + progress measures), `sync.py` (Lichess game sync), `review.py` (game review + error categories), `tactics.py` (puzzles from my games + weakness report), `motifs.py` (tactic motif tags) |
+| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client), `endgame_books.py` (study books), `coach.py` (move judging + opponent), `tablebase.py`, `endgames.py` (studies from my games), `plan.py` (my 16-week study plan + progress measures), `sync.py` (Lichess game sync), `review.py` (game review + error categories), `tactics.py` (puzzles from my games + weakness report), `motifs.py` (tactic motif tags), `drills.py` (thinking routine + calculation worksheet grading) |
 | `data/ref/openings/` | Lichess chess-openings dataset (CC0) used for opening names |
-| `server/` | FastAPI API (`main.py`, `openings_api.py`, `endgames_api.py`, `plan_api.py`, `review_api.py`, `tactics_api.py`) + shared game filter (`filters.py`) |
+| `server/` | FastAPI API (`main.py`, `openings_api.py`, `endgames_api.py`, `plan_api.py`, `review_api.py`, `tactics_api.py`, `drills_api.py`, `lines_api.py`) + shared game filter (`filters.py`) |
 | `web/` | React + Vite front end |
 | `engines/stockfish.exe` | Stockfish 19 (not committed) |
 

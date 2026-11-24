@@ -175,7 +175,8 @@ export function PlanHub() {
                   <div className="target-foot small muted">
                     <span>
                       {k === "tactics" ? <a href="#/tactics/slow">start a session</a>
-                        : AUTO_NOTE[k] ?? (MANUAL.has(k) ? "log it here" : "")}
+                        : k === "calc" ? <a href="#/think/calc">start a worksheet</a>
+                          : AUTO_NOTE[k] ?? (MANUAL.has(k) ? "log it here" : "")}
                     </span>
                     {MANUAL.has(k) && (
                       <span className="row">

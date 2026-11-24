@@ -407,6 +407,41 @@ export interface PuzzleAttemptResult {
   session: TacticsSession | null;
 }
 
+// ---------------------------------------------------------------- thinking routine & calculation
+export interface DrillPosition {
+  game_id: string; ply: number; fen: string; color: Side; played_san: string; played_uci: string;
+  last_move: { uci: string; san: string; label: string; fen_before: string } | null;
+  game: { date: string; opponent: string; opp_elo: number | null; speed: string; time_control: string; my_color: Side; result: string };
+  routine: { label: string; text: string }[];
+}
+export interface JudgedMove { uci: string; san: string; win: number | null; loss: number | null; ok: boolean }
+export interface EngineMove { uci: string; san: string; win: number }
+export interface SetResult { correct: string[]; found: string[]; missed: string[]; extra: string[]; score: number; details?: string[] }
+export type RoutineStepResult = SetResult & {
+  captured?: string | null; check?: boolean;
+  threat?: { uci: string; san: string; swing: number; real: boolean } | null;
+  mine?: string[]; theirs?: string[]; missed_mine?: string[]; missed_theirs?: string[]; captures?: string[];
+  moves?: JudgedMove[]; engine_best?: EngineMove[]; has_best?: boolean;
+  san?: string; loss?: number | null; ok?: boolean; played_in_game?: string;
+};
+export interface WorksheetResult {
+  score: number; engine_best: EngineMove[]; played_in_game: string;
+  candidates: { moves: JudgedMove[]; error: string | null; has_best: boolean; score: number };
+  line: { plies: (JudgedMove & { mine: boolean; best_san: string | null; best_uci: string | null })[]; error: string | null;
+    legal: boolean; score: number; end_win: number | null };
+  defence: { score: number; given: string | null; engine: string | null; exact?: boolean; ok?: boolean; error?: string; na?: boolean };
+  evaluation: { given: string | null; engine: string | null; win: number | null; score: number };
+}
+export interface DrillSession { id: number; kind: string; started_at: string; seconds: number; attempted: number; counted: boolean }
+export interface DrillSummary {
+  routine: Record<string, { n: number; avg: number }>;
+  calc: Record<string, { n: number; avg: number }>;
+  sessions: DrillSession[];
+  counts: Record<string, number>;
+  rule: { minutes: number; worksheets: number };
+  routine_questions: { label: string; text: string }[];
+}
+
 export function filterQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.dateFrom) p.set("date_from", f.dateFrom);
@@ -459,6 +494,15 @@ export const api = {
   journalAttempt: (id: number, uci: string) =>
     send<{ correct: boolean; san: string; best_san: string | null; best_uci: string | null; loss: number; due: string;
       streak: number; lesson: string | null; played_san: string }>("POST", `/api/journal/${id}/attempt`, { uci }),
+  drillPosition: (kind: "routine" | "calc") => get<DrillPosition>(`/api/drills/position?kind=${kind}`),
+  routineStep: (b: { game_id: string; ply: number; step: string; squares?: string[]; moves?: string[]; their_moves?: string[] }) =>
+    send<RoutineStepResult>("POST", "/api/drills/routine/step", b),
+  gradeWorksheet: (b: { game_id: string; ply: number; candidates: string; line: string; defence: string; evaluation: string }) =>
+    send<WorksheetResult>("POST", "/api/drills/calc/grade", b),
+  drillSession: (kind: "routine" | "calc") => send<{ id: number }>("POST", "/api/drills/session", { kind }),
+  drillAttempt: (b: { session_id: number | null; kind: "routine" | "calc"; game_id: string; ply: number; seconds: number;
+    score: number; detail: Record<string, number> }) => send<{ ok: boolean; session: DrillSession | null }>("POST", "/api/drills/attempt", b),
+  drillSummary: () => get<DrillSummary>("/api/drills/summary"),
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
   saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),
   tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),

@@ -37,10 +37,23 @@ interface Props {
   askPromotion?: boolean;
   /** Highlight a move (UCI), e.g. the last one played. */
   lastMove?: string | null;
+  /** Click a square (e.g. to pick pieces in a drill). */
+  onSquareClick?: (square: string) => void;
+  /** Coloured square marks: picked / good / bad / missed. */
+  marks?: Record<string, SquareMark>;
 }
+
+export type SquareMark = "pick" | "good" | "bad" | "miss";
+const MARK_STYLE: Record<SquareMark, CSSProperties> = {
+  pick: { boxShadow: "inset 0 0 0 4px rgba(42, 120, 214, 0.95)" },
+  good: { boxShadow: "inset 0 0 0 4px rgba(31, 138, 76, 0.95)", background: "rgba(31, 138, 76, 0.25)" },
+  bad: { boxShadow: "inset 0 0 0 4px rgba(200, 56, 43, 0.95)" },
+  miss: { boxShadow: "inset 0 0 0 4px rgba(214, 140, 20, 0.95)", background: "rgba(214, 140, 20, 0.25)" },
+};
 
 export function PieceBoard({
   id, fen, orientation, arrows = [], onMove, showNotation = true, movableColor, askPromotion = false, lastMove,
+  onSquareClick, marks,
 }: Props) {
   const [pending, setPending] = useState<{ from: string; to: string; color: Side } | null>(null);
   const squareStyles: Record<string, CSSProperties> = {};
@@ -48,6 +61,7 @@ export function PieceBoard({
     squareStyles[lastMove.slice(0, 2)] = { boxShadow: "inset 0 0 0 100px rgba(240, 200, 60, 0.38)" };
     squareStyles[lastMove.slice(2, 4)] = { boxShadow: "inset 0 0 0 100px rgba(240, 200, 60, 0.38)" };
   }
+  for (const [sq, m] of Object.entries(marks ?? {})) squareStyles[sq] = { ...squareStyles[sq], ...MARK_STYLE[m] };
 
   return (
     <div className="piece-board">
@@ -66,6 +80,7 @@ export function PieceBoard({
           darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
           lightSquareNotationStyle: { color: "var(--coord-on-light)" },
           darkSquareNotationStyle: { color: "var(--coord-on-dark)" },
+          onSquareClick: onSquareClick ? ({ square }) => onSquareClick(square) : undefined,
           canDragPiece: ({ piece }) => {
             const want = movableColor ?? (fen.split(" ")[1] === "w" ? "white" : "black");
             return piece.pieceType[0] === (want === "white" ? "w" : "b");

@@ -7,7 +7,11 @@ import chess
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+import json
+import random
+
 from analysis import coach
+from analysis import endgame_drills as drills
 from analysis.endgame_books import BOOKS, STUDIES, Study, solution_moves
 from server.deps import db
 
@@ -35,9 +39,45 @@ def _mine_study(row) -> Study:
     )
 
 
+GEN_IDEAS = {
+    "square": ("Count the pawn's moves to queen and the king's moves to the queening square.",
+               "Draw the square of the pawn: if the defending king can step into it, the pawn is caught."),
+    "kp": ("Key squares: get the attacking king two squares in front of the pawn (one, from the 5th rank on).",
+           "The defender holds with the opposition: kings facing each other with one square between, the attacker to move."),
+    "rookpawn": ("With a rook's pawn the defending king draws once it reaches the corner in front of the pawn.",
+                 "The attacker must shut the defending king out, usually by a knight's move away from the corner."),
+    "qp": ("Check from far away, or pin the pawn, until the king has to stand in front of it; then bring your king.",
+           "Against rook and bishop pawns watch for stalemate in the corner."),
+    "mate_kq": ("Box the king in with the queen a knight's move away, then bring your king.", "Never leave the king without moves: stalemate."),
+    "mate_kr": ("Use the rook to cut the king off rank by rank; bring your king opposite theirs.", "Waiting moves with the rook keep the box."),
+    "lucena": ("Get your king out from in front of the pawn, then build a bridge with the rook on the 4th rank.",),
+    "philidor": ("Keep your rook on the 6th rank until the pawn advances, then check from behind.",),
+}
+
+
+def _gen_study(row) -> Study:
+    fam = drills.FAMILIES.get(row["family"], {})
+    meta = json.loads(row["meta"] or "{}")
+    goal = row["goal"]
+    verb = {"mate": "Mate", "win": "Win it", "draw": "Hold the draw"}[goal]
+    return Study(
+        id=row["id"], title=f"{fam.get('title', 'Endgame')}: new position", fen=row["fen"], goal=goal,
+        summary=(f"{verb}. " + ("You answered the question; now prove it on the board." if meta.get("from_quiz")
+                                else "A random position of this kind, checked with the tablebase.")),
+        ideas=GEN_IDEAS.get(row["family"], ("Play actively with your king.",)),
+        hints=("What is the most active move for your king?", "Check what your opponent threatens first."),
+        difficulty=2, max_moves=40 if goal != "draw" else 40, hold_moves=15,
+        source="Generated · tablebase checked",
+    )
+
+
 def get_study(con, study_id: str) -> Study:
     if study_id in STUDIES:
         return STUDIES[study_id]
+    if study_id.startswith("gen-"):
+        row = con.execute("SELECT * FROM endgame_generated WHERE id=? AND kind='play'", (study_id,)).fetchone()
+        if row:
+            return _gen_study(row)
     if study_id.startswith("mine-"):
         row = con.execute("SELECT * FROM endgame_mine WHERE id=?", (study_id,)).fetchone()
         if row:
@@ -86,6 +126,7 @@ def study(study_id: str, con=Depends(db)):
     s = get_study(con, study_id)
     d = s.to_dict()
     d["progress"] = _progress(con).get(s.id, {})
+    d["variant_family"] = _family_of(con, s.id)        # "New position like this" when set
     if s.solution:
         board, sans = chess.Board(s.fen), []
         for mv in solution_moves(s):
@@ -236,3 +277,61 @@ def record_attempt(a: AttemptIn, con=Depends(db)):
             (a.study_id, review["streak"], review["interval_days"], review["due"], a.result))
     con.commit()
     return {"ok": True, "review": review}
+
+
+# ---------------------------------------------------------------- variety: quizzes and new positions
+def _family_of(con, study_id: str) -> str | None:
+    if study_id in drills.STUDY_TO_FAMILY:
+        return drills.STUDY_TO_FAMILY[study_id]
+    if study_id.startswith("gen-"):
+        r = con.execute("SELECT family FROM endgame_generated WHERE id=?", (study_id,)).fetchone()
+        return r["family"] if r else None
+    return None
+
+
+@router.get("/quiz/families")
+def quiz_families(con=Depends(db)):
+    stats = {r["family"]: dict(r) for r in con.execute(
+        "SELECT family, COUNT(*) n, SUM(correct) ok FROM endgame_quiz_attempts GROUP BY family")}
+    return [{"id": f, "title": drills.FAMILIES[f]["title"], "question": drills.FAMILIES[f]["question"],
+             "n": stats.get(f, {}).get("n", 0), "ok": stats.get(f, {}).get("ok", 0) or 0} for f in drills.QUIZ_FAMILIES]
+
+
+@router.get("/quiz/next")
+def quiz_next(family: str = "any", con=Depends(db)):
+    fam = random.choice(drills.QUIZ_FAMILIES) if family == "any" else family
+    if fam not in drills.QUIZ_FAMILIES:
+        raise HTTPException(400, "unknown family")
+    q = drills.quiz(con, fam)
+    if not q:
+        raise HTTPException(503, "Couldn't reach the tablebase to check a position; try again in a minute.")
+    return q
+
+
+class QuizAnswer(BaseModel):
+    answer: str
+
+
+@router.post("/quiz/{qid}/answer")
+def quiz_answer(qid: str, a: QuizAnswer, con=Depends(db)):
+    r = con.execute("SELECT * FROM endgame_generated WHERE id=? AND kind='quiz'", (qid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "no such quiz")
+    meta = json.loads(r["meta"])
+    correct = a.answer.lower() == meta["answer"].lower()
+    con.execute("INSERT INTO endgame_quiz_attempts (quiz_id, family, answer, correct) VALUES (?,?,?,?)",
+                (qid, r["family"], a.answer, int(correct)))
+    con.commit()
+    return {"correct": correct, "answer": meta["answer"], "explanation": meta["explanation"], "zone": meta["zone"],
+            "play_id": meta["play_id"], "task_goal": meta["task_goal"]}
+
+
+@router.post("/variant/{study_id}")
+def new_variant(study_id: str, con=Depends(db)):
+    fam = _family_of(con, study_id)
+    if not fam:
+        raise HTTPException(400, "no variants for this study")
+    gid = drills.variant(con, fam)
+    if not gid:
+        raise HTTPException(503, "Couldn't build a checked position right now; try again.")
+    return {"id": gid}

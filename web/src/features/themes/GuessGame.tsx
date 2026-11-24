@@ -117,7 +117,10 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
             <div className="banner good">
               <strong>Game over: {g.result}</strong>
               <span>{saved?.counted ? "Saved, and counted as a master game on your plan." : "Saved."}</span>
-              <button className="primary" onClick={onExit}>Back to themes</button>
+              <div className="row">
+                <NextGameButton current={g.id} theme={g.theme} />
+                <button onClick={onExit}>Back to themes</button>
+              </div>
             </div>
           ) : myTurn ? (
             <>
@@ -157,4 +160,19 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
       </div>
     </section>
   );
+}
+
+/** Go straight to the next master game of the theme that hasn't been studied yet. */
+function NextGameButton({ current, theme }: { current: string; theme: string }) {
+  const [nextId, setNextId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    api.themes().then((d) => {
+      const list = d.themes.find((t) => t.id === theme)?.masters ?? [];
+      const i = list.findIndex((m) => m.id === current);
+      const after = [...list.slice(i + 1), ...list.slice(0, Math.max(0, i))];
+      setNextId((after.find((m) => !m.finished) ?? after[0])?.id ?? null);
+    }).catch(() => setNextId(null));
+  }, [current, theme]);
+  if (!nextId) return null;
+  return <a className="button primary" href={`#/themes/master/${nextId}`}>Next game</a>;
 }

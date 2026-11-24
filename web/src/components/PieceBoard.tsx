@@ -66,12 +66,13 @@ const squareOf = (e: ReactMouseEvent) =>
 const ring = (c: string) =>
   `radial-gradient(circle, transparent 0 60%, ${c} 61% 70%, transparent 71%)`;
 
-export type SquareMark = "pick" | "good" | "bad" | "miss";
+export type SquareMark = "pick" | "good" | "bad" | "miss" | "zone";
 const MARK_STYLE: Record<SquareMark, CSSProperties> = {
   pick: { boxShadow: "inset 0 0 0 4px rgba(42, 120, 214, 0.95)" },
   good: { boxShadow: "inset 0 0 0 4px rgba(31, 138, 76, 0.95)", background: "rgba(31, 138, 76, 0.25)" },
   bad: { boxShadow: "inset 0 0 0 4px rgba(200, 56, 43, 0.95)" },
   miss: { boxShadow: "inset 0 0 0 4px rgba(214, 140, 20, 0.95)", background: "rgba(214, 140, 20, 0.25)" },
+  zone: { boxShadow: "inset 0 0 0 100px rgba(42, 120, 214, 0.28)" },
 };
 
 export function PieceBoard({

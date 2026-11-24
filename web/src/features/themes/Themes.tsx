@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type ThemeAttemptResult, type ThemeExample, type ThemeInfo } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 import { GuessGame } from "./GuessGame";
@@ -36,7 +37,8 @@ export function Themes() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  useEffect(() => { if (!view.practice && !view.master) load(); }, [view.practice, view.master, load]);
+  // (re)load whenever we land on a theme page or a practice page, including from a direct link or reload
+  useEffect(() => { if (!view.master) load(); }, [view.practice, view.master, view.theme, load]);
 
   if (view.master) return <GuessGame id={view.master} onExit={() => history.back()} />;
   if (!data) return <section className="page"><p className="muted">Loading themes…</p></section>;
@@ -140,8 +142,9 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
   const [res, setRes] = useState<ThemeAttemptResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState({ n: 0, ok: 0 });
+  const [analysing, setAnalysing] = useState(false);
   const next = useCallback(() => {
-    setRes(null); setEx(null);
+    setRes(null); setEx(null); setAnalysing(false);
     api.themeExample(theme.id, kind).then(setEx).catch(() => setEx(null));
   }, [theme.id, kind]);
   useEffect(next, [next]);
@@ -174,8 +177,13 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
       </header>
       <div className="study">
         <div className="study-board">
-          <PieceBoard drawable id={`th-${ex.id}`} fen={ex.fen} orientation={ex.color} movableColor={ex.color} askPromotion
-            arrows={arrows} lastMove={ex.last_move?.uci ?? null} onMove={!res && !busy ? play : undefined} />
+          {analysing && res ? (
+            <AnalysisBoard id={ex.id} startFen={ex.fen} base={[res.best_uci]} extra={res.played_uci !== res.best_uci ? [[res.played_uci]] : []}
+              orientation={ex.color} onClose={() => setAnalysing(false)} />
+          ) : (
+            <PieceBoard drawable id={`th-${ex.id}`} fen={ex.fen} orientation={ex.color} movableColor={ex.color} askPromotion
+              arrows={arrows} lastMove={ex.last_move?.uci ?? null} onMove={!res && !busy ? play : undefined} />
+          )}
           <p className="small muted">From your game vs {g.opponent}{g.opp_elo ? ` (${g.opp_elo})` : ""} · {g.date} · {formatTc(g.time_control)}.
             {ex.last_move && <> Their last move: <strong>{ex.last_move.label}</strong>.</>}</p>
         </div>
@@ -191,6 +199,7 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
                 which cost {Math.round(res.game_loss)}%.{!res.correct && res.loss >= 1 ? ` Your move here: −${Math.round(res.loss)}%.` : ""}</span>
               <div className="row">
                 <button className="primary" onClick={next} autoFocus>Next position</button>
+                {!analysing && <button onClick={() => setAnalysing(true)}>Analyse other lines</button>}
                 <a className="small" href={`#/games/${ex.game_id}`}>Open the game</a>
               </div>
             </div>

@@ -74,7 +74,7 @@ def _payload(con, p) -> dict:
         "motifs": [t for t in tags if t != "quietMove"], "motif_labels": [mt.label(t) for t in tags if t != "quietMove"],
         "gain": p["gain"], "mate_in": p["mate_in"], "phase": p["phase"], "piece": p["piece"],
         "win_best": p["win_best"], "false_alarm": bool(p["false_alarm"]),
-        "played_san": _label(p["ply"], board.san(played)), "prev_san": prev_san, "best_moves": best,
+        "played_san": _label(p["ply"], board.san(played)), "played_uci": p["played_uci"], "prev_san": prev_san, "best_moves": best,
         "forcing": forcing, "time_trouble": bool(p["time_trouble"]), "clock": p["clock"],
         "game": dict(g) if g else None, "review": dict(rv) if rv else None,
     }

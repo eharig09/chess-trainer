@@ -369,6 +369,24 @@ CREATE TABLE IF NOT EXISTS repertoire_activity (
     ref         TEXT,
     ts          TEXT DEFAULT (datetime('now'))
 );
+-- Generated endgame positions (analysis/endgame_drills.py): quiz questions and playable variants ("gen-…").
+CREATE TABLE IF NOT EXISTS endgame_generated (
+    id          TEXT PRIMARY KEY,
+    family      TEXT NOT NULL,
+    kind        TEXT NOT NULL,           -- quiz | play
+    fen         TEXT NOT NULL,
+    goal        TEXT NOT NULL,           -- play: mate | win | draw; quiz: the correct answer
+    meta        TEXT,
+    created_at  TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS endgame_quiz_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    quiz_id     TEXT NOT NULL,
+    family      TEXT NOT NULL,
+    answer      TEXT,
+    correct     INTEGER NOT NULL,
+    ts          TEXT DEFAULT (datetime('now'))
+);
 -- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
 CREATE TABLE IF NOT EXISTS analysis_lines (
     key        TEXT PRIMARY KEY,

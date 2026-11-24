@@ -229,7 +229,8 @@ def week_progress(con, start: date, week: int) -> dict:
     serious = [g for g in games if g["serious"]]
     blitz_days = {g["date"] for g in games if g["speed"] in ("blitz", "bullet")}
     endgame_days = {r[0] for r in con.execute(
-        "SELECT DISTINCT substr(ts,1,10) FROM endgame_attempts WHERE substr(ts,1,10) BETWEEN ? AND ?", (a, b))}
+        """SELECT DISTINCT substr(ts,1,10) FROM (SELECT ts FROM endgame_attempts UNION ALL SELECT ts FROM endgame_quiz_attempts)
+           WHERE substr(ts,1,10) BETWEEN ? AND ?""", (a, b))}
     manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
     auto = {"tactics": week_sessions(con, a, b), "endgame": len(endgame_days),   # counted by the app itself
             "calc": week_calc_sessions(con, a, b), "master_game": week_master_games(con, a, b),

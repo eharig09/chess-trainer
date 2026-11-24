@@ -473,3 +473,9 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .engine-line .eval { font-weight: 700; text-align: right; }
 .engine-line .pv { display: flex; flex-wrap: wrap; gap: 0 0.3rem; }
 .pv-move { padding: 0; font-size: 0.88rem; }
+
+/* ---------- endgame quizzes */
+.quiz-box { margin-bottom: 1.2rem; }
+.quiz-box h2 { margin: 0 0 0.6rem; }
+.quiz-card { text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 0.3rem; }
+.quiz-card:hover { border-color: var(--accent); }

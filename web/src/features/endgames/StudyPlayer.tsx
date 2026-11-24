@@ -177,9 +177,12 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
           <h1>{study.title}</h1>
           <p className="muted">{goalText(study, study.goal === "mate" ? study.max_moves : undefined)}{study.source ? ` · ${study.source}` : ""}</p>
         </div>
+        <div className="row wrap" style={{ justifyContent: "flex-end" }}>
+        {study.variant_family && <VariantButton studyId={study.id} mode={mode} />}
         <div className="tabs" role="tablist" aria-label="Mode">
           <button role="tab" aria-selected={mode === "train"} onClick={() => goTo.study(study.id, "train")}>Train with coach</button>
           <button role="tab" aria-selected={mode === "test"} onClick={() => goTo.study(study.id, "test")}>Test myself</button>
+        </div>
         </div>
       </header>
 
@@ -305,5 +308,27 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
         </aside>
       </div>
     </section>
+  );
+}
+
+/** A fresh, tablebase-checked position of the same kind, so the study isn't always the same position. */
+function VariantButton({ studyId, mode }: { studyId: string; mode: Mode }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(false);
+  const go = async () => {
+    setBusy(true); setErr(false);
+    try {
+      const r = await api.endgameVariant(studyId);
+      goTo.study(r.id, mode);
+    } catch {
+      setErr(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button onClick={go} disabled={busy} title="A random position of the same kind, checked with the tablebase">
+      {busy ? "Finding a position…" : err ? "Try again" : "New position like this"}
+    </button>
   );
 }

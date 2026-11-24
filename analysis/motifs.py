@@ -106,7 +106,7 @@ def smothered_mate(boards, line, solver) -> bool:
 
 
 def fork(boards, line, solver) -> bool:
-    captured = {sq for _, sq, _ in _solver_captures(boards, line, solver)}
+    """A piece attacks two or more valuable targets, then wins one of them itself from the fork square."""
     for i, mv in enumerate(line[:-1]):
         b = boards[i]
         if b.turn != solver:
@@ -116,28 +116,33 @@ def fork(boards, line, solver) -> bool:
         if piece is None or piece.piece_type == chess.KING:
             continue
         mine = VALUE[piece.piece_type]
-        targets = []
+        targets = {}
         for sq in a.attacks(mv.to_square):
             t = a.piece_at(sq)
             if t is None or t.color == solver:
                 continue
             if t.piece_type == chess.KING or VALUE[t.piece_type] > mine or not a.attackers(not solver, sq):
-                targets.append(sq)
-        if len(targets) >= 2 and (captured & set(targets) or is_mate(boards, line, solver)):
-            # the forking piece must survive the reply (otherwise it's a different idea)
-            if line[i + 1].to_square != mv.to_square or a.piece_type_at(targets[0]) == chess.KING:
+                targets[sq] = t
+        if len(targets) < 2:
+            continue
+        # the forking piece itself later captures one of the (non-king) targets, which hasn't moved
+        for j in range(i + 2, len(line), 2):
+            m2 = line[j]
+            if m2.from_square == mv.to_square and m2.to_square in targets and boards[j].piece_at(m2.to_square) == targets[m2.to_square]:
                 return True
+            if m2.from_square == mv.to_square:
+                break                      # the forking piece moved elsewhere first
     return False
 
 
 def _pinned_targets(b: chess.Board, solver: chess.Color) -> set[chess.Square]:
-    """Opponent pieces pinned by a solver slider to their king or to a more valuable/undefended piece."""
+    """Opponent pieces (not pawns) pinned by a solver slider to their king or to a more valuable piece."""
     out = set()
     for pt in SLIDERS:
         for att in b.pieces(pt, solver):
             for sq in b.attacks(att):
                 t = b.piece_at(sq)
-                if t is None or t.color == solver or t.piece_type == chess.KING:
+                if t is None or t.color == solver or t.piece_type in (chess.KING, chess.PAWN):
                     continue
                 beh = _behind(b, att, sq)
                 if beh is None or not _slider_can_use_ray(b.piece_at(att), att, sq):
@@ -149,13 +154,15 @@ def _pinned_targets(b: chess.Board, solver: chess.Color) -> set[chess.Square]:
 
 
 def pin(boards, line, solver) -> bool:
-    # a solver capture takes a pinned piece, or a pinned piece is what the opponent couldn't use to defend
-    for i, sq, _ in _solver_captures(boards, line, solver):
-        if sq in _pinned_targets(boards[i], solver):
+    """A pinned piece is won: it was pinned before the opponent's last move (not just a piece forced to block a check)."""
+    for i, sq, t in _solver_captures(boards, line, solver):
+        if t is None or sq not in _pinned_targets(boards[i], solver):
+            continue
+        before = boards[i - 1] if i >= 1 else boards[0]
+        if before.piece_at(sq) == t and sq in _pinned_targets(before, solver):
             return True
-    first = boards[1] if len(boards) > 1 else None
-    if first is not None and len(line) >= 3:
-        new = _pinned_targets(first, solver) - _pinned_targets(boards[0], solver)
+    if len(line) >= 3:
+        new = _pinned_targets(boards[1], solver) - _pinned_targets(boards[0], solver)
         caps = {sq for _, sq, _ in _solver_captures(boards, line, solver)}
         if new & caps:
             return True
@@ -186,24 +193,25 @@ def skewer(boards, line, solver) -> bool:
 
 
 def discovered_attack(boards, line, solver) -> bool:
-    caps = {sq for _, sq, _ in _solver_captures(boards, line, solver)}
+    """A move uncovers a line for another piece: discovered check, or the uncovered piece then wins material."""
     for i, mv in enumerate(line):
         b = boards[i]
         if b.turn != solver:
             continue
         a = boards[i + 1]
-        for c in a.checkers():
-            if c != mv.to_square:
-                return True        # discovered check
+        if any(c != mv.to_square for c in a.checkers()):
+            return True
         for pt in SLIDERS:
             for s in a.pieces(pt, solver):
                 if s == mv.to_square:
                     continue
                 new = a.attacks(s) & ~b.attacks(s)
-                for sq in new:
-                    t = a.piece_at(sq)
-                    if t and t.color != solver and t.piece_type != chess.PAWN and sq in caps:
-                        return True
+                for j in range(i + 2, len(line), 2):
+                    m2 = line[j]
+                    if m2.from_square == s and m2.to_square in new and boards[j].is_capture(m2):
+                        t = boards[j].piece_at(m2.to_square)
+                        if t is not None and t.piece_type != chess.PAWN:
+                            return True
     return False
 
 
@@ -246,26 +254,30 @@ def capturing_defender(boards, line, solver) -> bool:
 
 
 def deflection(boards, line, solver) -> bool:
+    """A forced reply pulls a defender away from what it guarded, and the solver then takes it (or mates there).
+    Forced: the solver's previous move gave check, captured, or attacked the defender, or the defender recaptured."""
     caps = _solver_captures(boards, line, solver)
+    mate = is_mate(boards, line, solver)
     for i in range(1, len(line), 2):
         b = boards[i]                         # opponent to move
         if b.turn == solver:
             continue
-        reply = line[i]
-        forcing = boards[i - 1].is_capture(line[i - 1]) or boards[i - 1].gives_check(line[i - 1]) or b.is_capture(reply)
-        if not forcing:
-            continue
+        reply, prev = line[i], line[i - 1]
         defender = b.piece_at(reply.from_square)
         if defender is None or defender.piece_type == chess.KING:
             continue
-        guarded = {s for s in b.attacks(reply.from_square)}
-        a = boards[i + 1]
-        still = a.attacks(reply.to_square)
-        lost = guarded - set(still)
+        pb = boards[i - 1]
+        attacked = reply.from_square in boards[i].attacks(prev.to_square)
+        forced = pb.gives_check(prev) or pb.is_capture(prev) or attacked or reply.to_square == prev.to_square
+        if not forced:
+            continue
+        guarded = set(b.attacks(reply.from_square))
+        lost = guarded - set(boards[i + 1].attacks(reply.to_square))
+        lost.discard(reply.to_square)
         for j, sq, t in caps:
-            if j > i and sq in lost and sq != reply.to_square and t is not None and VALUE[t.piece_type] >= 3:
+            if j > i and sq in lost and t is not None and VALUE[t.piece_type] >= 3 and boards[i].piece_at(sq) == t:
                 return True
-        if is_mate(boards, line, solver) and line[-1].to_square in lost:
+        if mate and line[-1].to_square in lost:
             return True
     return False
 
@@ -275,11 +287,19 @@ def promotion(boards, line, solver) -> bool:
 
 
 def sacrifice(boards, line, solver) -> bool:
+    """The solver gives up material that isn't won straight back (trades and recaptures don't count)."""
     start = _material(boards[0], solver) - _material(boards[0], not solver)
     for i in range(1, len(line), 2):
-        after_reply = boards[i + 1]
-        if _material(after_reply, solver) - _material(after_reply, not solver) <= start - 2:
-            return True
+        if not boards[i].is_capture(line[i]):
+            continue
+        d1 = _material(boards[i + 1], solver) - _material(boards[i + 1], not solver) - start
+        if d1 > -2:
+            continue
+        if i + 2 < len(boards):
+            d2 = _material(boards[i + 2], solver) - _material(boards[i + 2], not solver) - start
+            if d2 > -1:
+                continue                      # won straight back: a trade, not a sacrifice
+        return True
     return False
 
 

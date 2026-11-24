@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
-import { api, type EndgameBook, type StudySummary } from "../../api";
+import { api, type EndgameBook, type QuizFamily, type StudySummary } from "../../api";
+import { Quiz } from "./Quiz";
 import { StudyPlayer } from "./StudyPlayer";
 
 // URL: #/endgames | #/endgames/book/<id> | #/endgames/study/<id>?mode=train|test
-type View = { kind: "shelf" } | { kind: "book"; id: string } | { kind: "study"; id: string; mode: "train" | "test" };
+type View = { kind: "shelf" } | { kind: "book"; id: string } | { kind: "study"; id: string; mode: "train" | "test" }
+  | { kind: "quiz"; id: string };
 
 function parseHash(): View {
   const [path, query = ""] = window.location.hash.replace(/^#\/endgames\/?/, "").split("?");
   const [kind, id] = path.split("/");
   if (kind === "book" && id) return { kind: "book", id: decodeURIComponent(id) };
+  if (kind === "quiz") return { kind: "quiz", id: id || "any" };
   if (kind === "study" && id)
     return { kind: "study", id: decodeURIComponent(id), mode: new URLSearchParams(query).get("mode") === "test" ? "test" : "train" };
   return { kind: "shelf" };
@@ -17,6 +20,7 @@ function parseHash(): View {
 export const goTo = {
   shelf: () => (window.location.hash = "#/endgames"),
   book: (id: string) => (window.location.hash = `#/endgames/book/${encodeURIComponent(id)}`),
+  quiz: (family: string) => (window.location.hash = `#/endgames/quiz/${family}`),
   study: (id: string, mode: "train" | "test") =>
     (window.location.hash = `#/endgames/study/${encodeURIComponent(id)}?mode=${mode}`),
 };
@@ -40,6 +44,7 @@ export function Endgames() {
   const [view, setView] = useState<View>(parseHash);
   const [books, setBooks] = useState<EndgameBook[] | null>(null);
   const [error, setError] = useState(false);
+  const [families, setFamilies] = useState<QuizFamily[]>([]);
 
   useEffect(() => {
     const on = () => setView(parseHash());
@@ -47,10 +52,14 @@ export function Endgames() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   useEffect(() => {
-    if (view.kind !== "study") api.endgameBooks().then(setBooks).catch(() => setError(true));
+    if (view.kind !== "study" && view.kind !== "quiz") {
+      api.endgameBooks().then(setBooks).catch(() => setError(true));
+      api.quizFamilies().then(setFamilies).catch(() => setFamilies([]));
+    }
   }, [view]);
 
   if (view.kind === "study") return <StudyPlayer key={`${view.id}-${view.mode}`} studyId={view.id} mode={view.mode} />;
+  if (view.kind === "quiz") return <Quiz key={view.id} family={view.id} />;
 
   const all = (books ?? []).flatMap((b) => b.studies);
   const due = all.filter((s) => s.due);
@@ -77,6 +86,21 @@ export function Endgames() {
               <div className="study-list">{due.map((s) => <StudyRow key={s.id} s={s} />)}</div>
             </section>
           )}
+          <section className="quiz-box">
+            <div className="row spread">
+              <h2>Can it be done? <span className="muted small">random positions, checked with the tablebase</span></h2>
+              <button className="primary" onClick={() => goTo.quiz("any")}>Mixed quiz</button>
+            </div>
+            <div className="mode-grid">
+              {families.map((f) => (
+                <button key={f.id} className="card mode quiz-card" onClick={() => goTo.quiz(f.id)}>
+                  <strong>{f.title}</strong>
+                  <span className="small muted">{f.question}</span>
+                  <span className="small">{f.n ? `${f.ok}/${f.n} right` : "Not tried yet"}</span>
+                </button>
+              ))}
+            </div>
+          </section>
           <div className="shelf">
             {books.map((b) => {
               const mastered = b.studies.filter((s) => s.mastered).length;

@@ -1,6 +1,7 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Puzzle, type PuzzleAttemptResult, type TacticsMode } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 
@@ -59,6 +60,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   const [result, setResult] = useState<PuzzleAttemptResult | null>(null);
   const [guess, setGuess] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [analysing, setAnalysing] = useState(false);
   const started = useRef(Date.now());
   const stopped = useRef<number | null>(null);
   const timers = useRef<number[]>([]);
@@ -75,7 +77,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     if (!pz) { setStage("empty"); return; }
     setFen(pz.fen); setStep(0); setLastMove(null); setDecision(null); setSolved(false); setFeedback("");
     setWrongMove(null); setFirstUci(null); setLineText(""); setHints(0); setShowForcing(false);
-    setTicked(steps.map(() => false)); setResult(null); setGuess(null);
+    setTicked(steps.map(() => false)); setResult(null); setGuess(null); setAnalysing(false);
     started.current = Date.now(); stopped.current = null; setElapsed(0);
     setStage(unannounced ? "decide" : "solve");
   }, [mode, motif, steps, unannounced]);
@@ -210,8 +212,13 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
 
       <div className="study">
         <div className="study-board">
+          {analysing ? (
+            <AnalysisBoard id={p.id} startFen={p.fen} base={p.line} orientation={p.solver}
+              extra={p.played_uci && p.played_uci !== p.line[0] ? [[p.played_uci]] : []} onClose={() => setAnalysing(false)} />
+          ) : <>
           <PieceBoard drawable id={`pz-${p.id}`} fen={fen} orientation={p.solver} movableColor={p.solver} askPromotion
             lastMove={lastMove} arrows={arrows} onMove={stage === "solve" && !busy ? onMove : undefined} />
+          </>}
           <p className="small muted">From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</p>
         </div>
 
@@ -280,7 +287,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
 
           {stage === "result" && result && (
             <ResultPanel p={p} r={result} feedback={feedback} decision={unannounced ? decision : null} guess={guess}
-              onReplay={playSolution} onNext={() => next(session)} />
+              onReplay={playSolution} onNext={() => next(session)} onAnalyse={() => setAnalysing(true)} analysing={analysing} />
           )}
         </aside>
       </div>
@@ -288,9 +295,9 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   );
 }
 
-function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext }: {
+function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext, onAnalyse, analysing }: {
   p: Puzzle; r: PuzzleAttemptResult; feedback: string; decision: "tactic" | "quiet" | null; guess: string | null;
-  onReplay: () => void; onNext: () => void;
+  onReplay: () => void; onNext: () => void; onAnalyse: () => void; analysing: boolean;
 }) {
   const mine = p.game?.my_color === p.solver;
   let story: string;
@@ -333,6 +340,7 @@ function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext }: {
       <span className="small muted">Next review: {r.due}</span>
       <div className="row">
         <button className="primary" onClick={onNext} autoFocus>Next puzzle</button>
+        {!analysing && <button onClick={onAnalyse}>Analyse other lines</button>}
         <a className="small" href={`#/games/${p.game_id}`}>Open game review</a>
       </div>
     </div>

@@ -208,7 +208,13 @@ export interface StudyDetail extends StudySummary {
   solution: string[];
   solution_notes: Record<string, string>;
   solution_moves?: { uci: string; san: string }[];
+  variant_family?: string | null;
 }
+export interface EndgameQuiz { id: string; family: string; fen: string; question: string; options: string[]; title: string }
+export interface EndgameQuizResult {
+  correct: boolean; answer: string; explanation: string; zone: string[]; play_id: string; task_goal: string;
+}
+export interface QuizFamily { id: string; title: string; question: string; n: number; ok: number }
 export type Verdict = {
   kind: "best" | "good" | "inaccuracy" | "mistake";
   text: string;
@@ -356,6 +362,7 @@ export interface Puzzle {
   win_best: number;
   false_alarm: boolean;
   played_san: string;
+  played_uci: string;
   prev_san: string | null;
   best_moves: string[];
   forcing: string[];
@@ -591,6 +598,10 @@ export const api = {
   planSetting: (key: string, value: unknown) => send<{ ok: boolean }>("POST", "/api/plan/settings", { key, value }),
   sync: () => send<{ added: number; error: string | null; games: PlanGame[]; engine_started: boolean }>("POST", "/api/sync"),
   endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),
+  quizFamilies: () => get<QuizFamily[]>("/api/endgames/quiz/families"),
+  quizNext: (family: string) => get<EndgameQuiz>(`/api/endgames/quiz/next?family=${family}`),
+  quizAnswer: (id: string, answer: string) => send<EndgameQuizResult>("POST", `/api/endgames/quiz/${id}/answer`, { answer }),
+  endgameVariant: (studyId: string) => send<{ id: string }>("POST", `/api/endgames/variant/${encodeURIComponent(studyId)}`),
   endgameStudy: (id: string) => get<StudyDetail>(`/api/endgames/studies/${encodeURIComponent(id)}`),
   endgamePlay: (study_id: string, moves: string[], mode: "train" | "test") =>
     send<PlayResult>("POST", "/api/endgames/play", { study_id, moves, mode }),

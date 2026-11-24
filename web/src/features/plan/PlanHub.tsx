@@ -8,6 +8,7 @@ const AUTO_NOTE: Record<string, string> = {
   serious_games: "from your Lichess games",
   analyzed: "tick games below",
   endgame: "auto from Endgames + manual",
+  tactics: "auto from Tactics sessions + manual",
   blitz_max: "days with blitz/bullet",
 };
 // Plan's Phase 1 endgame topics → matching studies in the app
@@ -158,6 +159,7 @@ export function PlanHub() {
           <ul className="targets">
             {Object.entries(week.targets).map(([k, target]) => {
               const n = week.counts[k] ?? 0;
+              const manualN = n - (week.auto?.[k] ?? 0);   // keys of manual logs; app-counted ones aren't removable
               const isMax = k === "blitz_max";
               const over = isMax && n > target;
               const pct = isMax ? Math.min(100, (100 * n) / Math.max(1, target)) : Math.min(100, (100 * n) / Math.max(1, target));
@@ -171,13 +173,16 @@ export function PlanHub() {
                   </div>
                   <div className={`progress${over ? " over" : ""}`}><div style={{ width: `${pct}%` }} /></div>
                   <div className="target-foot small muted">
-                    <span>{MANUAL.has(k) ? "log it here" : AUTO_NOTE[k] ?? ""}</span>
+                    <span>
+                      {k === "tactics" ? <a href="#/tactics/slow">start a session</a>
+                        : AUTO_NOTE[k] ?? (MANUAL.has(k) ? "log it here" : "")}
+                    </span>
                     {MANUAL.has(k) && (
                       <span className="row">
-                        <button className="small-btn" aria-label={`Remove one ${k}`} disabled={!n}
-                          onClick={() => check(`w${week.week}-${k}-${n}`, false)}>−</button>
+                        <button className="small-btn" aria-label={`Remove one ${k}`} disabled={!manualN}
+                          onClick={() => check(`w${week.week}-${k}-${manualN}`, false)}>−</button>
                         <button className="small-btn" aria-label={`Log one ${k}`}
-                          onClick={() => check(`w${week.week}-${k}-${n + 1}`, true)}>+ Log</button>
+                          onClick={() => check(`w${week.week}-${k}-${manualN + 1}`, true)}>+ Log</button>
                       </span>
                     )}
                   </div>
@@ -332,6 +337,8 @@ function Measures({ m }: { m: Record<string, PlanMeasures> }) {
     ["games", "Games", (v) => String(v), false],
     ["score", "Score", (v) => `${v}%`, false],
     ["blunders_per_game", "Blunders per game (≥30% win chance lost)", (v) => v.toFixed(2), true],
+    ["missed_tactics_per_game", "Missed short tactics per game", (v) => v.toFixed(2), true],
+    ["missed_tactics_pct", "Share of your tactical chances missed", (v) => `${v}%`, true],
     ["lost_after_material_lead_pct", "Lost after a lasting material lead (3+ points)", (v) => `${v}%`, true],
     ["lost_on_time_pct", "Lost on time", (v) => `${v}%`, true],
     ["endgames_reached_pct", "Reached an endgame", (v) => `${v}%`, false],
@@ -339,7 +346,7 @@ function Measures({ m }: { m: Record<string, PlanMeasures> }) {
   return (
     <div className="card">
       <h2>Progress measures</h2>
-      <p className="small muted">The plan's end-of-cycle comparison, computed from your games. Missed short tactics will be added with the tactics module.</p>
+      <p className="small muted">The plan's end-of-cycle comparison, computed from your games.</p>
       <table className="table">
         <thead>
           <tr><th>Measure</th>{cols.map((c) => <th key={c.label} className="num">{c.label}{c.from ? <div className="muted small">{c.from} – {c.to}</div> : null}</th>)}</tr>

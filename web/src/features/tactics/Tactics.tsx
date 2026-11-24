@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type Meta, type MissRate, type TacticsMode, type TacticsOverview } from "../../api";
+import { FilterBar, useFilterKey, useFilters } from "../../filters";
+import { Trainer } from "./Trainer";
+
+type Run = { mode: TacticsMode; motif: string | null };
+
+export function Tactics({ meta }: { meta: Meta | null }) {
+  // deep links: #/tactics/report, #/tactics/slow, #/tactics/missed, #/tactics/allowed, #/tactics/due
+  const sub = window.location.hash.replace(/^#\/tactics\/?/, "").split(/[/?]/)[0];
+  const [tab, setTab] = useState<"train" | "report">(sub === "report" ? "report" : "train");
+  const [ov, setOv] = useState<TacticsOverview | null>(null);
+  const [run, setRun] = useState<Run | null>(
+    ["slow", "missed", "allowed", "due"].includes(sub) ? { mode: sub as TacticsMode, motif: null } : null);
+  const [error, setError] = useState(false);
+  const { filters } = useFilters();
+  const fkey = useFilterKey();
+
+  const load = useCallback(() => {
+    api.tacticsOverview(filters).then((o) => { setOv(o); setError(false); }).catch(() => setError(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fkey]);
+  useEffect(() => { load(); }, [load]);
+
+  if (run && ov) {
+    return <Trainer key={`${run.mode}-${run.motif}`} mode={run.mode} motif={run.motif} guessable={ov.guessable}
+      steps={ov.slow_puzzle} rule={ov.session_rule} onExit={() => { setRun(null); window.location.hash = "#/tactics"; load(); }} />;
+  }
+
+  return (
+    <section className="page wide">
+      <header className="page-head">
+        <div>
+          <h1>Tactics</h1>
+          <p className="muted">
+            Positions from your own games: shots you missed, shots your mistakes gave away, and quiet positions where
+            the right answer is that there is no tactic.
+          </p>
+        </div>
+        <div className="seg">
+          <button aria-pressed={tab === "train"} onClick={() => setTab("train")}>Train</button>
+          <button aria-pressed={tab === "report"} onClick={() => setTab("report")}>What I miss</button>
+        </div>
+      </header>
+      {error && <p className="callout">Couldn't load tactics. Is the API running?</p>}
+      {!ov ? <p className="muted">Loading…</p> : tab === "train" ? <Start ov={ov} onStart={setRun} /> : <Report ov={ov} meta={meta} onTrain={(m) => setRun({ mode: "motif", motif: m })} />}
+    </section>
+  );
+}
+
+function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void }) {
+  const c = ov.counts;
+  const [motif, setMotif] = useState<string>(ov.motif_options[0]?.key ?? "");
+  const d = ov.decisions;
+  return (
+    <div className="tactics-start">
+      <div className="card feature">
+        <h2>Slow session</h2>
+        <p>
+          The plan's slow-puzzle routine on your own positions. You aren't told whether a tactic exists: decide first, then
+          solve. {c.due > 0 && <strong>{c.due} puzzle{c.due === 1 ? "" : "s"} due for review come first.</strong>}
+        </p>
+        <ol className="procedure static">
+          {ov.slow_puzzle.map((s) => <li key={s}>{s}</li>)}
+        </ol>
+        <p className="small muted">
+          A session counts toward this week's tactics target after {ov.session_rule.minutes} minutes or{" "}
+          {ov.session_rule.puzzles} puzzles.
+        </p>
+        <button className="primary" onClick={() => onStart({ mode: "slow", motif: null })}>Start slow session</button>
+      </div>
+
+      <div className="mode-grid">
+        <ModeCard title="Shots I missed" n={c.missed} text="You had a winning tactic and played something else."
+          onClick={() => onStart({ mode: "missed", motif: null })} />
+        <ModeCard title="Shots I allowed" n={c.allowed} text="Your mistake gave the opponent a tactic. Play their side and find it."
+          onClick={() => onStart({ mode: "allowed", motif: null })} />
+        <ModeCard title="Due for review" n={c.due} text="Puzzles you got wrong, spaced out: 1, 3, 7, 16, 35, 80 days."
+          onClick={() => onStart({ mode: "due", motif: null })} disabled={c.due === 0} />
+        <div className="card mode">
+          <h3>One motif</h3>
+          <select value={motif} onChange={(e) => setMotif(e.target.value)}>
+            {ov.motif_options.map((m) => <option key={m.key} value={m.key}>{m.label} ({m.n})</option>)}
+          </select>
+          <button onClick={() => onStart({ mode: "motif", motif })} disabled={!motif}>Train this motif</button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Progress</h2>
+        <p className="small muted">
+          {c.seen} of {c.missed + c.allowed + c.quiet} positions tried so far.
+          {d.tactic_n > 0 && ` In slow sessions you spotted ${d.tactic_seen} of ${d.tactic_n} tactics and recognised ${d.quiet_seen} of ${d.quiet_n} quiet positions.`}
+        </p>
+        {ov.sessions.length > 0 ? (
+          <table className="table compact">
+            <thead><tr><th>Started</th><th>Mode</th><th className="num">Puzzles</th><th className="num">Right</th><th className="num">Minutes</th><th>Plan</th></tr></thead>
+            <tbody>
+              {ov.sessions.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.started_at.slice(0, 16)}</td><td>{s.mode}</td><td className="num">{s.attempted}</td>
+                  <td className="num">{s.solved}</td><td className="num">{Math.round(s.seconds / 60)}</td>
+                  <td>{s.counted ? <span className="badge good">✓ counted</span> : <span className="muted small">too short</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="muted small">No sessions yet.</p>}
+      </div>
+    </div>
+  );
+}
+
+function ModeCard({ title, n, text, onClick, disabled }: { title: string; n: number; text: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <div className="card mode">
+      <h3>{title} <span className="muted num">{n}</span></h3>
+      <p className="small muted">{text}</p>
+      <button onClick={onClick} disabled={disabled || n === 0}>Start</button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ report
+const pct = (x: number | null | undefined) => (x === null || x === undefined ? "–" : `${Math.round(x)}%`);
+
+function RateBars({ rows, labelFn }: { rows: MissRate[]; labelFn?: (r: MissRate) => string }) {
+  return (
+    <ul className="rate-bars">
+      {rows.map((r) => (
+        <li key={r.key} className={r.n < 5 ? "few" : ""}
+          title={`${r.missed} missed of ${r.n} chances${r.n < 5 ? " (too few to judge)" : ""}`}>
+          <span className="rb-name">{labelFn ? labelFn(r) : r.label ?? r.key}</span>
+          <span className="rb-bar"><span style={{ width: `${r.rate ?? 0}%` }} /></span>
+          <span className="rb-num num">{pct(r.rate)}</span>
+          <span className="rb-n num muted">{r.missed}/{r.n}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Report({ ov, meta, onTrain }: { ov: TacticsOverview; meta: Meta | null; onTrain: (motif: string) => void }) {
+  const r = ov.report;
+  const motifs = r.by_motif.filter((m) => m.n >= 1);
+  const top = motifs.filter((m) => m.n >= 5).sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0))[0];
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  return (
+    <>
+      <FilterBar meta={meta} />
+      <div className="tiles">
+        <div className="tile"><span className="tile-num">{pct(r.mine.rate)}</span>
+          <span className="tile-label">of your tactical chances missed ({r.mine.missed} of {r.mine.n})</span></div>
+        <div className="tile"><span className="tile-num">{r.allowed.n}</span>
+          <span className="tile-label">tactics your mistakes gave away · opponents took {r.allowed.punished}</span></div>
+        <div className="tile"><span className="tile-num">{r.false_alarms.count}</span>
+          <span className="tile-label">false alarms: a capture or check that didn't work, in {r.false_alarms.n} quiet positions</span></div>
+      </div>
+      {top && (
+        <p className="hint">
+          Your weakest motif with enough examples: <strong>{top.label}</strong>, missed {top.missed} of {top.n} times
+          ({pct(top.rate)}).{" "}
+          {ov.motif_options.some((m) => m.key === top.key) && (
+            <button className="link" onClick={() => onTrain(top.key)}>Train {(top.label ?? top.key).toLowerCase()} puzzles →</button>
+          )}
+        </p>
+      )}
+      <div className="report-grid">
+        <div className="card">
+          <h2>Miss rate by motif</h2>
+          <p className="small muted">Your own chances in games, by pattern. A position can have several. Faded rows have fewer than 5 examples.</p>
+          <RateBars rows={motifs} />
+        </div>
+        <div className="report-col">
+          <div className="card"><h3>By game phase</h3><RateBars rows={r.by_phase} labelFn={(x) => cap(x.key)} /></div>
+          <div className="card"><h3>By clock</h3><RateBars rows={r.by_clock} labelFn={(x) => cap(x.key)} /></div>
+          <div className="card"><h3>By speed</h3><RateBars rows={r.by_speed} labelFn={(x) => cap(x.key)} /></div>
+          <div className="card"><h3>By piece that starts it</h3><RateBars rows={r.by_piece} labelFn={(x) => cap(x.key)} /></div>
+          <div className="card"><h3>Mate vs material</h3><RateBars rows={r.by_kind} labelFn={(x) => cap(x.key)} /></div>
+        </div>
+      </div>
+      {ov.training.length > 0 && (
+        <div className="card">
+          <h2>Training here</h2>
+          <RateBars rows={ov.training.map((t) => ({ key: t.key, label: t.label, n: t.n, missed: t.n - t.solved,
+            rate: t.n ? (100 * (t.n - t.solved)) / t.n : null }))} />
+          <p className="small muted">Share of puzzles failed, by motif, across all your attempts in this app.</p>
+        </div>
+      )}
+    </>
+  );
+}

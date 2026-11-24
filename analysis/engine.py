@@ -49,6 +49,7 @@ def status(con) -> dict:
         "SELECT COUNT(*) FROM (SELECT epd_before FROM moves UNION SELECT final_epd FROM games)"
     ).fetchone()[0]
     done = con.execute("SELECT COUNT(*) FROM evals").fetchone()[0]
+    done = min(done, total)     # on-demand evals of positions outside my games also live in the cache
     return {"done": done, "total": total, "pct": round(100 * done / total, 1) if total else 0.0}
 
 
@@ -181,8 +182,23 @@ def run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:
     LOCK.write_text(str(os.getpid()))
     try:
         _run(workers, nodes, multipv, hash_mb)
+        _after_pass()
     finally:
         LOCK.unlink(missing_ok=True)
+
+
+def _after_pass() -> None:
+    """Rebuild what depends on full-strength evals: tactics from my games, my endgame studies."""
+    from analysis import endgames, tactics
+    con = connect()
+    try:
+        print("tactics:", tactics.generate(con), flush=True)
+        endgames.scan(con)
+        print("endgame studies rescanned", flush=True)
+    except Exception as exc:     # never lose the engine results over a post-processing bug
+        print(f"post-processing failed: {exc!r}", flush=True)
+    finally:
+        con.close()
 
 
 def _run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:

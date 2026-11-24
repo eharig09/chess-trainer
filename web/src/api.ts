@@ -279,13 +279,13 @@ export interface PlanGame {
 }
 export interface PlanWeek {
   week: number; start: string; end: string; phase: number; theme: [string, string] | null;
-  targets: Record<string, number>; counts: Record<string, number>; games: PlanGame[];
+  targets: Record<string, number>; counts: Record<string, number>; auto?: Record<string, number>; games: PlanGame[];
   review: Record<string, string>; lost_on_time: number; journal_week: Record<string, number>;
 }
 export interface PlanMeasures {
   games: number; label: string; from?: string; to?: string; score?: number; lost_on_time_pct?: number;
   lost_after_material_lead_pct?: number; endgames_reached_pct?: number; blunders_per_game?: number | null;
-  games_with_full_eval?: number;
+  games_with_full_eval?: number; missed_tactics_per_game?: number; missed_tactics_pct?: number | null;
 }
 export interface TrackerRow {
   week: number; start: string; end: string; future?: boolean; counts?: Record<string, number>;
@@ -330,6 +330,80 @@ export interface JournalEntry {
   best_san: string | null; best_uci: string | null; loss: number | null; category: string; auto_category: string | null;
   lesson: string | null; created_at: string; streak: number; due: string | null; is_due: boolean;
   date: string; opponent: string; time_control: string; result: string;
+}
+
+// ---------------------------------------------------------------- tactics
+export type TacticsMode = "slow" | "missed" | "allowed" | "motif" | "due";
+
+export interface Puzzle {
+  id: string;
+  game_id: string;
+  ply: number;
+  fen: string;
+  solver: Side;
+  source: "mine" | "opponent" | "quiet";
+  is_tactic: boolean;
+  found: boolean;
+  line: string[];
+  line_san: string[];
+  motifs: string[];
+  motif_labels: string[];
+  gain: number | null;
+  mate_in: number | null;
+  phase: string;
+  piece: string | null;
+  win_best: number;
+  false_alarm: boolean;
+  played_san: string;
+  prev_san: string | null;
+  best_moves: string[];
+  forcing: string[];
+  time_trouble: boolean;
+  clock: number | null;
+  game: { date: string; opponent: string; opp_elo: number | null; speed: string; time_control: string;
+    my_color: Side; result: string } | null;
+  review: { streak: number; due: string } | null;
+}
+
+export interface MissRate { key: string; label?: string; n: number; missed: number; rate: number | null }
+
+export interface TacticsSession {
+  id: number; mode: string; started_at: string; seconds: number; attempted: number; solved: number; counted: boolean;
+}
+
+export interface TacticsOverview {
+  counts: { missed: number; allowed: number; quiet: number; found: number; due: number; seen: number };
+  report: {
+    mine: MissRate;
+    allowed: { n: number; punished: number };
+    by_motif: MissRate[];
+    by_phase: MissRate[];
+    by_piece: MissRate[];
+    by_clock: MissRate[];
+    by_speed: MissRate[];
+    by_kind: MissRate[];
+    false_alarms: { n: number; count: number };
+  };
+  motif_options: { key: string; label: string; n: number }[];
+  slow_puzzle: string[];
+  training: { key: string; label: string; n: number; solved: number }[];
+  decisions: { tactic_seen: number; tactic_n: number; quiet_seen: number; quiet_n: number };
+  sessions: TacticsSession[];
+  session_rule: { minutes: number; puzzles: number };
+  guessable: { key: string; label: string }[];
+}
+
+export interface PuzzleAttemptResult {
+  correct: boolean;
+  decision_ok: boolean | null;
+  line_match: number | null;
+  line_written: string[];
+  line_len: number;
+  motif_ok: boolean | null;
+  motif_labels: string[];
+  due: string;
+  streak: number;
+  session: TacticsSession | null;
 }
 
 export function filterQuery(f: Filters): string {
@@ -384,6 +458,20 @@ export const api = {
   journalAttempt: (id: number, uci: string) =>
     send<{ correct: boolean; san: string; best_san: string | null; best_uci: string | null; loss: number; due: string;
       streak: number; lesson: string | null; played_san: string }>("POST", `/api/journal/${id}/attempt`, { uci }),
+  tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),
+  tacticsSession: (mode: TacticsMode) => send<{ id: number }>("POST", "/api/tactics/session", { mode }),
+  tacticsNext: (mode: TacticsMode, session: number | null, motif?: string | null) => {
+    const q = new URLSearchParams({ mode });
+    if (session) q.set("session", String(session));
+    if (motif) q.set("motif", motif);
+    return get<{ puzzle: Puzzle | null }>(`/api/tactics/next?${q}`);
+  },
+  tacticsCheck: (id: string, fen: string, uci: string) =>
+    send<{ ok: boolean; mate: boolean; san: string; win: number; expected?: number }>(
+      "POST", `/api/tactics/puzzle/${id}/check`, { fen, uci }),
+  tacticsAttempt: (id: string, a: { session_id: number | null; decision: "tactic" | "quiet" | null; solved: boolean;
+    first_uci: string | null; seconds: number; line_text: string | null; motif_guess: string | null; hints: number }) =>
+    send<PuzzleAttemptResult>("POST", `/api/tactics/puzzle/${id}/attempt`, a),
   plan: () => get<PlanOverview>("/api/plan"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),

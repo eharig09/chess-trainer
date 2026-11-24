@@ -289,6 +289,24 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - **Step 3, lesson:** one sentence. Finishing ticks "analyzed" on the plan hub.
 - *Error journal*: entries grouped by the plan's 8 categories with bar counts. Each entry is a review card: the position comes back and I play a move, which the engine judges (correct if within 5% of the best). Spaced repetition: 1, 3, 7, 16, 35, 80 days. The hub's "Most common error" field shows this week's journal counts.
 
+**Built: tactics from my own games (2026-11-24)**
+- `analysis/tactics.py` finds tactics in the cached multi-PV evals, with no extra engine time. A position is a tactic when the best line wins 2+ points (settled after the reply) or mates within 9 plies, the second-best move is 10%+ worse, the result is at least about level, and the solver's side plays at most one quiet move. Material is also measured from before the opponent's last move, so a plain recapture never counts.
+  - **Mine:** I had the shot. It's "missed" if my move lost 10%+, "found" if within 5%. Found ones only feed the report.
+  - **Allowed:** my move lost 10%+ and gave the opponent a shot. I solve it from their side.
+  - **Quiet:** no tactic and several reasonable moves, from both sides so the side to move gives nothing away. Positions right after a capture (just recapture) are skipped. "False alarms" are where I played a capture or check that lost.
+  - The same shot repeated on consecutive moves of one game is trained once but counted every time in the report.
+  - First run: 213 chances of mine (77 missed, 36%), 181 allowed (opponents took 120), 2,426 quiet positions.
+- `analysis/motifs.py` tags each solution with heuristics in the spirit of Lichess's tagger (ideas only, no code copied): fork, pin, skewer, discovered attack, double check, hanging piece, trapped piece, removing the defender, deflection, promotion, sacrifice, quiet move, mate, back-rank mate, smothered mate, mate in N. Tags are suggestions.
+- **Tactics page:**
+  - *Slow session:* due reviews first, then a mix of about 70% tactics and 30% quiet positions without saying which. Decide "is there a tactic?" first, tick the procedure steps (with an optional "check my list" of every check and capture), optionally type the line before moving, then solve. The written line is compared with the solution move by move, and after a correct solve I name the motif.
+  - Also modes for missed shots, allowed shots, one motif, and due reviews.
+  - A different move from the main line is checked by the engine: it must keep the advantage, or the forced mate.
+  - Failed puzzles return on 1, 3, 7, 16, 35, 80 days.
+  - A session counts toward the weekly tactics target at 15 minutes or 10 puzzles.
+- *What I miss:* miss rate by motif, phase, clock, speed, starting piece and mate vs material, with the game filters. Also training accuracy by motif.
+- Plan hub: the tactics target counts sessions automatically and links to a slow session, as do Monday/Thursday and the first-week puzzle task. The progress measures add "missed short tactics per game" (baseline 0.18) and the share of chances missed (32%).
+- The background engine job rebuilds tactics and personal endgame studies when it finishes. After the full pass there are 28 endgame studies from my games, up from 8.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
@@ -299,7 +317,7 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
    - endgame (by game phase)
 
    I confirm the category and write a lesson. Entries become review cards.
-3. **Tactics from my own games, including puzzles that don't announce a tactic.** Missed and allowed tactics, mixed with quiet positions where I first decide whether a tactic exists. The slow-puzzle procedure is built in (forcing moves → best defence → name the motif). Sessions count toward the weekly tactics target automatically.
+3. ~~**Tactics from my own games, including puzzles that don't announce a tactic.**~~ Built (see above). Missed and allowed tactics, mixed with quiet positions where I first decide whether a tactic exists. The slow-puzzle procedure is built in (forcing moves → best defence → name the motif). Sessions count toward the weekly tactics target automatically.
 4. **Thinking-routine drill and calculation worksheet.** The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
 5. **Positional themes (weeks 5–8).** Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
 6. **Repertoire workflow (weeks 9–12).** Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.

@@ -13,6 +13,7 @@ import chess
 
 from analysis.catalog import CATALOG
 from analysis.common import SERIOUS_SQL, win_pct
+from analysis.tactics import week_sessions
 
 WEEKS = 16
 
@@ -67,10 +68,10 @@ TARGET_LABELS = {
 
 # Weekly framework by weekday (Mon=0). "link" points to the app section that supports the task.
 WEEKDAY = [
-    {"day": "Monday", "task": "Tactics and calculation", "time": "35–45 min", "link": None},
+    {"day": "Monday", "task": "Tactics and calculation", "time": "35–45 min", "link": "#/tactics/slow"},
     {"day": "Tuesday", "task": "Serious rapid game and initial notes", "time": "45–60 min", "link": None},
     {"day": "Wednesday", "task": "Analyze Tuesday's game; endgame study", "time": "45–60 min", "link": "#/endgames"},
-    {"day": "Thursday", "task": "Tactics and annotated master game", "time": "45 min", "link": None},
+    {"day": "Thursday", "task": "Tactics and annotated master game", "time": "45 min", "link": "#/tactics/slow"},
     {"day": "Friday", "task": "Serious rapid game", "time": "45–60 min", "link": None},
     {"day": "Saturday", "task": "Analyze game; opening or positional study", "time": "60 min", "link": "#/openings/repertoire"},
     {"day": "Sunday", "task": "Serious game, weekly review, or rest", "time": "45–75 min", "link": None},
@@ -79,7 +80,7 @@ WEEKDAY = [
 FIRST_SEVEN_DAYS = [
     {"text": "Play one 15+10 game and analyze it without an engine.", "link": None},
     {"text": "Use the engine to compare with your analysis; begin the error journal.", "link": None},
-    {"text": "Solve ten slow puzzles; write the full line for at least three.", "link": None},
+    {"text": "Solve ten slow puzzles; write the full line for at least three.", "link": "#/tactics/slow"},
     {"text": "Study opposition and king-and-pawn endings.", "link": "#/endgames/book/pawns"},
     {"text": "Play another 15+10 game.", "link": None},
     {"text": "Analyze the game and replay one annotated Morphy game.", "link": None},
@@ -227,12 +228,13 @@ def week_progress(con, start: date, week: int) -> dict:
     endgame_days = {r[0] for r in con.execute(
         "SELECT DISTINCT substr(ts,1,10) FROM endgame_attempts WHERE substr(ts,1,10) BETWEEN ? AND ?", (a, b))}
     manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
+    auto = {"tactics": week_sessions(con, a, b), "endgame": len(endgame_days)}   # counted by the app itself
     counts = {
         "serious_games": len(serious),
         "analyzed": sum(1 for g in serious if g["analyzed"]),
-        "tactics": manual("tactics"),
+        "tactics": manual("tactics") + auto["tactics"],
         "calc": manual("calc"),
-        "endgame": len(endgame_days) + manual("endgame"),
+        "endgame": auto["endgame"] + manual("endgame"),
         "master_game": manual("master_game"),
         "repertoire": manual("repertoire"),
         "blitz_max": len(blitz_days),
@@ -247,7 +249,7 @@ def week_progress(con, start: date, week: int) -> dict:
         "ORDER BY COUNT(*) DESC", (a, b))}
     theme = phase.get("themes", {}).get(week)
     return {"week": week, "start": a, "end": b, "phase": phase["n"], "theme": theme, "targets": targets,
-            "counts": counts, "games": games, "review": review, "journal_week": journal_week,
+            "counts": counts, "auto": auto, "games": games, "review": review, "journal_week": journal_week,
             "lost_on_time": sum(1 for g in games if g["result"] == "loss" and g["termination"] == "Time forfeit")}
 
 
@@ -303,6 +305,9 @@ def measures(con, where: str, params: list) -> dict:
             blunders += g_blunders
     wins = sum(1 for g in games if g["result"] == "win")
     draws = sum(1 for g in games if g["result"] == "draw")
+    ids = [g["id"] for g in games]
+    tac = con.execute(f"""SELECT COUNT(*), SUM(found=0) FROM puzzles WHERE source='mine'
+                          AND game_id IN ({','.join('?' * len(ids))})""", ids).fetchone()
     return {
         "games": n, "from": min(g["date"] for g in games), "to": max(g["date"] for g in games),
         "score": round(100 * (wins + draws / 2) / n, 1),
@@ -311,4 +316,6 @@ def measures(con, where: str, params: list) -> dict:
         "endgames_reached_pct": round(100 * endgames / n, 1),
         "blunders_per_game": round(blunders / analysed_games, 2) if analysed_games else None,
         "games_with_full_eval": analysed_games,
+        "missed_tactics_per_game": round((tac[1] or 0) / n, 2),    # short tactics I had and didn't play
+        "missed_tactics_pct": round(100 * (tac[1] or 0) / tac[0], 1) if tac[0] else None,
     }

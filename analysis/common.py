@@ -226,6 +226,69 @@ CREATE TABLE IF NOT EXISTS explorer_cache (
     json       TEXT NOT NULL,
     fetched_at TEXT DEFAULT (datetime('now'))
 );
+-- Tactical positions from my games (analysis/tactics.py). One row per position:
+--   source=mine      I was to move and had a tactic (found = I played it)
+--   source=opponent  my previous move allowed the opponent a tactic (found = they played it)
+--   source=quiet     I was to move, no tactic existed (the "is there a tactic?" control positions)
+CREATE TABLE IF NOT EXISTS puzzles (
+    id          TEXT PRIMARY KEY,        -- <game_id>-<ply>
+    game_id     TEXT NOT NULL,
+    ply         INTEGER NOT NULL,        -- ply of the move to find (the position is before it)
+    source      TEXT NOT NULL,
+    found       INTEGER,                 -- 1 if the side to move found it in the game
+    fen         TEXT NOT NULL,
+    solver      TEXT NOT NULL,           -- white | black
+    line        TEXT,                    -- JSON UCI list, solver's move first (NULL for quiet)
+    played_uci  TEXT,                    -- what was played in the game here
+    prev_uci    TEXT,                    -- the move just before (for allowed: my mistake)
+    motifs      TEXT,                    -- JSON list of tags (analysis/motifs.py)
+    piece       TEXT,                    -- piece that makes the first move
+    phase       TEXT,                    -- opening | middlegame | endgame
+    gain        INTEGER,                 -- material won by the line (points)
+    mate_in     INTEGER,
+    win_best    REAL,                    -- solver's win% with the best move
+    win_second  REAL,
+    win_played  REAL,
+    clock       REAL,                    -- my clock before the move (seconds), source mine/quiet
+    time_trouble INTEGER,
+    false_alarm INTEGER NOT NULL DEFAULT 0,  -- quiet: I played a losing capture/check here
+    dup         INTEGER NOT NULL DEFAULT 0,  -- same shot as an earlier position of this game (kept for reports)
+    created_at  TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_puzzles_source ON puzzles(source, found);
+CREATE TABLE IF NOT EXISTS puzzle_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    mode        TEXT NOT NULL,
+    started_at  TEXT DEFAULT (datetime('now')),
+    last_at     TEXT,
+    seconds     REAL NOT NULL DEFAULT 0,  -- active solving time
+    attempted   INTEGER NOT NULL DEFAULT 0,
+    solved      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS puzzle_attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    puzzle_id   TEXT NOT NULL,
+    session_id  INTEGER,
+    ts          TEXT DEFAULT (datetime('now')),
+    decision    TEXT,                    -- 'tactic' | 'quiet' (unannounced mode), NULL otherwise
+    decision_ok INTEGER,
+    solved      INTEGER NOT NULL,        -- found the line (or a safe move for quiet positions)
+    first_uci   TEXT,
+    seconds     REAL,
+    line_text   TEXT,                    -- the line I wrote before moving
+    line_match  INTEGER,                 -- plies of it that match the solution
+    motif_guess TEXT,
+    motif_ok    INTEGER,
+    hints       INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS puzzle_review (
+    puzzle_id     TEXT PRIMARY KEY,
+    streak        INTEGER NOT NULL DEFAULT 0,
+    interval_days REAL NOT NULL DEFAULT 0,
+    due           TEXT NOT NULL,
+    last_result   TEXT,
+    last_ts       TEXT
+);
 """
 
 

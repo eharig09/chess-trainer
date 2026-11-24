@@ -7,6 +7,7 @@ import { PlanHub } from "./features/plan/PlanHub";
 import { GamesRoute } from "./features/review/GamesList";
 import { Journal } from "./features/review/Journal";
 import { SquareTrainer } from "./features/squares/SquareTrainer";
+import { Tactics } from "./features/tactics/Tactics";
 
 type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "endgames";
 
@@ -17,7 +18,7 @@ const NAV: { id: Route; label: string; ready: boolean }[] = [
   { id: "overview", label: "Overview", ready: true },
   { id: "squares", label: "Squares", ready: true },
   { id: "openings", label: "Openings", ready: true },
-  { id: "tactics", label: "Tactics", ready: false },
+  { id: "tactics", label: "Tactics", ready: true },
   { id: "endgames", label: "Endgames", ready: true },
 ];
 
@@ -75,13 +76,7 @@ export default function App() {
           {route === "overview" && <Overview meta={meta} />}
           {route === "squares" && <SquareTrainer />}
           {route === "openings" && <Openings meta={meta} />}
-          {route === "tactics" && (
-            <ComingSoon title="Tactics" meta={meta} items={[
-              "Puzzles from your own games: tactics you missed, and tactics you let your opponent play.",
-              "Tagged by theme (fork, pin, back-rank…) with your miss rate for each theme.",
-              "Split by time left on the clock, game phase, and blitz vs rapid.",
-            ]} />
-          )}
+          {route === "tactics" && <Tactics meta={meta} />}
           {route === "endgames" && <Endgames />}
         </main>
       </div>
@@ -151,21 +146,5 @@ function ResultTile({ label, wdl }: { label: string; wdl: WDL }) {
         {n} games · {wdl.win}W {wdl.draw}D {wdl.loss}L
       </span>
     </div>
-  );
-}
-
-function ComingSoon({ title, items, meta }: { title: string; items: string[]; meta: Meta | null }) {
-  return (
-    <section className="page">
-      <header className="page-head">
-        <div>
-          <h1>{title}</h1>
-          <p className="muted">Not built yet. It needs the engine analysis, which is still running in the background.</p>
-        </div>
-      </header>
-      {meta && <EngineProgress engine={meta.engine} />}
-      <h3>What's planned</h3>
-      <ul className="plain">{items.map((i) => <li key={i}>{i}</li>)}</ul>
-    </section>
   );
 }

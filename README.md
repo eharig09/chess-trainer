@@ -7,9 +7,9 @@ A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](
 |---|---|
 | `data/raw/` | Lichess PGN exports |
 | `data/trainer.db` | SQLite: games, moves, engine evals, training history |
-| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client), `endgame_books.py` (study books), `coach.py` (move judging + opponent), `tablebase.py`, `endgames.py` (studies from my games), `plan.py` (my 16-week study plan + progress measures), `sync.py` (Lichess game sync) |
+| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client), `endgame_books.py` (study books), `coach.py` (move judging + opponent), `tablebase.py`, `endgames.py` (studies from my games), `plan.py` (my 16-week study plan + progress measures), `sync.py` (Lichess game sync), `review.py` (game review + error categories), `tactics.py` (puzzles from my games + weakness report), `motifs.py` (tactic motif tags) |
 | `data/ref/openings/` | Lichess chess-openings dataset (CC0) used for opening names |
-| `server/` | FastAPI API (`main.py`, `openings_api.py`, `endgames_api.py`, `plan_api.py`) + shared game filter (`filters.py`) |
+| `server/` | FastAPI API (`main.py`, `openings_api.py`, `endgames_api.py`, `plan_api.py`, `review_api.py`, `tactics_api.py`) + shared game filter (`filters.py`) |
 | `web/` | React + Vite front end |
 | `engines/stockfish.exe` | Stockfish 19 (not committed) |
 
@@ -33,6 +33,10 @@ cd web; npm install; cd ..
 # Run the app (serves the built web UI too) → http://127.0.0.1:8000
 cd web; npm run build; cd ..
 .venv\Scripts\python -m uvicorn server.main:app --port 8000
+
+# Tactics: rebuild puzzles from my games (also runs automatically after an engine pass) / print the report
+.venv\Scripts\python -m analysis.tactics
+.venv\Scripts\python -m analysis.tactics --report
 
 # Endgames: rebuild the "From my games" book (re-run after the engine pass for more studies)
 .venv\Scripts\python -m analysis.endgames

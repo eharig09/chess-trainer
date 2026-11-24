@@ -1,0 +1,306 @@
+"""Tactics trainer: puzzles from my own games, unannounced "is there a tactic?" sessions, weakness report.
+
+Modes for /api/tactics/next:
+  slow     the plan's slow session: due reviews first, then a mix of my missed shots, shots I allowed and
+           quiet positions, without saying which is which (decide first, then solve)
+  missed   tactics I had and didn't play
+  allowed  tactics my mistake gave the opponent (solve from their side)
+  motif    one motif (?motif=fork)
+  due      only puzzles due for review
+"""
+from __future__ import annotations
+
+import json
+import random
+import re
+from datetime import date, timedelta
+
+import chess
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from analysis import motifs as mt
+from analysis.common import win_pct
+from analysis.engine import ensure_evals
+from analysis.plan import SLOW_PUZZLE
+from analysis.tactics import QUIET_MAX_GAP, SESSION_MIN_PUZZLES, SESSION_MIN_SECONDS, report
+from server.deps import db
+from server.filters import GameFilter, game_filter
+
+router = APIRouter(prefix="/api/tactics")
+INTERVALS = [1, 3, 7, 16, 35, 80]
+MAX_SECONDS_PER_PUZZLE = 15 * 60    # idle time beyond this isn't counted
+QUIET_SHARE = 0.3                   # share of quiet positions in a slow session
+ALT_TOLERANCE = 6.0                 # a different move is fine if it keeps this close to the main line
+
+TACTIC_POOL = "((p.source='mine' AND p.found=0) OR p.source='opponent') AND p.dup=0"
+
+
+def _san_line(fen: str, line: list[str]) -> list[str]:
+    b, out = chess.Board(fen), []
+    for u in line:
+        mv = chess.Move.from_uci(u)
+        out.append(b.san(mv))
+        b.push(mv)
+    return out
+
+
+def _label(ply: int, san: str) -> str:
+    return f"{(ply + 1) // 2}{'.' if ply % 2 else '...'}{san}"
+
+
+def _payload(con, p) -> dict:
+    p = dict(p)
+    g = con.execute("SELECT date, opponent, opp_elo, speed, time_control, my_color, result FROM games WHERE id=?",
+                    (p["game_id"],)).fetchone()
+    board = chess.Board(p["fen"])
+    line = json.loads(p["line"]) if p["line"] else []
+    tags = json.loads(p["motifs"] or "[]")
+    played = chess.Move.from_uci(p["played_uci"])
+    prev_san = None
+    if p["prev_uci"]:
+        prev_row = con.execute("SELECT san FROM moves WHERE game_id=? AND ply=?", (p["game_id"], p["ply"] - 1)).fetchone()
+        prev_san = _label(p["ply"] - 1, prev_row["san"]) if prev_row else None
+    forcing = sorted({board.san(m) for m in board.legal_moves if board.is_capture(m) or board.gives_check(m)})
+    best = []
+    if p["source"] == "quiet":
+        e = con.execute("SELECT multipv FROM evals WHERE epd=?", (board.epd(),)).fetchone()
+        best = [board.san(chess.Move.from_uci(x["uci"])) for x in json.loads(e["multipv"])[:2]] if e else []
+    rv = con.execute("SELECT streak, due FROM puzzle_review WHERE puzzle_id=?", (p["id"],)).fetchone()
+    return {
+        "id": p["id"], "game_id": p["game_id"], "ply": p["ply"], "fen": p["fen"], "solver": p["solver"],
+        "source": p["source"], "is_tactic": p["source"] != "quiet", "found": bool(p["found"]),
+        "line": line, "line_san": _san_line(p["fen"], line),
+        "motifs": [t for t in tags if t != "quietMove"], "motif_labels": [mt.label(t) for t in tags if t != "quietMove"],
+        "gain": p["gain"], "mate_in": p["mate_in"], "phase": p["phase"], "piece": p["piece"],
+        "win_best": p["win_best"], "false_alarm": bool(p["false_alarm"]),
+        "played_san": _label(p["ply"], board.san(played)), "prev_san": prev_san, "best_moves": best,
+        "forcing": forcing, "time_trouble": bool(p["time_trouble"]), "clock": p["clock"],
+        "game": dict(g) if g else None, "review": dict(rv) if rv else None,
+    }
+
+
+# ---------------------------------------------------------------- overview & report
+@router.get("/overview")
+def overview(f: GameFilter = Depends(game_filter), con=Depends(db)):
+    where, params = f.where("g")
+    row = con.execute("""SELECT SUM(source='mine' AND found=0 AND dup=0), SUM(source='opponent' AND dup=0),
+                                SUM(source='quiet'), SUM(source='mine' AND found=1) FROM puzzles""").fetchone()
+    counts = dict(zip(("missed", "allowed", "quiet", "found"), (x or 0 for x in row)))
+    today = date.today().isoformat()
+    counts["due"] = con.execute("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", (today,)).fetchone()[0]
+    counts["seen"] = con.execute("SELECT COUNT(DISTINCT puzzle_id) FROM puzzle_attempts").fetchone()[0]
+    rep = report(con, where, tuple(params))
+    # training accuracy by motif (from my attempts here)
+    acc: dict[str, list[int]] = {}
+    for r in con.execute("""SELECT p.motifs, a.solved FROM puzzle_attempts a JOIN puzzles p ON p.id = a.puzzle_id
+                            WHERE p.source != 'quiet'"""):
+        for t in json.loads(r["motifs"] or "[]"):
+            if t.startswith("mateIn") or t == "quietMove":
+                continue
+            acc.setdefault(t, [0, 0])
+            acc[t][0] += 1
+            acc[t][1] += r["solved"]
+    decisions = con.execute("""SELECT SUM(p.source!='quiet' AND a.decision='tactic'), SUM(p.source!='quiet'),
+                                      SUM(p.source='quiet' AND a.decision='quiet'), SUM(p.source='quiet')
+                               FROM puzzle_attempts a JOIN puzzles p ON p.id=a.puzzle_id
+                               WHERE a.decision IS NOT NULL""").fetchone()
+    motif_options = [{"key": k, "label": mt.label(k), "n": n} for k, n in con.execute(
+        f"""SELECT j.value, COUNT(*) FROM puzzles p, json_each(p.motifs) j WHERE {TACTIC_POOL}
+            GROUP BY j.value ORDER BY COUNT(*) DESC""") if not k.startswith("mateIn") and k != "quietMove"]
+    sessions = [dict(r) for r in con.execute(
+        "SELECT * FROM puzzle_sessions WHERE attempted > 0 ORDER BY id DESC LIMIT 8")]
+    for s in sessions:
+        s["counted"] = s["seconds"] >= SESSION_MIN_SECONDS or s["attempted"] >= SESSION_MIN_PUZZLES
+    return {
+        "counts": counts, "report": rep, "motif_options": motif_options, "slow_puzzle": SLOW_PUZZLE,
+        "training": [{"key": k, "label": mt.label(k), "n": v[0], "solved": v[1]} for k, v in
+                     sorted(acc.items(), key=lambda kv: -kv[1][0])],
+        "decisions": {"tactic_seen": decisions[0] or 0, "tactic_n": decisions[1] or 0,
+                      "quiet_seen": decisions[2] or 0, "quiet_n": decisions[3] or 0},
+        "sessions": sessions,
+        "session_rule": {"minutes": SESSION_MIN_SECONDS // 60, "puzzles": SESSION_MIN_PUZZLES},
+        "guessable": [{"key": k, "label": mt.label(k)} for k in mt.GUESSABLE],
+    }
+
+
+# ---------------------------------------------------------------- sessions
+class SessionIn(BaseModel):
+    mode: str = Field(pattern="^(slow|missed|allowed|motif|due)$")
+
+
+@router.post("/session")
+def start_session(s: SessionIn, con=Depends(db)):
+    cur = con.execute("INSERT INTO puzzle_sessions (mode, last_at) VALUES (?, datetime('now'))", (s.mode,))
+    con.commit()
+    return {"id": cur.lastrowid}
+
+
+@router.get("/session/{sid}")
+def get_session(sid: int, con=Depends(db)):
+    s = con.execute("SELECT * FROM puzzle_sessions WHERE id=?", (sid,)).fetchone()
+    if not s:
+        raise HTTPException(404, "no session")
+    s = dict(s)
+    s["counted"] = s["seconds"] >= SESSION_MIN_SECONDS or s["attempted"] >= SESSION_MIN_PUZZLES
+    return s
+
+
+# ---------------------------------------------------------------- next puzzle
+@router.get("/next")
+def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|due)$"), motif: str | None = None,
+                session: int | None = None, con=Depends(db)):
+    today = date.today().isoformat()
+    done_here = {r[0] for r in con.execute("SELECT puzzle_id FROM puzzle_attempts WHERE session_id=?", (session,))} \
+        if session else set()
+    seen = {r[0] for r in con.execute("SELECT DISTINCT puzzle_id FROM puzzle_attempts")}
+
+    def pick(sql: str, params: tuple = (), prefer_unseen: bool = True):
+        rows = [r for r in con.execute(f"SELECT p.* FROM puzzles p WHERE {sql}", params) if r["id"] not in done_here]
+        if not rows:
+            return None
+        fresh = [r for r in rows if r["id"] not in seen] if prefer_unseen else []
+        return random.choice(fresh or rows)
+
+    due_sql = "p.id IN (SELECT puzzle_id FROM puzzle_review WHERE due <= ?)"
+    p = None
+    if mode in ("slow", "due"):
+        p = pick(due_sql, (today,), prefer_unseen=False)
+    if p is None and mode == "slow":
+        if random.random() < QUIET_SHARE:
+            # false alarms (where I played a losing capture/check) first: they're the useful "no" answers
+            p = pick("p.source='quiet' AND p.false_alarm=1") if random.random() < 0.5 else None
+            p = p or pick("p.source='quiet'")
+        p = p or pick(TACTIC_POOL)
+    elif p is None and mode == "missed":
+        p = pick("p.source='mine' AND p.found=0 AND p.dup=0")
+    elif p is None and mode == "allowed":
+        p = pick("p.source='opponent' AND p.dup=0")
+    elif p is None and mode == "motif":
+        if not motif:
+            raise HTTPException(400, "motif required")
+        p = pick(f"{TACTIC_POOL} AND EXISTS (SELECT 1 FROM json_each(p.motifs) j WHERE j.value = ?)", (motif,))
+    return {"puzzle": _payload(con, p) if p else None}
+
+
+@router.get("/puzzle/{pid}")
+def get_puzzle(pid: str, con=Depends(db)):
+    p = con.execute("SELECT * FROM puzzles WHERE id=?", (pid,)).fetchone()
+    if not p:
+        raise HTTPException(404, "no puzzle")
+    return _payload(con, p)
+
+
+# ---------------------------------------------------------------- engine check of a move that isn't the main line
+class CheckIn(BaseModel):
+    fen: str
+    uci: str
+
+
+@router.post("/puzzle/{pid}/check")
+def check_move(pid: str, c: CheckIn, con=Depends(db)):
+    p = con.execute("SELECT * FROM puzzles WHERE id=?", (pid,)).fetchone()
+    if not p:
+        raise HTTPException(404, "no puzzle")
+    board = chess.Board(c.fen)
+    mv = chess.Move.from_uci(c.uci)
+    if mv not in board.legal_moves:
+        raise HTTPException(400, "illegal move")
+    white = board.turn == chess.WHITE
+    san = board.san(mv)
+    after = board.copy()
+    after.push(mv)
+    if after.is_checkmate():
+        return {"ok": True, "mate": True, "san": san, "win": 100.0}
+    ensure_evals(con, [after.epd()], nodes=400_000, multipv=1)
+    e = con.execute("SELECT cp, mate FROM evals WHERE epd=?", (after.epd(),)).fetchone()
+    w = win_pct(e["cp"], e["mate"])
+    w = w if white else 100 - w
+    if p["source"] == "quiet":
+        ok = w >= p["win_best"] - QUIET_MAX_GAP
+    elif p["mate_in"]:
+        ok = e["mate"] is not None and (e["mate"] > 0) == white      # must keep a forced mate
+    else:
+        ok = w >= p["win_best"] - ALT_TOLERANCE
+    return {"ok": ok, "mate": False, "san": san, "win": round(w, 1), "expected": round(p["win_best"], 1)}
+
+
+# ---------------------------------------------------------------- attempts
+class AttemptIn(BaseModel):
+    session_id: int | None = None
+    decision: str | None = Field(default=None, pattern="^(tactic|quiet)$")
+    solved: bool
+    first_uci: str | None = None
+    seconds: float = 0
+    line_text: str | None = None
+    motif_guess: str | None = None
+    hints: int = 0
+
+
+_SAN_TOKEN = re.compile(r"^(\d+\.+)?(.+?)[!?]*$")
+
+
+def line_match(fen: str, text: str, solution_san: list[str]) -> tuple[int, list[str]]:
+    """How many plies of my written line match the solution, plus the line as SAN I actually wrote."""
+    b, mine = chess.Board(fen), []
+    for tok in text.replace(",", " ").split():
+        m = _SAN_TOKEN.match(tok)
+        tok = m.group(2) if m else tok
+        if not tok or re.fullmatch(r"\d+\.+", tok):
+            continue
+        try:
+            mv = b.parse_san(tok)
+        except ValueError:
+            break
+        mine.append(b.san(mv))
+        b.push(mv)
+    strip = lambda s: s.rstrip("+#")
+    n = 0
+    for a, s in zip(mine, solution_san):
+        if strip(a) != strip(s):
+            break
+        n += 1
+    return n, mine
+
+
+@router.post("/puzzle/{pid}/attempt")
+def attempt(pid: str, a: AttemptIn, con=Depends(db)):
+    p = con.execute("SELECT * FROM puzzles WHERE id=?", (pid,)).fetchone()
+    if not p:
+        raise HTTPException(404, "no puzzle")
+    is_tactic = p["source"] != "quiet"
+    decision_ok = None if a.decision is None else (a.decision == "tactic") == is_tactic
+    sol_san = _san_line(p["fen"], json.loads(p["line"])) if p["line"] else []
+    lm, written = (line_match(p["fen"], a.line_text, sol_san) if a.line_text and sol_san else (None, []))
+    tags = [t for t in json.loads(p["motifs"] or "[]") if t != "quietMove"]
+    motif_ok = None
+    if a.motif_guess and is_tactic:
+        mates = {"mate", "backRankMate", "smotheredMate"}
+        motif_ok = a.motif_guess in tags or (a.motif_guess in mates and "mate" in tags)
+    correct = a.solved and decision_ok is not False
+    seconds = max(0.0, min(a.seconds, MAX_SECONDS_PER_PUZZLE))
+    con.execute(
+        """INSERT INTO puzzle_attempts (puzzle_id, session_id, decision, decision_ok, solved, first_uci, seconds,
+                                        line_text, line_match, motif_guess, motif_ok, hints)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (pid, a.session_id, a.decision, None if decision_ok is None else int(decision_ok), int(a.solved), a.first_uci,
+         seconds, a.line_text, lm, a.motif_guess, None if motif_ok is None else int(motif_ok), a.hints))
+    r = con.execute("SELECT streak FROM puzzle_review WHERE puzzle_id=?", (pid,)).fetchone()
+    streak = (r["streak"] + 1 if r else 1) if correct else 0
+    days = INTERVALS[min(streak, len(INTERVALS)) - 1] if streak else 1
+    due = (date.today() + timedelta(days=days)).isoformat()
+    con.execute("""INSERT INTO puzzle_review (puzzle_id, streak, interval_days, due, last_result, last_ts)
+                   VALUES (?,?,?,?,?,datetime('now'))
+                   ON CONFLICT(puzzle_id) DO UPDATE SET streak=excluded.streak, interval_days=excluded.interval_days,
+                       due=excluded.due, last_result=excluded.last_result, last_ts=excluded.last_ts""",
+                (pid, streak, days, due, "solved" if correct else "failed"))
+    session = None
+    if a.session_id:
+        con.execute("""UPDATE puzzle_sessions SET attempted=attempted+1, solved=solved+?, seconds=seconds+?,
+                       last_at=datetime('now') WHERE id=?""", (int(correct), seconds, a.session_id))
+        session = get_session(a.session_id, con)
+    con.commit()
+    return {"correct": correct, "decision_ok": decision_ok, "line_match": lm, "line_written": written,
+            "line_len": len(sol_san), "motif_ok": motif_ok, "motif_labels": [mt.label(t) for t in tags],
+            "due": due, "streak": streak, "session": session}
+

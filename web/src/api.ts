@@ -1,4 +1,5 @@
 // Typed wrappers around the FastAPI endpoints.
+import type { LineTree } from "./lib/lines";
 
 export type Speed = "bullet" | "blitz" | "rapid" | "classical" | string;
 
@@ -458,6 +459,8 @@ export const api = {
   journalAttempt: (id: number, uci: string) =>
     send<{ correct: boolean; san: string; best_san: string | null; best_uci: string | null; loss: number; due: string;
       streak: number; lesson: string | null; played_san: string }>("POST", `/api/journal/${id}/attempt`, { uci }),
+  getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
+  saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),
   tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),
   tacticsSession: (mode: TacticsMode) => send<{ id: number }>("POST", "/api/tactics/session", { mode }),
   tacticsNext: (mode: TacticsMode, session: number | null, motif?: string | null) => {

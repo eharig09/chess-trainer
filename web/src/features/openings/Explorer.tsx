@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Side, type TreeNode } from "../../api";
+import { LineControls, MoveTree } from "../../components/MoveTree";
 import { formatLine, moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
+import { isPrefix, START_FEN } from "../../lib/lines";
+import { useLines } from "../../lib/useLines";
 import { useFilterKey, useFilters } from "../../filters";
 import { SuggestionPanel } from "./SuggestionPanel";
 
@@ -29,6 +32,10 @@ export function Explorer({ color, path, onNavigate }: Props) {
   const [node, setNode] = useState<TreeNode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSuggest, setShowSuggest] = useState(false);
+  // every line I explore is kept (one tree per colour); going back keeps the moves ahead until I try a new one
+  const lines = useLines({ key: `openings-${color}`, startFen: START_FEN, navigate: (p) => onNavigate(color, p) });
+  const pathKey = path.join(",");
+  useEffect(() => { lines.goTo(path); }, [pathKey, color]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
@@ -85,29 +92,24 @@ export function Explorer({ color, path, onNavigate }: Props) {
               </button>
             ))}
           </div>
-          <div className="row">
-            <button onClick={() => onNavigate(color, [])} disabled={!path.length} title="Start position">⏮</button>
-            <button onClick={() => onNavigate(color, path.slice(0, -1))} disabled={!path.length} title="Back one move">◀</button>
-          </div>
         </div>
         {node && (
           <PieceBoard id="explorer" fen={node.fen} orientation={color} arrows={arrows} onMove={go} />
         )}
-        <p className="muted small">Drag a piece or click a move in the table. The blue arrow is the engine's choice.</p>
+        <LineControls lines={lines} onNav={(p) => onNavigate(color, p)}
+          onRemove={(p) => { lines.remove(p); if (isPrefix(p, path)) onNavigate(color, p.slice(0, -1)); }} />
+        <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line}
+          onSelect={(p) => onNavigate(color, p)} empty="Drag a piece or click a move in the table to start a line." />
+        <p className="muted small">
+          Every line you try is kept. Going back keeps the moves ahead (▶ replays them); a different move starts a new
+          line. The blue arrow is the engine's choice.
+        </p>
       </div>
 
       <div className="explorer-side">
         {error && <p className="callout">{error}</p>}
         {node && (
           <>
-            <nav className="crumbs" aria-label="Moves so far">
-              <button className="link" onClick={() => onNavigate(color, [])}>Start</button>
-              {node.san_path.map((s, i) => (
-                <button key={i} className="link" onClick={() => onNavigate(color, path.slice(0, i + 1))}>
-                  {moveLabel(i + 1, s)}
-                </button>
-              ))}
-            </nav>
             <h2 className="opening-name">
               {node.opening ? `${node.opening.name}` : path.length ? "Unnamed position" : "Starting position"}
               {node.opening && <span className="muted small"> · {node.opening.eco}</span>}

@@ -395,3 +395,25 @@ ul.plain { padding-left: 1.2rem; color: var(--ink-2); line-height: 1.6; }
 .rb-num { text-align: right; font-weight: 600; }
 .rb-n { text-align: right; font-size: 0.8rem; }
 .table.compact td, .table.compact th { padding: 0.3rem 0.5rem; }
+
+/* ---------- move tree with variations */
+.move-tree { max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px; background: var(--surface); }
+.mt-row { display: grid; grid-template-columns: 2.4rem 1fr 1fr; gap: 2px; align-items: center; }
+.mt-no { color: var(--muted); font-size: 0.82rem; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; }
+.mt-dots { color: var(--muted); padding: 0.2rem 0.4rem; font-size: 0.9rem; }
+.mt-move { text-align: left; padding: 0.2rem 0.4rem; border: 0; background: none; border-radius: 4px; font-size: 0.9rem; color: var(--ink); }
+.mt-move:hover { background: var(--bg); }
+.mt-move.on { background: var(--accent); color: var(--accent-ink); }
+.mt-move.ahead { color: var(--muted); }
+.mt-move.mine { font-weight: 600; }
+.mt-move .flags { font-size: 0.75rem; color: var(--accent); }
+.mt-move.on .flags, .mt-move.on .sev { color: inherit; }
+.mt-move.sev-blunder .sev { color: var(--bad); }
+.mt-move.sev-mistake .sev { color: var(--warn); }
+.mt-move.sev-inaccuracy .sev { color: var(--muted); }
+.mt-vars { margin: 2px 0 4px 1.4rem; padding-left: 0.5rem; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.mt-var { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1px; font-size: 0.86rem; }
+.mt-var .mt-move { padding: 0.1rem 0.25rem; font-size: 0.86rem; }
+.mt-sub { color: var(--muted); display: inline-flex; flex-wrap: wrap; align-items: baseline; }
+.mt-empty { margin: 0.4rem; }
+.line-controls { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; align-items: center; }

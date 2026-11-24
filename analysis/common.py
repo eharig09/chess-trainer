@@ -281,6 +281,13 @@ CREATE TABLE IF NOT EXISTS puzzle_attempts (
     motif_ok    INTEGER,
     hints       INTEGER NOT NULL DEFAULT 0
 );
+-- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
+CREATE TABLE IF NOT EXISTS analysis_lines (
+    key        TEXT PRIMARY KEY,
+    tree       TEXT NOT NULL,          -- JSON {children: [{uci, san, children, locked?}]}
+    line       TEXT,                   -- JSON UCI list: the line I was on
+    updated_at TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS puzzle_review (
     puzzle_id     TEXT PRIMARY KEY,
     streak        INTEGER NOT NULL DEFAULT 0,

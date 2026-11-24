@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Mistake, type ReviewPayload, type ReviewRecord } from "../../api";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
+import { LineControls, MoveTree } from "../../components/MoveTree";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
+import { START_FEN, type LineNode } from "../../lib/lines";
+import { useLines } from "../../lib/useLines";
 import { formatTc } from "../../filters";
 
 const KINDS = [
@@ -17,7 +20,6 @@ const fmtClock = (s: number | null) =>
 export function GameReview({ gameId }: { gameId: string }) {
   const [data, setData] = useState<ReviewPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [cursor, setCursor] = useState(0);        // number of moves played on the board
   const [draft, setDraft] = useState<Partial<ReviewRecord>>({});
   const [noteDraft, setNoteDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -33,20 +35,16 @@ export function GameReview({ gameId }: { gameId: string }) {
   useEffect(load, [load]);
 
   const moves = data?.moves ?? [];
+  // analysis board: the game is the locked main line; every line I try from it is kept with this review
+  const gameUcis = moves.map((m) => m.uci);
+  const startFen = moves[0]?.fen_before ?? START_FEN;
+  const lines = useLines({ key: data ? `review-${gameId}` : null, startFen, base: gameUcis });
+  let gamePly = 0;                                     // how far along the game the board is (branch point if in a line)
+  while (gamePly < lines.path.length && lines.path[gamePly] === gameUcis[gamePly]) gamePly++;
+  const onGame = gamePly === lines.path.length;
+  const cursor = gamePly;
+  const setCursor = (n: number) => lines.goTo(gameUcis.slice(0, n));
   useEffect(() => setNoteDraft(data?.notes[String(cursor)] ?? ""), [cursor, data]);
-
-  // keyboard navigation
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
-      if (e.key === "ArrowLeft") setCursor((c) => Math.max(0, c - 1));
-      if (e.key === "ArrowRight") setCursor((c) => Math.min(moves.length, c + 1));
-      if (e.key === "Home") setCursor(0);
-      if (e.key === "End") setCursor(moves.length);
-    };
-    window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
-  }, [moves.length]);
 
   if (error) return <section className="page"><p className="callout">{error}</p></section>;
   if (!data) return <section className="page"><p className="muted">Loading game…</p></section>;
@@ -55,11 +53,11 @@ export function GameReview({ gameId }: { gameId: string }) {
   const r = data.review;
   const revealed = r.status !== "notes";
   const done = r.status === "done";
-  const fen = cursor === 0 ? moves[0]?.fen_before : moves[cursor - 1].fen_after;
+  const fen = lines.fen;
   const label = (ply: number) => (ply >= 1 && ply <= moves.length ? moveLabel(ply, moves[ply - 1].san) : "start");
   const mistakeAt = new Map((data.engine?.mistakes ?? []).map((m) => [m.ply, m]));
   const next = mistakeAt.get(cursor + 1);   // showing the position before one of my mistakes?
-  const arrows: BoardArrow[] = revealed && next
+  const arrows: BoardArrow[] = revealed && next && onGame
     ? [{ from: next.uci.slice(0, 2), to: next.uci.slice(2, 4), kind: "bad" },
       ...(next.best_uci ? [{ from: next.best_uci.slice(0, 2), to: next.best_uci.slice(2, 4), kind: "good" as const }] : [])]
     : [];
@@ -124,27 +122,34 @@ export function GameReview({ gameId }: { gameId: string }) {
 
       <div className="review-layout">
         <div className="review-board">
-          {fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows}
-            lastMove={curMove?.uci ?? null} />}
+          {fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows} askPromotion
+            lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])} />}
           <div className="row spread">
-            <div className="row">
-              <button onClick={() => setCursor(0)} title="Start (Home)">⏮</button>
-              <button onClick={() => setCursor(Math.max(0, cursor - 1))} title="Back (←)">◀</button>
-              <button onClick={() => setCursor(Math.min(moves.length, cursor + 1))} title="Forward (→)">▶</button>
-              <button onClick={() => setCursor(moves.length)} title="End (End)">⏭</button>
-            </div>
+            <LineControls lines={lines} onNav={lines.goTo} />
             <span className="small muted">
-              {curMove ? `${label(cursor)}${curMove.clock_after !== null ? ` · ${fmtClock(curMove.clock_after)} left` : ""}` : "Start position"}
+              {!onGame ? `Your line from ${label(cursor)}`
+                : curMove ? `${label(cursor)}${curMove.clock_after !== null ? ` · ${fmtClock(curMove.clock_after)} left` : ""}` : "Start position"}
             </span>
           </div>
           {revealed && next && (
             <p className="small"><span className="bad-ink">Red</span>: your move {next.label}. <span className="good-ink">Green</span>: engine's {next.best_san}.</p>
           )}
-          <MoveList moves={moves} cursor={cursor} onSelect={setCursor} review={r} notes={data.notes}
+          <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
             mistakes={revealed ? mistakeAt : new Map()} />
+          <p className="small muted">Drag pieces to try other moves: each line is saved with this review, and the game stays the main line.</p>
         </div>
 
         <div className="review-side">
+          {!onGame && (
+            <div className="card">
+              <h2>Your line from {label(cursor)}</h2>
+              <p className="small">
+                You're exploring a line that leaves the game after {cursor ? label(cursor) : "the start"}. It's saved with this review.
+                Marks and notes below belong to the game position you branched from.
+              </p>
+              <button onClick={() => setCursor(cursor)}>Back to the game at {cursor ? label(cursor) : "the start"}</button>
+            </div>
+          )}
           {/* ---------- marks & note for the current move: always available */}
           <div className="card">
             <h2>{cursor ? `At ${label(cursor)}` : "Before the first move"}</h2>
@@ -249,37 +254,34 @@ export function GameReview({ gameId }: { gameId: string }) {
   );
 }
 
-function MoveList({ moves, cursor, onSelect, review, notes, mistakes }: {
-  moves: ReviewPayload["moves"]; cursor: number; onSelect: (n: number) => void; review: ReviewRecord;
+function GameTree({ lines, startFen, moves, review, notes, mistakes }: {
+  lines: ReturnType<typeof useLines>; startFen: string; moves: ReviewPayload["moves"]; review: ReviewRecord;
   notes: Record<string, string>; mistakes: Map<number, Mistake>;
 }) {
-  const rows = [];
-  for (let i = 0; i < moves.length; i += 2) rows.push(moves.slice(i, i + 2));
-  const cell = (m: ReviewPayload["moves"][number] | undefined) => {
-    if (!m) return <span />;
-    const mk = mistakes.get(m.ply);
-    const flags = [
-      review.turning_ply === m.ply && "⚑", review.confused_ply === m.ply && "?", review.distrust_ply === m.ply && "?!",
-      notes[String(m.ply)] && "✎",
-    ].filter(Boolean).join(" ");
-    return (
-      <button className={`mv-cell${cursor === m.ply ? " on" : ""}${m.is_mine ? " mine" : ""}${mk ? ` sev-${mk.severity}` : ""}`}
-        onClick={() => onSelect(m.ply)}>
-        {m.san}{mk && <span className="sev"> {mk.severity === "blunder" ? "??" : mk.severity === "mistake" ? "?" : "?!"}</span>}
-        {flags && <span className="flags"> {flags}</span>}
-      </button>
-    );
-  };
+  const isGame = (n: LineNode, p: string[]) => !!n.locked && p.length <= moves.length;
   return (
-    <div className="mv-list" role="list">
-      {rows.map((pair, i) => (
-        <div key={i} className="mv-row" role="listitem">
-          <span className="mv-no">{i + 1}.</span>
-          {cell(pair[0])}
-          {cell(pair[1])}
-        </div>
-      ))}
-    </div>
+    <MoveTree tree={lines.tree} startFen={startFen} path={lines.path} line={lines.line} onSelect={lines.goTo}
+      cellClass={(p, n) => {
+        if (!isGame(n, p)) return "var-move";
+        const m = moves[p.length - 1];
+        const mk = mistakes.get(m.ply);
+        return `${m.is_mine ? "mine" : ""}${mk ? ` sev-${mk.severity}` : ""}`;
+      }}
+      decorate={(p, n) => {
+        if (!isGame(n, p)) return null;
+        const ply = p.length;
+        const mk = mistakes.get(ply);
+        const flags = [
+          review.turning_ply === ply && "⚑", review.confused_ply === ply && "?", review.distrust_ply === ply && "?!",
+          notes[String(ply)] && "✎",
+        ].filter(Boolean).join(" ");
+        return (
+          <>
+            {mk && <span className="sev"> {mk.severity === "blunder" ? "??" : mk.severity === "mistake" ? "?" : "?!"}</span>}
+            {flags && <span className="flags"> {flags}</span>}
+          </>
+        );
+      }} />
   );
 }
 

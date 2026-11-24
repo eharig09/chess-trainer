@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
+import { Endgames } from "./features/endgames/Endgames";
 import { Openings } from "./features/openings/Openings";
 import { SquareTrainer } from "./features/squares/SquareTrainer";
 
@@ -11,7 +12,7 @@ const NAV: { id: Route; label: string; ready: boolean }[] = [
   { id: "squares", label: "Squares", ready: true },
   { id: "openings", label: "Openings", ready: true },
   { id: "tactics", label: "Tactics", ready: false },
-  { id: "endgames", label: "Endgames", ready: false },
+  { id: "endgames", label: "Endgames", ready: true },
 ];
 
 const routeFromHash = (): Route => {
@@ -72,12 +73,7 @@ export default function App() {
               "Split by time left on the clock, game phase, and blitz vs rapid.",
             ]} />
           )}
-          {route === "endgames" && (
-            <ComingSoon title="Endgames" meta={meta} items={[
-              "Endgames from your games where you failed to win a won position or lost a drawn one, to replay against the engine.",
-              "Standard endings: K+Q and K+R mates, opposition, Lucena, Philidor.",
-            ]} />
-          )}
+          {route === "endgames" && <Endgames />}
         </main>
       </div>
     </FilterProvider>

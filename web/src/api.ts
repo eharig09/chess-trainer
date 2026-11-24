@@ -167,6 +167,67 @@ export interface RepertoireItem {
   created_at: string;
 }
 
+// ---------------------------------------------------------------- endgames
+export type EndgameGoal = "mate" | "win" | "draw";
+export interface StudyProgress {
+  train_attempts?: number;
+  train_wins?: number;
+  test_attempts?: number;
+  test_passes?: number;
+  last_ts?: string;
+  streak?: number;
+  due?: string;
+  last_result?: string;
+  interval_days?: number;
+}
+export interface StudySummary {
+  id: string;
+  title: string;
+  goal: EndgameGoal;
+  color: Side;
+  difficulty: number;
+  summary: string;
+  source: string;
+  progress: StudyProgress;
+  mastered: boolean;
+  due: boolean;
+}
+export interface EndgameBook {
+  id: string;
+  title: string;
+  description: string;
+  studies: StudySummary[];
+}
+export interface StudyDetail extends StudySummary {
+  fen: string;
+  ideas: string[];
+  hints: string[];
+  max_moves: number;
+  hold_moves: number;
+  solution: string[];
+  solution_notes: Record<string, string>;
+  solution_moves?: { uci: string; san: string }[];
+}
+export type Verdict = {
+  kind: "best" | "good" | "inaccuracy" | "mistake";
+  text: string;
+  san: string;
+  best_san: string | null;
+  best_uci: string | null;
+  outcome_before: string | null;
+  outcome_after: string | null;
+  source: string;
+};
+export interface PlayResult {
+  verdict: Verdict;
+  reply: { uci: string; san: string } | null;
+  status: "ongoing" | "success" | "failed" | "off_track";
+  status_text: string;
+  fen: string;
+  my_moves: number;
+  position: { outcome: string | null; text: string; source: string } | null;
+}
+
 export function filterQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.dateFrom) p.set("date_from", f.dateFrom);
@@ -200,6 +261,17 @@ const withFilters = (base: string, f: Filters, extra: Record<string, string> = {
 };
 
 export const api = {
+  endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),
+  endgameStudy: (id: string) => get<StudyDetail>(`/api/endgames/studies/${encodeURIComponent(id)}`),
+  endgamePlay: (study_id: string, moves: string[], mode: "train" | "test") =>
+    send<PlayResult>("POST", "/api/endgames/play", { study_id, moves, mode }),
+  endgameHint: (study_id: string, moves: string[]) =>
+    send<{ best_uci: string | null; best_san?: string; outcome?: string; text?: string; n_good?: number }>(
+      "POST", "/api/endgames/hint", { study_id, moves }),
+  endgameAttempt: (a: { study_id: string; mode: "train" | "test"; result: "success" | "failed" | "abandoned";
+    my_moves: number; hints: number; mistakes: number }) =>
+    send<{ ok: boolean; review: { streak: number; interval_days: number; due: string } | null }>(
+      "POST", "/api/endgames/attempts", a),
   openingSummary: (f: Filters) => get<OpeningSummary>(withFilters("/api/openings/summary", f)),
   openingTree: (color: Side, path: string[], f: Filters) =>
     get<TreeNode>(withFilters("/api/openings/tree", f, { color, path: path.join(",") })),

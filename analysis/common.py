@@ -105,6 +105,48 @@ CREATE TABLE IF NOT EXISTS repertoire (
     created_at TEXT DEFAULT (datetime('now')),
     UNIQUE (color, path)
 );
+-- Personal endgame studies: positions from my games where I spoiled a won/drawn ending.
+CREATE TABLE IF NOT EXISTS endgame_mine (
+    id          TEXT PRIMARY KEY,
+    game_id     TEXT NOT NULL,
+    ply         INTEGER NOT NULL,
+    fen         TEXT NOT NULL,
+    color       TEXT NOT NULL,
+    goal        TEXT NOT NULL,      -- win | draw
+    played_san  TEXT,
+    best_san    TEXT,
+    source      TEXT,               -- tablebase | engine
+    date        TEXT,
+    opponent    TEXT,
+    speed       TEXT,
+    created_at  TEXT DEFAULT (datetime('now'))
+);
+-- Endgame training history and spaced-repetition schedule (test mode).
+CREATE TABLE IF NOT EXISTS endgame_attempts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    study_id   TEXT NOT NULL,
+    mode       TEXT NOT NULL,          -- train | test
+    result     TEXT NOT NULL,          -- success | failed | abandoned
+    my_moves   INTEGER,
+    hints      INTEGER DEFAULT 0,
+    mistakes   INTEGER DEFAULT 0,
+    ts         TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_eg_attempts ON endgame_attempts(study_id);
+CREATE TABLE IF NOT EXISTS endgame_review (
+    study_id      TEXT PRIMARY KEY,
+    streak        INTEGER NOT NULL DEFAULT 0,
+    interval_days REAL NOT NULL DEFAULT 0,
+    due           TEXT NOT NULL,       -- YYYY-MM-DD
+    last_result   TEXT,
+    last_ts       TEXT
+);
+-- Cached Lichess endgame tablebase responses (≤7 pieces).
+CREATE TABLE IF NOT EXISTS tb_cache (
+    epd        TEXT PRIMARY KEY,
+    json       TEXT NOT NULL,
+    fetched_at TEXT DEFAULT (datetime('now'))
+);
 -- Cached Lichess Opening Explorer responses.
 CREATE TABLE IF NOT EXISTS explorer_cache (
     key        TEXT PRIMARY KEY,

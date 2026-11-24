@@ -87,6 +87,11 @@ chess_trainer/
   - ranked suggestions with catalog lines
   - "My repertoire" (adopt / remove)
 - Lichess explorer data is wired in, but needs `LICHESS_TOKEN` in `.env`.
+- Phase 5 (endgames) built:
+  - 19 tablebase-verified studies in 5 books: basic mates, king and pawn, rook, queen/minor, famous studies
+  - a "From my games" book of endings I spoiled
+  - Train mode: coach feedback on every move, graded hints, take-backs, classic solutions
+  - Test mode: no help; passed tests come back at growing intervals (1, 3, 7, 16, 35, 80 days)
 
 ### Filtering by date and time control
 Every report and drill that uses game data takes the same filter. It is built in `server/filters.py` and shown in the UI by the `FilterBar` component.

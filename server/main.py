@@ -15,6 +15,7 @@ from analysis.common import ROOT
 from analysis.engine import close_live_engine, status as engine_status
 from server.deps import db
 from server.filters import GameFilter, game_filter
+from server.endgames_api import router as endgames_router
 from server.openings_api import router as openings_router
 
 @asynccontextmanager
@@ -25,6 +26,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Chess Trainer", lifespan=lifespan)
 app.include_router(openings_router)
+app.include_router(endgames_router)
 
 
 # ---------------------------------------------------------------- meta / filters

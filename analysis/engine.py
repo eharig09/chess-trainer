@@ -163,9 +163,8 @@ def run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:
             continue
         con.execute("INSERT OR REPLACE INTO evals (epd,cp,mate,best_uci,multipv,nodes,depth,engine) "
                     "VALUES (?,?,?,?,?,?,?,?)", row)
+        con.commit()   # commit per row: holding the write lock longer blocks the app's own writes
         written += 1
-        if written % 25 == 0:
-            con.commit()
         if written % 250 == 0:
             rate = written / (time.time() - start)
             eta_min = (len(todo) - written) / rate / 60

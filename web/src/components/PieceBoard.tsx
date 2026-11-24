@@ -1,5 +1,6 @@
 // Board with pieces (react-chessboard), styled to match the square trainer board.
 import { Chess } from "chess.js";
+import { useState, type CSSProperties } from "react";
 import { Chessboard } from "react-chessboard";
 import type { Side } from "../api";
 
@@ -15,6 +16,13 @@ const ARROW_COLORS: Record<BoardArrow["kind"], string> = {
   info: "rgba(42, 120, 214, 0.8)",
 };
 
+const PROMO_PIECES: { p: string; label: string; white: string; black: string }[] = [
+  { p: "q", label: "Queen", white: "♕", black: "♛" },
+  { p: "r", label: "Rook", white: "♖", black: "♜" },
+  { p: "b", label: "Bishop", white: "♗", black: "♝" },
+  { p: "n", label: "Knight", white: "♘", black: "♞" },
+];
+
 interface Props {
   id: string;
   fen: string;
@@ -23,9 +31,24 @@ interface Props {
   /** When given, pieces can be dragged; called with a legal move's UCI. */
   onMove?: (uci: string) => void;
   showNotation?: boolean;
+  /** Only pieces of this colour can be dragged (default: side to move). */
+  movableColor?: Side;
+  /** Ask which piece to promote to instead of always queening. */
+  askPromotion?: boolean;
+  /** Highlight a move (UCI), e.g. the last one played. */
+  lastMove?: string | null;
 }
 
-export function PieceBoard({ id, fen, orientation, arrows = [], onMove, showNotation = true }: Props) {
+export function PieceBoard({
+  id, fen, orientation, arrows = [], onMove, showNotation = true, movableColor, askPromotion = false, lastMove,
+}: Props) {
+  const [pending, setPending] = useState<{ from: string; to: string; color: Side } | null>(null);
+  const squareStyles: Record<string, CSSProperties> = {};
+  if (lastMove) {
+    squareStyles[lastMove.slice(0, 2)] = { boxShadow: "inset 0 0 0 100px rgba(240, 200, 60, 0.38)" };
+    squareStyles[lastMove.slice(2, 4)] = { boxShadow: "inset 0 0 0 100px rgba(240, 200, 60, 0.38)" };
+  }
+
   return (
     <div className="piece-board">
       <Chessboard
@@ -34,28 +57,51 @@ export function PieceBoard({ id, fen, orientation, arrows = [], onMove, showNota
           position: fen,
           boardOrientation: orientation,
           showNotation,
-          allowDragging: !!onMove,
+          allowDragging: !!onMove && !pending,
           allowDrawingArrows: false,
           animationDurationInMs: 150,
+          squareStyles,
           arrows: arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: ARROW_COLORS[a.kind] })),
           lightSquareStyle: { backgroundColor: "var(--sq-light)" },
           darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
           lightSquareNotationStyle: { color: "var(--coord-on-light)" },
           darkSquareNotationStyle: { color: "var(--coord-on-dark)" },
-          onPieceDrop: ({ sourceSquare, targetSquare }) => {
+          canDragPiece: ({ piece }) => {
+            const want = movableColor ?? (fen.split(" ")[1] === "w" ? "white" : "black");
+            return piece.pieceType[0] === (want === "white" ? "w" : "b");
+          },
+          onPieceDrop: ({ piece, sourceSquare, targetSquare }) => {
             if (!onMove || !targetSquare) return false;
             const uci = legalUci(fen, sourceSquare, targetSquare);
             if (!uci) return false;
+            if (askPromotion && uci.length === 5) {
+              setPending({ from: sourceSquare, to: targetSquare, color: piece.pieceType[0] === "w" ? "white" : "black" });
+              return false;
+            }
             onMove(uci);
             return true;
           },
         }}
       />
+      {pending && (
+        <div className="promo" role="dialog" aria-label="Choose promotion piece">
+          <span>Promote to</span>
+          <div className="promo-row">
+            {PROMO_PIECES.map((x) => (
+              <button key={x.p} title={x.label} aria-label={x.label}
+                onClick={() => { onMove?.(pending.from + pending.to + x.p); setPending(null); }}>
+                {pending.color === "white" ? x.white : x.black}
+              </button>
+            ))}
+          </div>
+          <button className="link" onClick={() => setPending(null)}>Cancel</button>
+        </div>
+      )}
     </div>
   );
 }
 
-/** UCI for a from/to pair if legal (auto-queens promotions), else null. */
+/** UCI for a from/to pair if legal (promotions default to queen), else null. */
 export function legalUci(fen: string, from: string, to: string): string | null {
   const game = new Chess(fen);
   try {

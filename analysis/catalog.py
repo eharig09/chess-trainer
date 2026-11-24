@@ -153,6 +153,18 @@ CATALOG: dict[tuple[str, str], list[Setup]] = {
            fit_note="An ...e6 setup, so the structures look like your French.",
            style=("positional",)),
     ],
+    ("d2d4", "c7c6"): [
+        _s("Slav setup (1...c6 against everything)",
+           ["1.d4 c6 2.c4 d5 3.Nf3 Nf6 4.Nc3 dxc4 5.a4 Bf5 6.e3 e6 7.Bxc4 Bb4",
+            "1.d4 c6 2.c4 d5 3.Nf3 Nf6 4.e3 Bf5 5.Nc3 e6 6.Nh4 Bg6",
+            "1.d4 c6 2.Bf4 d5 3.e3 Bf5 4.Bd3 Bxd3 5.Qxd3 e6 6.Nf3 Nf6",
+            "1.d4 c6 2.e4 d5 3.Nc3 dxe4 4.Nxe4 Bf5"],
+           "Support d5 with ...c6, develop the light-squared bishop to f5 before playing ...e6, and aim for ...e5 or ...c5 breaks. "
+           "2.e4 transposes to the Caro-Kann.",
+           "medium", related=("Caro-Kann Defense", "Slav Defense"),
+           fit_note="The same ...c6/...d5 structure as your Caro-Kann: one set of plans against both 1.e4 and 1.d4.",
+           style=("solid", "system")),
+    ],
     ("d2d4", "f7f5"): [
         _s("Dutch Defense: Stonewall",
            ["1.d4 f5 2.c4 Nf6 3.g3 e6 4.Bg2 d5 5.Nf3 c6 6.O-O Bd6",

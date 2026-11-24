@@ -3,11 +3,13 @@ import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
 import { Endgames } from "./features/endgames/Endgames";
 import { Openings } from "./features/openings/Openings";
+import { PlanHub } from "./features/plan/PlanHub";
 import { SquareTrainer } from "./features/squares/SquareTrainer";
 
-type Route = "overview" | "squares" | "openings" | "tactics" | "endgames";
+type Route = "plan" | "overview" | "squares" | "openings" | "tactics" | "endgames";
 
 const NAV: { id: Route; label: string; ready: boolean }[] = [
+  { id: "plan", label: "My plan", ready: true },
   { id: "overview", label: "Overview", ready: true },
   { id: "squares", label: "Squares", ready: true },
   { id: "openings", label: "Openings", ready: true },
@@ -17,7 +19,7 @@ const NAV: { id: Route; label: string; ready: boolean }[] = [
 
 const routeFromHash = (): Route => {
   const h = window.location.hash.replace("#/", "").split(/[/?]/)[0] as Route;
-  return NAV.some((n) => n.id === h) ? h : "squares";
+  return NAV.some((n) => n.id === h) ? h : "plan";
 };
 
 function useMeta() {
@@ -63,6 +65,7 @@ export default function App() {
           </div>
         </nav>
         <main>
+          {route === "plan" && <PlanHub />}
           {route === "overview" && <Overview meta={meta} />}
           {route === "squares" && <SquareTrainer />}
           {route === "openings" && <Openings meta={meta} />}

@@ -1,0 +1,137 @@
+"""Study-plan hub: today's task, weekly targets with progress from my games, review sheet, measures, Lichess sync."""
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from analysis import engine, plan
+from analysis.common import SERIOUS_SQL
+from analysis.sync import sync as lichess_sync
+from server.deps import db
+
+router = APIRouter(prefix="/api")
+
+
+def _start(s: dict) -> date:
+    return date.fromisoformat(s["start_date"])
+
+
+@router.get("/plan")
+def plan_overview(con=Depends(db)):
+    s = plan.ensure_initialized(con)
+    today = date.today()
+    info = plan.week_info(_start(s), today)
+    last_sync = con.execute("SELECT ts, added, error FROM sync_log ORDER BY id DESC LIMIT 1").fetchone()
+    day_n = info["day"]
+    first7 = plan.FIRST_SEVEN_DAYS[day_n - 1] if 1 <= day_n <= 7 else None
+    return {
+        "settings": s,
+        "today": {"date": today.isoformat(), **info, "weekday": plan.WEEKDAY[today.weekday()],
+                  "first7": first7, "first7_index": day_n if first7 else None},
+        "phases": plan.PHASES,
+        "weekday_plan": plan.WEEKDAY,
+        "first_seven_days": plan.FIRST_SEVEN_DAYS,
+        "thinking_routine": plan.THINKING_ROUTINE,
+        "analysis_questions": plan.ANALYSIS_QUESTIONS,
+        "slow_puzzle": plan.SLOW_PUZZLE,
+        "error_types": plan.ERROR_TYPES,
+        "review_fields": plan.REVIEW_FIELDS,
+        "history_units": plan.HISTORY_UNITS,
+        "target_labels": plan.TARGET_LABELS,
+        "ratings": {"baseline": s.get("baseline", {}), "current": plan.current_ratings(con),
+                    "puzzle_start": s.get("puzzle_rating_start")},
+        "checks": {k: v["done"] for k, v in plan.checks(con, "").items()},
+        "last_sync": dict(last_sync) if last_sync else None,
+        "engine_running": engine.job_running(),
+    }
+
+
+@router.get("/plan/week/{week}")
+def plan_week(week: int, con=Depends(db)):
+    if not 1 <= week <= plan.WEEKS:
+        raise HTTPException(404, "week out of range")
+    s = plan.ensure_initialized(con)
+    return plan.week_progress(con, _start(s), week)
+
+
+@router.get("/plan/tracker")
+def plan_tracker(con=Depends(db)):
+    s = plan.ensure_initialized(con)
+    current = plan.week_info(_start(s), date.today())["week"]
+    rows = []
+    for w in range(1, plan.WEEKS + 1):
+        ph = plan.phase_of(w)
+        default_theme = ph.get("themes", {}).get(w, (ph["title"],))[0]
+        if w > current:
+            rows.append({"week": w, "future": True, "theme": default_theme,
+                         **dict(zip(("start", "end"), plan.week_range(_start(s), w)))})
+            continue
+        p = plan.week_progress(con, _start(s), w)
+        rows.append({"week": w, "start": p["start"], "end": p["end"], "counts": p["counts"], "targets": p["targets"],
+                     "theme": p["review"].get("opening_topic") or default_theme,
+                     "completed": bool(plan.checks(con, f"week-{w}-done").get(f"week-{w}-done", {}).get("done"))})
+    return rows
+
+
+@router.get("/plan/measures")
+def plan_measures(con=Depends(db)):
+    s = plan.ensure_initialized(con)
+    start = s["start_date"]
+    before_ids = [r[0] for r in con.execute(
+        "SELECT id FROM games WHERE date < ? ORDER BY date DESC, utc_time DESC LIMIT 50", (start,))]
+    baseline = plan.measures(con, f"g.id IN ({','.join('?' * len(before_ids))})", before_ids) if before_ids else {"games": 0}
+    return {
+        "baseline": {"label": "Last 50 games before the plan", **baseline},
+        "since_all": {"label": "All games since the plan started", **plan.measures(con, "g.date >= ?", [start])},
+        "since_serious": {"label": "Serious games since the plan started",
+                          **plan.measures(con, f"g.date >= ? AND {SERIOUS_SQL}", [start])},
+    }
+
+
+class CheckIn(BaseModel):
+    key: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_\-]+$")
+    done: bool
+    note: str | None = None
+
+
+@router.post("/plan/check")
+def plan_check(c: CheckIn, con=Depends(db)):
+    con.execute("INSERT INTO plan_checks (key, done, note) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET "
+                "done=excluded.done, note=COALESCE(excluded.note, plan_checks.note), updated_at=datetime('now')",
+                (c.key, int(c.done), c.note))
+    con.commit()
+    return {"ok": True}
+
+
+class WeeklyIn(BaseModel):
+    week: int = Field(ge=1, le=plan.WEEKS)
+    field: str = Field(max_length=40)
+    value: str = Field(max_length=4000)
+
+
+@router.post("/plan/weekly")
+def plan_weekly(w: WeeklyIn, con=Depends(db)):
+    if w.field not in {f for f, _, _ in plan.REVIEW_FIELDS}:
+        raise HTTPException(400, "unknown field")
+    con.execute("INSERT INTO plan_weekly (week, field, value) VALUES (?,?,?) ON CONFLICT(week, field) DO UPDATE SET "
+                "value=excluded.value, updated_at=datetime('now')", (w.week, w.field, w.value))
+    con.commit()
+    return {"ok": True}
+
+
+class SettingIn(BaseModel):
+    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start)$")
+    value: object
+
+
+@router.post("/plan/settings")
+def plan_setting(si: SettingIn, con=Depends(db)):
+    plan.set_setting(con, si.key, si.value)
+    return {"ok": True}
+
+
+@router.post("/sync")
+def sync_now(con=Depends(db)):
+    return lichess_sync(con)

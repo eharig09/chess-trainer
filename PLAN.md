@@ -257,3 +257,44 @@ The square trainer has no dependency on the engine work. It can be built at any 
 - **Time control focus:** blitz is most of the data. Proposed default: report blitz and rapid separately.
 - ~~**Repertoire changes**~~: decided. The app suggests alternatives, and I choose what to adopt (Phase 2).
 - ~~**Date range / time control**~~: decided. Every report has date and time-control filters.
+
+---
+
+## 6. Following my study plan (added 2026-11-24)
+
+The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan* (PDF in the repo root). The aim is to stand apart from Lichess by being built around my plan and my own games, and by targeting my main gap: a puzzle rating around 1930, but about 1200 in games.
+
+**Decisions**
+| Decision | Choice |
+|---|---|
+| Start | 2026-11-24 (week 1); 16 weeks end 2027-03-15 |
+| Serious games | 15+10 or longer (estimated duration base + 40 × increment ≥ 1300 s) |
+| Baseline | Most recent ratings: rapid 1198, blitz 1051 (puzzle 1931 from the plan) |
+| Repertoire | Black: 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav). White: not chosen yet (the plan suggests 1.e4) |
+
+**Built: plan hub ("My plan", the home page)**
+- Shows the current week, day and phase, today's task from the weekly framework, and the first-seven-days checklist.
+- Weekly targets for the current phase, with progress counted from synced games (serious games, blitz days, endgame sessions). Things the app can't see yet are logged by hand: tactics, calculation, master games, repertoire review, teaching.
+- Lists this week's games, flags any that aren't serious, and lets me tick "analyzed before engine" for each one.
+- Weekly review sheet: counts fill in automatically and the text fields are saved.
+- Lists the phase content, with endgame topics linked to the matching studies.
+- Progress measures (the plan's end-of-cycle comparison): blunders per game, games lost after a lasting material lead, games lost on time, endgames reached. These compare a baseline of my last 50 games before the plan against all games and serious games since it started.
+- Sixteen-week tracker.
+- Lichess sync: a button, plus automatic sync after 30 minutes. New games are analysed automatically through a lock-protected background engine job.
+
+**Next, in order**
+1. **Game review with the engine hidden until I've written notes.** Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
+2. **An error journal that fills itself in, using the plan's 8 categories.** Each mistake gets a suggested category from the data:
+   - hanging piece (undefended after my move)
+   - missed threat (the opponent's tactic existed before my move)
+   - time trouble (clock below 10%)
+   - opening misunderstanding (in "lines to repair")
+   - endgame (by game phase)
+
+   I confirm the category and write a lesson. Entries become review cards.
+3. **Tactics from my own games, including puzzles that don't announce a tactic.** Missed and allowed tactics, mixed with quiet positions where I first decide whether a tactic exists. The slow-puzzle procedure is built in (forcing moves → best defence → name the motif). Sessions count toward the weekly tactics target automatically.
+4. **Thinking-routine drill and calculation worksheet.** The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
+5. **Positional themes (weeks 5–8).** Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
+6. **Repertoire workflow (weeks 9–12).** Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
+7. **Teaching toolkit.** A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
+8. **History track.** Seven units, each with famous games played as "guess the move".

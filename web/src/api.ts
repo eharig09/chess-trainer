@@ -228,6 +228,70 @@ export interface PlayResult {
   position: { outcome: string | null; text: string; source: string } | null;
 }
 
+// ---------------------------------------------------------------- study plan
+export interface PlanPhase {
+  n: number;
+  title: string;
+  weeks: [number, number];
+  targets: Record<string, number>;
+  bullets: string[];
+  endgame_topics?: string[];
+  themes?: Record<string, [string, string]>;
+}
+export interface PlanOverview {
+  settings: {
+    start_date: string;
+    target_rapid: [number, number];
+    puzzle_rating_start: number;
+    repertoire: { white: string | null; black_vs_e4: string; black_vs_d4: string };
+    baseline?: Record<string, { rating: number; date: string }>;
+  };
+  today: {
+    date: string; week: number; day: number; week_start: string; week_end: string; phase: number;
+    finished: boolean; not_started: boolean;
+    weekday: { day: string; task: string; time: string; link: string | null };
+    first7: { text: string; link: string | null } | null;
+    first7_index: number | null;
+  };
+  phases: PlanPhase[];
+  weekday_plan: { day: string; task: string; time: string; link: string | null }[];
+  first_seven_days: { text: string; link: string | null }[];
+  thinking_routine: [string, string][];
+  analysis_questions: string[];
+  slow_puzzle: string[];
+  error_types: string[];
+  review_fields: [string, string, boolean][];
+  history_units: [string, string][];
+  target_labels: Record<string, string>;
+  ratings: {
+    baseline: Record<string, { rating: number; date: string }>;
+    current: Record<string, { rating: number; date: string }>;
+    puzzle_start: number;
+  };
+  checks: Record<string, number>;
+  last_sync: { ts: string; added: number; error: string | null } | null;
+  engine_running: boolean;
+}
+export interface PlanGame {
+  id: string; date: string; speed: string; time_control: string; my_color: Side; opponent: string;
+  result: "win" | "draw" | "loss"; termination: string; my_elo: number | null; my_rating_diff: number | null;
+  opening: string | null; serious: number; analyzed: boolean;
+}
+export interface PlanWeek {
+  week: number; start: string; end: string; phase: number; theme: [string, string] | null;
+  targets: Record<string, number>; counts: Record<string, number>; games: PlanGame[];
+  review: Record<string, string>; lost_on_time: number;
+}
+export interface PlanMeasures {
+  games: number; label: string; from?: string; to?: string; score?: number; lost_on_time_pct?: number;
+  lost_after_material_lead_pct?: number; endgames_reached_pct?: number; blunders_per_game?: number | null;
+  games_with_full_eval?: number;
+}
+export interface TrackerRow {
+  week: number; start: string; end: string; future?: boolean; counts?: Record<string, number>;
+  targets?: Record<string, number>; theme?: string | null; completed?: boolean;
+}
+
 export function filterQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.dateFrom) p.set("date_from", f.dateFrom);
@@ -261,6 +325,15 @@ const withFilters = (base: string, f: Filters, extra: Record<string, string> = {
 };
 
 export const api = {
+  plan: () => get<PlanOverview>("/api/plan"),
+  planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
+  planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),
+  planMeasures: () => get<Record<"baseline" | "since_all" | "since_serious", PlanMeasures>>("/api/plan/measures"),
+  planCheck: (key: string, done: boolean, note?: string) => send<{ ok: boolean }>("POST", "/api/plan/check", { key, done, note }),
+  planWeekly: (week: number, field: string, value: string) =>
+    send<{ ok: boolean }>("POST", "/api/plan/weekly", { week, field, value }),
+  planSetting: (key: string, value: unknown) => send<{ ok: boolean }>("POST", "/api/plan/settings", { key, value }),
+  sync: () => send<{ added: number; error: string | null; games: PlanGame[]; engine_started: boolean }>("POST", "/api/sync"),
   endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),
   endgameStudy: (id: string) => get<StudyDetail>(`/api/endgames/studies/${encodeURIComponent(id)}`),
   endgamePlay: (study_id: string, moves: string[], mode: "train" | "test") =>

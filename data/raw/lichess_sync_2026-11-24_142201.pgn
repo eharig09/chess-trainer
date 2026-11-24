@@ -1,0 +1,42 @@
+[Event "rated rapid game"]
+[Site "https://lichess.org/game/UXN4I0cE"]
+[Date "2026.11.24"]
+[Round "-"]
+[White "eharig09"]
+[Black "didar_taraz"]
+[Result "0-1"]
+[GameId "UXN4I0cE"]
+[UTCDate "2026.11.24"]
+[UTCTime "13:20:01"]
+[WhiteElo "1223"]
+[BlackElo "1301"]
+[WhiteRatingDiff "-25"]
+[BlackRatingDiff "+5"]
+[Variant "Standard"]
+[TimeControl "600+0"]
+[Termination "Normal"]
+
+1. d4 { [%clk 0:10:00] } 1... e6 { [%clk 0:10:00] } 2. Bf4 { [%clk 0:09:54] } 2... c5 { [%clk 0:10:00] } 3. Nf3 { [%clk 0:09:47] } 3... cxd4 { [%clk 0:09:59] } 4. Nxd4 { [%clk 0:09:45] } 4... Nc6 { [%clk 0:09:41] } 5. Bg3 { [%clk 0:09:35] } 5... Bc5 { [%clk 0:09:27] } 6. e3 { [%clk 0:09:26] } 6... Nxd4 { [%clk 0:09:21] } 7. exd4 { [%clk 0:09:20] } 7... Bb6 { [%clk 0:09:20] } 8. c4 { [%clk 0:09:07] } 8... Ne7 { [%clk 0:09:18] } 9. Bd3 { [%clk 0:08:51] } 9... Ba5+ { [%clk 0:09:14] } 10. Nd2 { [%clk 0:08:40] } 10... Nc6 { [%clk 0:09:06] } 11. d5 { [%clk 0:07:24] } 11... exd5 { [%clk 0:08:59] } 12. cxd5 { [%clk 0:07:24] } 12... Qe7+ { [%clk 0:08:58] } 13. Kf1 { [%clk 0:06:04] } 13... Nd4 { [%clk 0:08:36] } 14. Qg4 { [%clk 0:05:16] } 14... Bxd2 { [%clk 0:08:18] } 15. Qxg7 { [%clk 0:05:00] } 15... Rf8 { [%clk 0:06:34] } 16. Qxd4 { [%clk 0:04:51] } 16... b6 { [%clk 0:06:07] } 17. Bxh7 { [%clk 0:04:28] } 17... Bb4 { [%clk 0:06:07] } 18. a3 { [%clk 0:04:20] } 18... Bc5 { [%clk 0:06:03] } 19. Qd3 { [%clk 0:03:14] } 19... Kd8 { [%clk 0:05:58] } 20. Re1 { [%clk 0:03:03] } 20... Qf6 { [%clk 0:05:21] } 21. Be4 { [%clk 0:02:47] } 21... a5 { [%clk 0:05:17] } 22. d6 { [%clk 0:02:42] } 22... Ba6 { [%clk 0:05:15] } 0-1
+
+
+[Event "rated rapid game"]
+[Site "https://lichess.org/game/O2agpGrw"]
+[Date "2026.11.24"]
+[Round "-"]
+[White "eharig09"]
+[Black "achimus05"]
+[Result "0-1"]
+[GameId "O2agpGrw"]
+[UTCDate "2026.11.24"]
+[UTCTime "13:07:46"]
+[WhiteElo "1258"]
+[BlackElo "1223"]
+[WhiteRatingDiff "-35"]
+[BlackRatingDiff "+37"]
+[Variant "Standard"]
+[TimeControl "600+0"]
+[Termination "Normal"]
+
+1. d4 { [%clk 0:10:00] } 1... d5 { [%clk 0:10:00] } 2. Bf4 { [%clk 0:09:58] } 2... Nc6 { [%clk 0:09:53] } 3. Nf3 { [%clk 0:09:53] } 3... Bf5 { [%clk 0:09:47] } 4. e3 { [%clk 0:09:46] } 4... e6 { [%clk 0:09:45] } 5. Nbd2 { [%clk 0:09:35] } 5... Nb4 { [%clk 0:09:41] } 6. c3 { [%clk 0:09:29] } 6... Nc6 { [%clk 0:09:39] } 7. Bd3 { [%clk 0:09:15] } 7... Bxd3 { [%clk 0:09:27] } 8. Qb3 { [%clk 0:08:37] } 8... b6 { [%clk 0:08:50] } 9. c4 { [%clk 0:08:16] } 9... Be4 { [%clk 0:08:36] } 10. Ne5 { [%clk 0:07:20] } 10... Nb4 { [%clk 0:08:29] } 11. Nxe4 { [%clk 0:06:40] } 11... dxe4 { [%clk 0:08:26] } 12. a3 { [%clk 0:06:13] } 12... Nd3+ { [%clk 0:08:15] } 13. Nxd3 { [%clk 0:06:09] } 13... exd3 { [%clk 0:08:14] } 14. Qxd3 { [%clk 0:05:48] } 14... Nf6 { [%clk 0:08:12] } 15. h3 { [%clk 0:05:43] } 15... Bd6 { [%clk 0:08:06] } 16. O-O-O { [%clk 0:05:23] } 16... O-O { [%clk 0:08:04] } 17. g4 { [%clk 0:05:14] } 17... Bxf4 { [%clk 0:07:53] } 18. exf4 { [%clk 0:05:11] } 18... Nd7 { [%clk 0:07:40] } 19. h4 { [%clk 0:04:39] } 19... c5 { [%clk 0:07:28] } 20. g5 { [%clk 0:03:50] } 20... cxd4 { [%clk 0:07:14] } 21. h5 { [%clk 0:03:29] } 21... Nc5 { [%clk 0:07:11] } 22. Qxd4 { [%clk 0:03:03] } 22... Qxd4 { [%clk 0:07:06] } 23. Rxd4 { [%clk 0:03:03] } 23... Nb3+ { [%clk 0:07:04] } 0-1
+
+

@@ -1,0 +1,308 @@
+"""My 16-week Chess Improvement and Tutoring Study Plan, as data, plus progress computed from my games.
+
+Source: Chess_Improvement_and_Tutoring_Study_Plan.pdf (repo root).
+Choices made with the plan (2026-11-24): start today, serious = 15+10 or longer, baseline = most
+recent ratings, repertoire = 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav).
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+
+import chess
+
+from analysis.catalog import CATALOG
+from analysis.common import SERIOUS_SQL, win_pct
+
+WEEKS = 16
+
+DEFAULTS = {
+    "start_date": "2026-11-24",
+    "target_rapid": [1550, 1650],
+    "puzzle_rating_start": 1931,          # from the plan; puzzle ratings aren't in my game data
+    "repertoire": {"white": None, "black_vs_e4": "Caro-Kann (1...c6)", "black_vs_d4": "Slav (1...c6)"},
+}
+
+PHASES = [
+    {"n": 1, "title": "Rebuild good habits", "weeks": [1, 4],
+     "targets": {"serious_games": 3, "tactics": 4, "endgame": 1, "blitz_max": 1},
+     "bullets": ["Play three serious rapid games each week (15+10, 20+10 or slower).",
+                 "Limit blitz to one optional recreational session per week.",
+                 "Analyze every serious game before using an engine.",
+                 "Four slow tactics sessions of 15–20 minutes.",
+                 "One 30-minute basic endgame session."],
+     "endgame_topics": ["King and pawn versus king", "Opposition and key squares", "Basic pawn races",
+                        "Queen versus king", "Rook versus king", "Active king and rook principles",
+                        "Converting a simple extra pawn"]},
+    {"n": 2, "title": "Calculation and positional understanding", "weeks": [5, 8],
+     "targets": {"serious_games": 3, "calc": 2, "tactics": 2, "endgame": 1, "master_game": 2},
+     "bullets": ["Three serious games with full post-game analysis.",
+                 "Two 20–25 minute calculation sessions without moving the pieces.",
+                 "Write down candidates, calculated lines, final evaluation and chosen move.",
+                 "One positional theme per week using two annotated master games."],
+     "themes": {5: ("Piece activity", "Improve the worst piece; active vs. passive rooks; development"),
+                6: ("Pawn structure", "Isolated, backward, and passed pawns; pawn breaks; weaknesses"),
+                7: ("Exchanges", "Trade when ahead; exchange attackers or defenders; minor-piece quality"),
+                8: ("Plans", "Identify weaknesses; choose a side; prophylaxis; convert advantages")}},
+    {"n": 3, "title": "Practical opening repertoire", "weeks": [9, 12],
+     "targets": {"serious_games": 3, "tactics": 2, "endgame": 1, "repertoire": 1},
+     "bullets": ["Choose one main first move as White.",
+                 "One main response to 1.e4 and one to 1.d4 (chosen: 1...c6 against both).",
+                 "Record piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines.",
+                 "After each game, review only until the position became unfamiliar and add one useful note."]},
+    {"n": 4, "title": "Integration and competitive practice", "weeks": [13, 16],
+     "targets": {"serious_games": 3, "calc": 2, "tactics": 3, "endgame": 1, "master_game": 1, "repertoire": 1},
+     "bullets": ["Three serious rapid games and full analysis each week.",
+                 "Two calculation sessions and three or four short tactics sessions.",
+                 "One endgame session, one annotated master game, and one repertoire review.",
+                 "Play one online rapid event, one over-the-board session, and one game of 30+ minutes per player."]},
+]
+
+TARGET_LABELS = {
+    "serious_games": "Serious games (15+10+)", "analyzed": "Serious games analyzed (before engine)",
+    "tactics": "Slow tactics sessions", "calc": "Calculation sessions", "endgame": "Endgame sessions",
+    "master_game": "Annotated master games", "repertoire": "Repertoire review", "blitz_max": "Blitz sessions (max)",
+    "teaching": "Ten-minute lesson prepared",
+}
+
+# Weekly framework by weekday (Mon=0). "link" points to the app section that supports the task.
+WEEKDAY = [
+    {"day": "Monday", "task": "Tactics and calculation", "time": "35–45 min", "link": None},
+    {"day": "Tuesday", "task": "Serious rapid game and initial notes", "time": "45–60 min", "link": None},
+    {"day": "Wednesday", "task": "Analyze Tuesday's game; endgame study", "time": "45–60 min", "link": "#/endgames"},
+    {"day": "Thursday", "task": "Tactics and annotated master game", "time": "45 min", "link": None},
+    {"day": "Friday", "task": "Serious rapid game", "time": "45–60 min", "link": None},
+    {"day": "Saturday", "task": "Analyze game; opening or positional study", "time": "60 min", "link": "#/openings/repertoire"},
+    {"day": "Sunday", "task": "Serious game, weekly review, or rest", "time": "45–75 min", "link": None},
+]
+
+FIRST_SEVEN_DAYS = [
+    {"text": "Play one 15+10 game and analyze it without an engine.", "link": None},
+    {"text": "Use the engine to compare with your analysis; begin the error journal.", "link": None},
+    {"text": "Solve ten slow puzzles; write the full line for at least three.", "link": None},
+    {"text": "Study opposition and king-and-pawn endings.", "link": "#/endgames/book/pawns"},
+    {"text": "Play another 15+10 game.", "link": None},
+    {"text": "Analyze the game and replay one annotated Morphy game.", "link": None},
+    {"text": "Review both games; identify the main error; prepare a ten-minute lesson on undefended pieces.", "link": None},
+]
+
+THINKING_ROUTINE = [
+    ("Opponent", "What did the last move change?"),
+    ("Tactics", "Do either side have checks, captures, or direct threats?"),
+    ("Candidates", "What are two or three reasonable moves?"),
+    ("Check", "Before moving, is anything hanging or tactically vulnerable?"),
+]
+ANALYSIS_QUESTIONS = [
+    "Where did I first feel confused?", "Which moves did I seriously consider?",
+    "What did I expect my opponent to play?", "What is the first move I now distrust?",
+    "Was the deciding error tactical, strategic, opening-related, or time-related?",
+]
+SLOW_PUZZLE = ["Identify all forcing moves.", "Calculate the opponent's strongest defense.",
+               "Do not move until the full line is clear.", "After solving, name the tactical motif.",
+               "Save missed or instructive positions from your own games."]
+ERROR_TYPES = ["Hanging pieces", "Missed opponent threats", "Calculation errors", "Poor trades", "King safety",
+               "Endgames", "Opening misunderstandings", "Time trouble"]
+REVIEW_FIELDS = [   # weekly review sheet: (field, label, auto?)
+    ("serious_games", "Serious games played", True), ("analyzed", "Games fully analyzed", True),
+    ("tactics", "Tactics sessions completed", True), ("calc", "Calculation sessions completed", True),
+    ("endgame_topic", "Endgame topic studied", False), ("opening_topic", "Opening or positional topic", False),
+    ("annotated_game", "Annotated game studied", False), ("teaching", "Teaching lesson practiced", False),
+    ("common_error", "Most common error", False), ("next_focus", "Focus for next week", False),
+]
+HISTORY_UNITS = [
+    ("Origins and development", "Chaturanga, Persia, medieval Europe, modern rules"),
+    ("Romantic chess", "Anderssen, Morphy, development, open centers, sacrifices"),
+    ("Classical chess", "Steinitz, Lasker, Capablanca, defense and small advantages"),
+    ("Hypermodernism", "Nimzowitsch, Réti, blockade, prophylaxis, distant control"),
+    ("Soviet chess", "Botvinnik, Tal, Petrosian, Spassky, structured training"),
+    ("Fischer, Karpov, Kasparov", "Preparation, match strategy, professionalization"),
+    ("Modern era", "Engines, neural networks, online chess, modern preparation"),
+]
+
+
+# ---------------------------------------------------------------------------------------- settings
+def get_settings(con) -> dict:
+    s = dict(DEFAULTS)
+    for k, v in con.execute("SELECT key, value FROM plan_settings"):
+        s[k] = json.loads(v)
+    return s
+
+
+def set_setting(con, key: str, value) -> None:
+    con.execute("INSERT INTO plan_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, json.dumps(value)))
+    con.commit()
+
+
+def current_ratings(con, before: str | None = None) -> dict:
+    """Latest rating per speed (rating before the last game + its rating change)."""
+    out = {}
+    for speed in ("rapid", "blitz", "classical", "bullet"):
+        sql = "SELECT date, my_elo, my_rating_diff FROM games WHERE speed=? AND rated=1 AND my_elo IS NOT NULL"
+        params: list = [speed]
+        if before:
+            sql += " AND date <= ?"
+            params.append(before)
+        r = con.execute(sql + " ORDER BY date DESC, utc_time DESC LIMIT 1", params).fetchone()
+        if r:
+            out[speed] = {"rating": r["my_elo"] + (r["my_rating_diff"] or 0), "date": r["date"]}
+    return out
+
+
+def ensure_initialized(con) -> dict:
+    """First run: freeze the baseline ratings and seed the chosen repertoire."""
+    s = get_settings(con)
+    if "baseline" not in s:
+        set_setting(con, "baseline", current_ratings(con, before=s["start_date"]))
+        seed_repertoire(con)
+        s = get_settings(con)
+    return s
+
+
+def seed_repertoire(con) -> int:
+    n = 0
+    for key in (("e2e4", "c7c6"), ("d2d4", "c7c6")):
+        for setup in CATALOG.get(key, []):
+            for line in setup.lines:
+                board = chess.Board()
+                sans = []
+                for tok in line.split():
+                    san = tok.split(".")[-1]
+                    if san:
+                        sans.append(board.san(board.parse_san(san)))
+                        board.push_san(san)
+                moves = board.move_stack
+                while moves and len(moves) % 2 == 1:   # end on a Black move
+                    moves = moves[:-1]
+                    sans = sans[:-1]
+                if not moves:
+                    continue
+                con.execute("INSERT OR IGNORE INTO repertoire (color, path, san_line, name, source) VALUES (?,?,?,?,?)",
+                            ("black", " ".join(m.uci() for m in moves), " ".join(sans), setup.name, "current"))
+                n += 1
+    con.commit()
+    return n
+
+
+# ---------------------------------------------------------------------------------------- calendar
+def week_info(start: date, today: date) -> dict:
+    days = (today - start).days
+    week = max(1, min(WEEKS, days // 7 + 1)) if days >= 0 else 0
+    ws = start + timedelta(days=(week - 1) * 7) if week else start
+    phase = next((p for p in PHASES if p["weeks"][0] <= week <= p["weeks"][1]), PHASES[0])
+    return {"week": week, "day": days + 1, "week_start": ws.isoformat(), "week_end": (ws + timedelta(days=6)).isoformat(),
+            "phase": phase["n"], "finished": days >= WEEKS * 7, "not_started": days < 0}
+
+
+def week_range(start: date, week: int) -> tuple[str, str]:
+    ws = start + timedelta(days=(week - 1) * 7)
+    return ws.isoformat(), (ws + timedelta(days=6)).isoformat()
+
+
+def phase_of(week: int) -> dict:
+    return next(p for p in PHASES if p["weeks"][0] <= week <= p["weeks"][1])
+
+
+# ---------------------------------------------------------------------------------------- weekly progress
+def checks(con, prefix: str) -> dict[str, dict]:
+    return {r["key"]: dict(r) for r in con.execute("SELECT * FROM plan_checks WHERE key LIKE ?", (prefix + "%",))}
+
+
+def week_progress(con, start: date, week: int) -> dict:
+    a, b = week_range(start, week)
+    phase = phase_of(week)
+    games = [dict(r) for r in con.execute(
+        f"""SELECT g.id, g.date, g.utc_time, g.speed, g.time_control, g.my_color, g.opponent, g.result, g.termination,
+                   g.my_elo, g.my_rating_diff, o.name opening, {SERIOUS_SQL} AS serious
+            FROM games g LEFT JOIN game_openings o ON o.game_id = g.id
+            WHERE g.date BETWEEN ? AND ? ORDER BY g.date, g.utc_time""", (a, b))]
+    ck = checks(con, "")
+    for g in games:
+        g["analyzed"] = bool(ck.get(f"analyzed-{g['id']}", {}).get("done"))
+    serious = [g for g in games if g["serious"]]
+    blitz_days = {g["date"] for g in games if g["speed"] in ("blitz", "bullet")}
+    endgame_days = {r[0] for r in con.execute(
+        "SELECT DISTINCT substr(ts,1,10) FROM endgame_attempts WHERE substr(ts,1,10) BETWEEN ? AND ?", (a, b))}
+    manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
+    counts = {
+        "serious_games": len(serious),
+        "analyzed": sum(1 for g in serious if g["analyzed"]),
+        "tactics": manual("tactics"),
+        "calc": manual("calc"),
+        "endgame": len(endgame_days) + manual("endgame"),
+        "master_game": manual("master_game"),
+        "repertoire": manual("repertoire"),
+        "blitz_max": len(blitz_days),
+        "teaching": manual("teaching"),
+    }
+    targets = dict(phase["targets"])
+    targets.setdefault("analyzed", targets.get("serious_games", 3))
+    targets.setdefault("teaching", 1)
+    review = {r["field"]: r["value"] for r in con.execute("SELECT field, value FROM plan_weekly WHERE week=?", (week,))}
+    theme = phase.get("themes", {}).get(week)
+    return {"week": week, "start": a, "end": b, "phase": phase["n"], "theme": theme, "targets": targets,
+            "counts": counts, "games": games, "review": review,
+            "lost_on_time": sum(1 for g in games if g["result"] == "loss" and g["termination"] == "Time forfeit")}
+
+
+# ---------------------------------------------------------------------------------------- end-of-cycle measures
+PIECE = {chess.QUEEN: 9, chess.ROOK: 5, chess.BISHOP: 3, chess.KNIGHT: 3, chess.PAWN: 1}
+
+
+def _material(board: chess.Board, color: chess.Color) -> int:
+    return sum(len(board.pieces(pt, color)) * v for pt, v in PIECE.items())
+
+
+def measures(con, where: str, params: list) -> dict:
+    """Plan's end-of-cycle comparison metrics over a set of games (SQL WHERE on alias g)."""
+    games = con.execute(f"SELECT g.id, g.my_color, g.result, g.termination, g.date FROM games g WHERE {where}",
+                        params).fetchall()
+    n = len(games)
+    if not n:
+        return {"games": 0}
+    lost_time = lost_ahead = endgames = 0
+    blunders = analysed_games = 0
+    for g in games:
+        me = chess.WHITE if g["my_color"] == "white" else chess.BLACK
+        rows = con.execute(
+            """SELECT m.epd_after, m.is_mine, eb.cp bcp, eb.mate bmate, ea.cp acp, ea.mate amate
+               FROM moves m LEFT JOIN evals eb ON eb.epd = m.epd_before LEFT JOIN evals ea ON ea.epd = m.epd_after
+               WHERE m.game_id=? ORDER BY m.ply""", (g["id"],)).fetchall()
+        ahead = reached_endgame = False
+        streak = 0      # consecutive positions after the opponent's move with me ≥3 points up
+        g_blunders, complete = 0, True
+        for r in rows:
+            b = chess.Board()
+            b.set_epd(r["epd_after"])
+            if not r["is_mine"]:   # lead must survive the opponent's replies, not just exist mid-trade
+                streak = streak + 1 if _material(b, me) - _material(b, not me) >= 3 else 0
+                if streak >= 2:
+                    ahead = True
+            if sum(_material(b, c) - len(b.pieces(chess.PAWN, c)) for c in (chess.WHITE, chess.BLACK)) <= 16:
+                reached_endgame = True
+            if r["is_mine"]:
+                if (r["bcp"] is None and r["bmate"] is None) or (r["acp"] is None and r["amate"] is None):
+                    complete = False
+                else:
+                    w0, w1 = win_pct(r["bcp"], r["bmate"]), win_pct(r["acp"], r["amate"])
+                    if me == chess.BLACK:
+                        w0, w1 = 100 - w0, 100 - w1
+                    if w0 - w1 >= 30:
+                        g_blunders += 1
+        lost_time += g["result"] == "loss" and g["termination"] == "Time forfeit"
+        lost_ahead += g["result"] == "loss" and ahead
+        endgames += reached_endgame
+        if complete and rows:
+            analysed_games += 1
+            blunders += g_blunders
+    wins = sum(1 for g in games if g["result"] == "win")
+    draws = sum(1 for g in games if g["result"] == "draw")
+    return {
+        "games": n, "from": min(g["date"] for g in games), "to": max(g["date"] for g in games),
+        "score": round(100 * (wins + draws / 2) / n, 1),
+        "lost_on_time_pct": round(100 * lost_time / n, 1),
+        "lost_after_material_lead_pct": round(100 * lost_ahead / n, 1),
+        "endgames_reached_pct": round(100 * endgames / n, 1),
+        "blunders_per_game": round(blunders / analysed_games, 2) if analysed_games else None,
+        "games_with_full_eval": analysed_games,
+    }

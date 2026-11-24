@@ -1,0 +1,378 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type TrackerRow } from "../../api";
+import { formatTc } from "../../filters";
+
+// Manual counters (things the app can't see yet): stored as w<week>-<item>-<n> checks.
+const MANUAL = new Set(["tactics", "calc", "master_game", "repertoire", "teaching", "endgame"]);
+const AUTO_NOTE: Record<string, string> = {
+  serious_games: "from your Lichess games",
+  analyzed: "tick games below",
+  endgame: "auto from Endgames + manual",
+  blitz_max: "days with blitz/bullet",
+};
+// Plan's Phase 1 endgame topics → matching studies in the app
+const TOPIC_LINKS: Record<string, string> = {
+  "King and pawn versus king": "#/endgames/book/pawns",
+  "Opposition and key squares": "#/endgames/study/kp-opposition?mode=train",
+  "Basic pawn races": "#/endgames/study/kp-square?mode=train",
+  "Queen versus king": "#/endgames/study/mate-kq?mode=train",
+  "Rook versus king": "#/endgames/study/mate-kr?mode=train",
+  "Active king and rook principles": "#/endgames/book/rooks",
+};
+
+const fmtDate = (iso: string) =>
+  new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+export function PlanHub() {
+  const [ov, setOv] = useState<PlanOverview | null>(null);
+  const [week, setWeek] = useState<PlanWeek | null>(null);
+  const [measures, setMeasures] = useState<Record<string, PlanMeasures> | null>(null);
+  const [tracker, setTracker] = useState<TrackerRow[] | null>(null);
+  const [error, setError] = useState(false);
+  const [syncState, setSyncState] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const o = await api.plan();
+      setOv(o);
+      const [w, m, t] = await Promise.all([api.planWeek(Math.max(1, o.today.week)), api.planMeasures(), api.planTracker()]);
+      setWeek(w);
+      setMeasures(m);
+      setTracker(t);
+    } catch {
+      setError(true);
+    }
+  }, []);
+
+  const doSync = useCallback(async () => {
+    setSyncState("Syncing with Lichess…");
+    try {
+      const r = await api.sync();
+      setSyncState(r.error ? `Sync failed: ${r.error}` : r.added
+        ? `${r.added} new game${r.added > 1 ? "s" : ""} imported${r.engine_started ? "; engine analysis started" : ""}.`
+        : "Up to date.");
+      await load();
+    } catch {
+      setSyncState("Sync failed: is the API server running?");
+    }
+  }, [load]);
+
+  useEffect(() => {
+    load().then(() => {});
+  }, [load]);
+
+  // Auto-sync when the last sync is older than 30 minutes
+  useEffect(() => {
+    if (!ov) return;
+    const last = ov.last_sync ? Date.parse(ov.last_sync.ts.replace(" ", "T") + "Z") : 0;
+    if (Date.now() - last > 30 * 60 * 1000 && syncState === null) doSync();
+  }, [ov, doSync, syncState]);
+
+  const check = async (key: string, done: boolean) => {
+    await api.planCheck(key, done);
+    await load();
+  };
+
+  if (error) return <section className="page"><p className="callout">Couldn't load your plan. Is the API server running?</p></section>;
+  if (!ov || !week) return <section className="page"><p className="muted">Loading your plan…</p></section>;
+
+  const t = ov.today;
+  const phase = ov.phases.find((p) => p.n === t.phase)!;
+  const base = ov.ratings.baseline;
+  const cur = ov.ratings.current;
+  const todaysGames = week.games.filter((g) => g.date === t.date);
+  const nonSeriousToday = todaysGames.filter((g) => !g.serious);
+
+  return (
+    <section className="page wide plan">
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">Chess Improvement and Tutoring Plan</p>
+          <h1>Week {t.week} of 16 · Day {t.day}</h1>
+          <p className="muted">
+            Phase {phase.n}: {phase.title} · {fmtDate(week.start)} – {fmtDate(week.end)}
+          </p>
+        </div>
+        <div className="sync">
+          <button onClick={doSync}>⟳ Sync Lichess</button>
+          <span className="small muted">
+            {syncState ?? (ov.last_sync ? `Last sync ${ov.last_sync.ts.slice(0, 16)} UTC` : "Never synced")}
+          </span>
+        </div>
+      </header>
+
+      <div className="weeks-bar" aria-label={`Week ${t.week} of 16`}>
+        {Array.from({ length: 16 }, (_, i) => {
+          const w = i + 1;
+          const ph = ov.phases.find((p) => p.weeks[0] <= w && w <= p.weeks[1])!;
+          return <span key={w} className={`wk ph${ph.n}${w < t.week ? " past" : w === t.week ? " now" : ""}`} title={`Week ${w}: ${ph.title}`} />;
+        })}
+      </div>
+
+      <div className="tiles">
+        <RatingTile label="Rapid" base={base.rapid?.rating} now={cur.rapid?.rating} target={`${ov.settings.target_rapid[0]}–${ov.settings.target_rapid[1]}`} />
+        <RatingTile label="Blitz" base={base.blitz?.rating} now={cur.blitz?.rating} />
+        <div className="tile">
+          <span className="tile-label">Puzzle (start)</span>
+          <span className="tile-num">{ov.ratings.puzzle_start}</span>
+          <span className="muted small">from your plan</span>
+        </div>
+        <div className="tile">
+          <span className="tile-label">Engine analysis</span>
+          <span className="tile-num small-num">{ov.engine_running ? "Running" : "Idle"}</span>
+          <span className="muted small">new games are analysed automatically</span>
+        </div>
+      </div>
+
+      <div className="plan-grid">
+        <div className="card today">
+          <h2>Today · {ov.today.weekday.day}</h2>
+          <p className="big-task">{t.weekday.task} <span className="muted small">({t.weekday.time})</span></p>
+          {t.weekday.link && <a className="small" href={t.weekday.link}>Open in the app →</a>}
+          {t.first7 && (
+            <label className="first7">
+              <input type="checkbox" checked={!!ov.checks[`day-${t.first7_index}`]}
+                onChange={(e) => check(`day-${t.first7_index}`, e.target.checked)} />
+              <span>
+                <strong>First seven days, day {t.first7_index}:</strong> {t.first7.text}
+                {t.first7.link && <> <a href={t.first7.link}>Open →</a></>}
+              </span>
+            </label>
+          )}
+          {nonSeriousToday.length > 0 && (
+            <p className="note">
+              ⚠ Today you played {nonSeriousToday.length} game{nonSeriousToday.length > 1 ? "s" : ""} at{" "}
+              {[...new Set(nonSeriousToday.map((g) => formatTc(g.time_control)))].join(", ")}. Under your plan, serious
+              games are 15+10 or longer; these don't count toward the 3 per week.
+            </p>
+          )}
+          <details className="routine" open>
+            <summary>In-game thinking routine</summary>
+            <ol>{ov.thinking_routine.map(([k, q]) => <li key={k}><strong>{k}:</strong> {q}</li>)}</ol>
+          </details>
+        </div>
+
+        <div className="card">
+          <h2>This week</h2>
+          {week.theme && <p className="small">Theme: <strong>{week.theme[0]}</strong> · {week.theme[1]}</p>}
+          <ul className="targets">
+            {Object.entries(week.targets).map(([k, target]) => {
+              const n = week.counts[k] ?? 0;
+              const isMax = k === "blitz_max";
+              const over = isMax && n > target;
+              const pct = isMax ? Math.min(100, (100 * n) / Math.max(1, target)) : Math.min(100, (100 * n) / Math.max(1, target));
+              return (
+                <li key={k}>
+                  <div className="target-head">
+                    <span>{ov.target_labels[k] ?? k}</span>
+                    <span className={`num ${over ? "bad-ink" : n >= target && !isMax ? "good-ink" : ""}`}>
+                      {n} {isMax ? `(max ${target})` : `/ ${target}`} {!isMax && n >= target && "✓"}
+                    </span>
+                  </div>
+                  <div className={`progress${over ? " over" : ""}`}><div style={{ width: `${pct}%` }} /></div>
+                  <div className="target-foot small muted">
+                    <span>{MANUAL.has(k) ? "log it here" : AUTO_NOTE[k] ?? ""}</span>
+                    {MANUAL.has(k) && (
+                      <span className="row">
+                        <button className="small-btn" aria-label={`Remove one ${k}`} disabled={!n}
+                          onClick={() => check(`w${week.week}-${k}-${n}`, false)}>−</button>
+                        <button className="small-btn" aria-label={`Log one ${k}`}
+                          onClick={() => check(`w${week.week}-${k}-${n + 1}`, true)}>+ Log</button>
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Games this week</h2>
+        {week.games.length === 0 ? (
+          <p className="muted">No games yet this week. Sync after you play.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr><th>Date</th><th>Time control</th><th>Opponent</th><th>Opening</th><th>Result</th><th>Rating</th><th>Serious?</th><th>Analyzed before engine</th></tr>
+            </thead>
+            <tbody>
+              {week.games.map((g) => (
+                <tr key={g.id}>
+                  <td>{fmtDate(g.date)}</td>
+                  <td>{formatTc(g.time_control)} <span className="muted small">{g.speed}</span></td>
+                  <td>{g.opponent} <span className="muted small">({g.my_color})</span></td>
+                  <td className="small">{g.opening ?? "–"}</td>
+                  <td>{g.result}{g.termination === "Time forfeit" ? " (time)" : ""}</td>
+                  <td className="num">{g.my_rating_diff != null ? (g.my_rating_diff > 0 ? `+${g.my_rating_diff}` : g.my_rating_diff) : "–"}</td>
+                  <td>{g.serious ? <span className="badge good">serious</span> : <span className="muted small">no</span>}</td>
+                  <td>
+                    {g.serious ? (
+                      <input type="checkbox" checked={g.analyzed} aria-label="Analyzed before engine"
+                        onChange={(e) => check(`analyzed-${g.id}`, e.target.checked)} />
+                    ) : <span className="muted small">–</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="plan-grid">
+        <WeeklyReview ov={ov} week={week} onSaved={load} />
+        <div className="card">
+          <h2>Phase {phase.n}: {phase.title}</h2>
+          <ul className="plain">{phase.bullets.map((b) => <li key={b}>{b}</li>)}</ul>
+          {phase.endgame_topics && (
+            <>
+              <h3>Endgame topics</h3>
+              <ul className="plain">
+                {phase.endgame_topics.map((tp) => (
+                  <li key={tp}>{TOPIC_LINKS[tp] ? <a href={TOPIC_LINKS[tp]}>{tp}</a> : <>{tp} <span className="muted small">(study coming)</span></>}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h3>Repertoire</h3>
+          <ul className="plain">
+            <li>White: {ov.settings.repertoire.white ?? <span className="muted">not chosen yet (plan suggests 1.e4)</span>}</li>
+            <li>Against 1.e4: {ov.settings.repertoire.black_vs_e4}</li>
+            <li>Against 1.d4: {ov.settings.repertoire.black_vs_d4}</li>
+          </ul>
+          <a className="small" href="#/openings/repertoire">Open repertoire →</a>
+          <details>
+            <summary>Post-game analysis questions</summary>
+            <ul className="plain">{ov.analysis_questions.map((q) => <li key={q}>{q}</li>)}</ul>
+          </details>
+          <details>
+            <summary>Slow-puzzle procedure</summary>
+            <ul className="plain">{ov.slow_puzzle.map((q) => <li key={q}>{q}</li>)}</ul>
+          </details>
+        </div>
+      </div>
+
+      {measures && <Measures m={measures} />}
+      {tracker && <Tracker rows={tracker} current={t.week} onToggle={(w, d) => check(`week-${w}-done`, d)} />}
+    </section>
+  );
+}
+
+function RatingTile({ label, base, now, target }: { label: string; base?: number; now?: number; target?: string }) {
+  const diff = base != null && now != null ? now - base : null;
+  return (
+    <div className="tile">
+      <span className="tile-label">{label}</span>
+      <span className="tile-num">{now ?? "–"}</span>
+      <span className="muted small">
+        start {base ?? "–"}
+        {diff !== null && diff !== 0 && <> · {diff > 0 ? `+${diff}` : diff}</>}
+        {target && <> · target {target}</>}
+      </span>
+    </div>
+  );
+}
+
+function WeeklyReview({ ov, week, onSaved }: { ov: PlanOverview; week: PlanWeek; onSaved: () => void }) {
+  const [draft, setDraft] = useState<Record<string, string>>(week.review);
+  const [saved, setSaved] = useState<string | null>(null);
+  useEffect(() => setDraft(week.review), [week.review]);
+  const save = async (field: string) => {
+    if ((draft[field] ?? "") === (week.review[field] ?? "")) return;
+    await api.planWeekly(week.week, field, draft[field] ?? "");
+    setSaved(field);
+    onSaved();
+  };
+  return (
+    <div className="card">
+      <h2>Weekly review sheet</h2>
+      <p className="small muted">Counts fill in from your games and logs; write the rest. Saved when you leave a box.</p>
+      <dl className="review">
+        {ov.review_fields.map(([field, label, auto]) => (
+          <div key={field} className="review-row">
+            <dt>{label}</dt>
+            <dd>
+              {auto ? (
+                <span className="num">{week.counts[field] ?? 0}</span>
+              ) : field === "common_error" ? (
+                <select value={draft[field] ?? ""} onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
+                  onBlur={() => save(field)}>
+                  <option value="">Choose…</option>
+                  {ov.error_types.map((e) => <option key={e}>{e}</option>)}
+                </select>
+              ) : (
+                <input type="text" value={draft[field] ?? ""} onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
+                  onBlur={() => save(field)} aria-label={label} />
+              )}
+              {saved === field && <span className="small good-ink"> saved</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function Measures({ m }: { m: Record<string, PlanMeasures> }) {
+  const cols = ["baseline", "since_all", "since_serious"].map((k) => m[k]);
+  const rows: [keyof PlanMeasures, string, (v: number) => string, boolean][] = [
+    ["games", "Games", (v) => String(v), false],
+    ["score", "Score", (v) => `${v}%`, false],
+    ["blunders_per_game", "Blunders per game (≥30% win chance lost)", (v) => v.toFixed(2), true],
+    ["lost_after_material_lead_pct", "Lost after a lasting material lead (3+ points)", (v) => `${v}%`, true],
+    ["lost_on_time_pct", "Lost on time", (v) => `${v}%`, true],
+    ["endgames_reached_pct", "Reached an endgame", (v) => `${v}%`, false],
+  ];
+  return (
+    <div className="card">
+      <h2>Progress measures</h2>
+      <p className="small muted">The plan's end-of-cycle comparison, computed from your games. Missed short tactics will be added with the tactics module.</p>
+      <table className="table">
+        <thead>
+          <tr><th>Measure</th>{cols.map((c) => <th key={c.label} className="num">{c.label}{c.from ? <div className="muted small">{c.from} – {c.to}</div> : null}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(([key, label, fmt]) => (
+            <tr key={key}>
+              <td>{label}</td>
+              {cols.map((c) => {
+                const v = c[key] as number | null | undefined;
+                return <td key={c.label} className="num">{c.games && v != null ? fmt(v) : "–"}</td>;
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Tracker({ rows, current, onToggle }: { rows: TrackerRow[]; current: number; onToggle: (w: number, d: boolean) => void }) {
+  const cell = (r: TrackerRow, k: string) =>
+    r.future || !r.counts ? "" : `${r.counts[k] ?? 0}${r.targets?.[k] ? `/${r.targets[k]}` : ""}`;
+  return (
+    <div className="card">
+      <h2>Sixteen-week tracker</h2>
+      <table className="table tracker">
+        <thead>
+          <tr><th>Week</th><th>Dates</th><th className="num">Serious games</th><th className="num">Analyzed</th><th className="num">Tactics / calc</th><th>Study theme</th><th>Completed</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.week} className={r.week === current ? "current" : r.future ? "future" : ""}>
+              <td>{r.week}</td>
+              <td className="small">{fmtDate(r.start)} – {fmtDate(r.end)}</td>
+              <td className="num">{cell(r, "serious_games")}</td>
+              <td className="num">{cell(r, "analyzed")}</td>
+              <td className="num">{r.future || !r.counts ? "" : `${r.counts.tactics ?? 0} / ${r.counts.calc ?? 0}`}</td>
+              <td className="small">{r.theme ?? ""}</td>
+              <td>{!r.future && <input type="checkbox" checked={!!r.completed} aria-label={`Week ${r.week} completed`}
+                onChange={(e) => onToggle(r.week, e.target.checked)} />}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

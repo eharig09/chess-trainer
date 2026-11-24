@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
+import sys
 import queue
 import threading
 import time
@@ -19,7 +22,7 @@ import time
 import chess
 import chess.engine
 
-from analysis.common import STOCKFISH, connect
+from analysis.common import DATA_DIR, ROOT, STOCKFISH, connect
 
 
 def pending_positions(con) -> list[str]:
@@ -133,7 +136,56 @@ def ensure_evals(con, epds: list[str], nodes: int = 1_000_000, multipv: int = 3)
     return len(rows)
 
 
+LOCK = DATA_DIR / "engine.lock"
+
+
+def _pid_alive(pid: int) -> bool:
+    if os.name == "nt":   # os.kill(pid, 0) would *terminate* the process on Windows
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(h)
+        return code.value == 259   # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def job_running() -> bool:
+    try:
+        return _pid_alive(int(LOCK.read_text().strip()))
+    except (OSError, ValueError):
+        return False
+
+
+def start_job(workers: int = 3) -> bool:
+    """Start the batch analysis in the background unless one is already running."""
+    if job_running():
+        return False
+    log = open(ROOT / "logs" / "engine.log", "a", encoding="utf-8")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([sys.executable, "-u", "-m", "analysis.engine", "--workers", str(workers)],
+                     cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+    return True
+
+
 def run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:
+    if job_running():
+        print("Another analysis job is already running; exiting.", flush=True)
+        return
+    LOCK.write_text(str(os.getpid()))
+    try:
+        _run(workers, nodes, multipv, hash_mb)
+    finally:
+        LOCK.unlink(missing_ok=True)
+
+
+def _run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:
     con = connect()
     todo = pending_positions(con)
     st = status(con)

@@ -141,6 +141,30 @@ CREATE TABLE IF NOT EXISTS endgame_review (
     last_result   TEXT,
     last_ts       TEXT
 );
+-- Study plan: settings (JSON values), ticked checklist items, weekly review fields.
+CREATE TABLE IF NOT EXISTS plan_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_checks (
+    key        TEXT PRIMARY KEY,      -- e.g. "day-1", "w1-tactics-2", "analyzed-<game id>"
+    done       INTEGER NOT NULL DEFAULT 1,
+    note       TEXT,
+    updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS plan_weekly (
+    week       INTEGER NOT NULL,
+    field      TEXT NOT NULL,
+    value      TEXT,
+    updated_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (week, field)
+);
+CREATE TABLE IF NOT EXISTS sync_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         TEXT DEFAULT (datetime('now')),
+    added      INTEGER,
+    error      TEXT
+);
 -- Cached Lichess endgame tablebase responses (≤7 pieces).
 CREATE TABLE IF NOT EXISTS tb_cache (
     epd        TEXT PRIMARY KEY,
@@ -166,7 +190,30 @@ def connect(path: Path = DB_PATH, *, schema: bool = True, check_same_thread: boo
     con.execute("PRAGMA foreign_keys=ON")
     if schema:
         con.executescript(SCHEMA)
+        _migrate(con)
     return con
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    """Additive column changes for databases created by older versions."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(games)")}
+    if "my_rating_diff" not in cols:
+        con.execute("ALTER TABLE games ADD COLUMN my_rating_diff INTEGER")
+        import re
+        for gid, color, pgn in con.execute("SELECT id, my_color, pgn FROM games").fetchall():
+            m = re.search(rf'\[{"White" if color == "white" else "Black"}RatingDiff "([+-]?\d+)"\]', pgn or "")
+            if m:
+                con.execute("UPDATE games SET my_rating_diff=? WHERE id=?", (int(m.group(1)), gid))
+        con.commit()
+
+
+def is_serious(base: int, inc: int) -> bool:
+    """'Serious' game per my study plan: 15+10 or longer (estimated duration base + 40*inc ≥ 1300s)."""
+    return base + 40 * inc >= SERIOUS_MIN_SECONDS
+
+
+SERIOUS_MIN_SECONDS = 1300
+SERIOUS_SQL = f"(g.base_seconds + 40 * g.increment) >= {SERIOUS_MIN_SECONDS}"
 
 
 def speed_of(base: int, inc: int) -> str:

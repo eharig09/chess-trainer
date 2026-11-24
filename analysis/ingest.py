@@ -30,54 +30,64 @@ def _result(result: str, my_color: str) -> str:
 
 
 def import_file(con, path: Path) -> tuple[int, int]:
-    added = skipped = 0
-    known = {r[0] for r in con.execute("SELECT id FROM games")}
     with open(path, encoding="utf-8") as fh:
-        while (game := chess.pgn.read_game(fh)) is not None:
-            h = game.headers
-            if h.get("Variant", "Standard") != "Standard":
-                skipped += 1
-                continue
-            gid = h.get("GameId") or h.get("Site", "").rsplit("/", 1)[-1]
-            if not gid or gid in known:
-                skipped += 1
-                continue
-
-            my_color = "white" if h.get("White", "").lower() == USERNAME.lower() else "black"
-            me, opp = ("White", "Black") if my_color == "white" else ("Black", "White")
-            tc = h.get("TimeControl", "-")
-            base, inc = (int(x) for x in tc.split("+")) if "+" in tc else (0, 0)
-
-            board = game.board()
-            rows = []
-            last_clock = {chess.WHITE: float(base), chess.BLACK: float(base)}
-            for ply, node in enumerate(game.mainline(), start=1):
-                mover = board.turn
-                fen_before, epd_before = board.fen(), board.epd()
-                san = board.san(node.move)
-                board.push(node.move)
-                clk = node.clock()
-                spent = None
-                if clk is not None and base:
-                    spent = max(0.0, last_clock[mover] - clk + (inc if ply > 2 else 0))
-                    last_clock[mover] = clk
-                rows.append((gid, ply, san, node.move.uci(), fen_before, epd_before, board.epd(),
-                             int((mover == chess.WHITE) == (my_color == "white")), clk, spent))
-
-            date = h.get("UTCDate", h.get("Date", "")).replace(".", "-")
-            con.execute(
-                "INSERT INTO games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (gid, h.get("Site"), date, h.get("UTCTime"), h.get("Event"),
-                 int("rated" in h.get("Event", "").lower()), speed_of(base, inc) if base else "correspondence",
-                 tc, base, inc, my_color, h.get(opp), _int(h.get(f"{me}Elo")), _int(h.get(f"{opp}Elo")),
-                 _result(h.get("Result", "*"), my_color), h.get("Termination"), len(rows), board.epd(),
-                 str(game)),
-            )
-            con.executemany("INSERT INTO moves VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
-            known.add(gid)
-            added += 1
-    con.commit()
+        added, skipped, _ = import_pgn(con, fh)
     return added, skipped
+
+
+def import_pgn(con, fh) -> tuple[int, int, list[str]]:
+    """Import games from an open PGN text stream. Returns (added, skipped, new game ids)."""
+    added = skipped = 0
+    new_ids: list[str] = []
+    known = {r[0] for r in con.execute("SELECT id FROM games")}
+    while (game := chess.pgn.read_game(fh)) is not None:
+        h = game.headers
+        if h.get("Variant", "Standard") != "Standard":
+            skipped += 1
+            continue
+        gid = h.get("GameId") or h.get("Site", "").rsplit("/", 1)[-1]
+        if not gid or gid in known:
+            skipped += 1
+            continue
+
+        my_color = "white" if h.get("White", "").lower() == USERNAME.lower() else "black"
+        me, opp = ("White", "Black") if my_color == "white" else ("Black", "White")
+        tc = h.get("TimeControl", "-")
+        base, inc = (int(x) for x in tc.split("+")) if "+" in tc else (0, 0)
+
+        board = game.board()
+        rows = []
+        last_clock = {chess.WHITE: float(base), chess.BLACK: float(base)}
+        for ply, node in enumerate(game.mainline(), start=1):
+            mover = board.turn
+            fen_before, epd_before = board.fen(), board.epd()
+            san = board.san(node.move)
+            board.push(node.move)
+            clk = node.clock()
+            spent = None
+            if clk is not None and base:
+                spent = max(0.0, last_clock[mover] - clk + (inc if ply > 2 else 0))
+                last_clock[mover] = clk
+            rows.append((gid, ply, san, node.move.uci(), fen_before, epd_before, board.epd(),
+                         int((mover == chess.WHITE) == (my_color == "white")), clk, spent))
+
+        date = h.get("UTCDate", h.get("Date", "")).replace(".", "-")
+        con.execute(
+            "INSERT INTO games (id, site, date, utc_time, event, rated, speed, time_control, base_seconds, "
+            "increment, my_color, opponent, my_elo, opp_elo, result, termination, ply_count, final_epd, pgn, "
+            "my_rating_diff) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (gid, h.get("Site"), date, h.get("UTCTime"), h.get("Event"),
+             int("rated" in h.get("Event", "").lower()), speed_of(base, inc) if base else "correspondence",
+             tc, base, inc, my_color, h.get(opp), _int(h.get(f"{me}Elo")), _int(h.get(f"{opp}Elo")),
+             _result(h.get("Result", "*"), my_color), h.get("Termination"), len(rows), board.epd(),
+             str(game), _int(h.get(f"{me}RatingDiff"))),
+        )
+        con.executemany("INSERT INTO moves VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        known.add(gid)
+        new_ids.append(gid)
+        added += 1
+    con.commit()
+    return added, skipped, new_ids
 
 
 def main(argv: list[str]) -> None:

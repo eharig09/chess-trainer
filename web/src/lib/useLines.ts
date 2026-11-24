@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import {
-  addPath, continuation, emptyTree, fenAt, isPrefix, nodeAt, promote as promoteIn, removeAt, type LineTree,
+  addPath, continuation, emptyTree, fenAt, isPrefix, nodeAt, pathKey, promote as promoteIn, pruneShapes, removeAt,
+  type LineTree, type Shape,
 } from "./lines";
 
 interface S { tree: LineTree; line: string[]; path: string[] }
@@ -27,6 +28,11 @@ export interface Lines {
   remove: (p: string[]) => void;
   promote: (p: string[]) => void;
   clear: () => void;
+  /** Arrows and marked squares drawn on the current position (saved with the tree). */
+  shapes: Shape[];
+  setShapes: (s: Shape[]) => void;
+  /** Positions that have drawings (path keys), e.g. to flag them in the move list. */
+  marked: Set<string>;
 }
 
 export function useLines(opts: {
@@ -119,12 +125,23 @@ export function useLines(opts: {
   const clear = useCallback(() => setS((cur) => {
     const fresh = init();
     const path = isPrefix(cur.path, base) ? cur.path : [];
-    return { ...fresh, path };
+    // drawings on positions that survive (the game, in a review) are kept
+    return { ...fresh, tree: pruneShapes({ ...fresh.tree, shapes: cur.tree.shapes }), path };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [baseKey, startFen]);
 
+  const setShapes = useCallback((list: Shape[]) => setS((cur) => {
+    const k = pathKey(cur.path);
+    const shapes = { ...(cur.tree.shapes ?? {}) };
+    if (list.length) shapes[k] = list;
+    else delete shapes[k];
+    return { ...cur, tree: { ...cur.tree, shapes } };
+  }), []);
+
   return {
-    ...s, loaded, goTo, prev, next, end, remove, promote, clear,
+    ...s, loaded, goTo, prev, next, end, remove, promote, clear, setShapes,
+    shapes: s.tree.shapes?.[pathKey(s.path)] ?? [],
+    marked: new Set(Object.keys(s.tree.shapes ?? {})),
     fen: fenAt(startFen, s.path) ?? startFen,
     lineThrough: (p: string[]) => [...p, ...continuation(s.tree, p)],
   };

@@ -11,6 +11,32 @@ export interface LineNode {
 }
 export interface LineTree {
   children: LineNode[];
+  /** Drawn arrows and marked squares, per position (key: pathKey). */
+  shapes?: Record<string, Shape[]>;
+}
+
+export type ShapeColor = "green" | "red" | "blue" | "yellow";
+/** An arrow (from → to) or, without `to`, a marked square. */
+export interface Shape {
+  from: string;
+  to?: string;
+  color: ShapeColor;
+}
+
+/** Lichess-style toggle: same shape + colour removes it, another colour recolours it. */
+export function toggleShape(list: Shape[], s: Shape): Shape[] {
+  const i = list.findIndex((x) => x.from === s.from && (x.to ?? null) === (s.to ?? null));
+  if (i < 0) return [...list, s];
+  if (list[i].color === s.color) return list.filter((_, j) => j !== i);
+  return list.map((x, j) => (j === i ? s : x));
+}
+
+/** Drop drawings of positions that no longer exist in the tree. */
+export function pruneShapes(tree: LineTree): LineTree {
+  if (!tree.shapes) return tree;
+  const keep = Object.fromEntries(Object.entries(tree.shapes).filter(([k, v]) =>
+    v.length && (k === "" || nodeAt(tree, k.split(" ")) !== null)));
+  return { ...tree, shapes: keep };
 }
 
 export const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -62,7 +88,7 @@ export function continuation(tree: LineTree, path: string[]): string[] {
 export function addPath(tree: LineTree, startFen: string, path: string[], locked = false): LineTree {
   if (!path.length) return tree;
   const c = new Chess(startFen);
-  const root: LineTree = { children: [...tree.children] };
+  const root: LineTree = { ...tree, children: [...tree.children] };
   let cur: LineTree | LineNode = root;
   for (const u of path) {
     let san: string;
@@ -88,7 +114,7 @@ export function addPath(tree: LineTree, startFen: string, path: string[], locked
 }
 
 function mapAt(tree: LineTree, parentPath: string[], fn: (parent: LineTree | LineNode) => void): LineTree {
-  const root: LineTree = { children: [...tree.children] };
+  const root: LineTree = { ...tree, children: [...tree.children] };
   let cur: LineTree | LineNode = root;
   for (const u of parentPath) {
     const i: number = cur.children.findIndex((x) => x.uci === u);
@@ -105,9 +131,9 @@ function mapAt(tree: LineTree, parentPath: string[], fn: (parent: LineTree | Lin
 export function removeAt(tree: LineTree, path: string[]): LineTree {
   const n = nodeAt(tree, path) as LineNode | null;
   if (!path.length || !n || n.locked) return tree;
-  return mapAt(tree, path.slice(0, -1), (parent) => {
+  return pruneShapes(mapAt(tree, path.slice(0, -1), (parent) => {
     parent.children = parent.children.filter((c) => c.uci !== path[path.length - 1]);
-  });
+  }));
 }
 
 /** Make the line through `path` the main line at every branch point (stops at locked siblings). */

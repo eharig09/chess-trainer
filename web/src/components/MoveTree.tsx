@@ -17,13 +17,15 @@ interface Props {
   decorate?: (p: string[], n: LineNode, ply: number) => ReactNode;
   cellClass?: (p: string[], n: LineNode, ply: number) => string;
   empty?: ReactNode;
+  /** Path keys of positions with drawings: flagged with a dot. */
+  marked?: Set<string>;
 }
 
 type Item =
   | { kind: "move"; node: LineNode; path: string[]; ply: number }
   | { kind: "vars"; parent: LineTree | LineNode; parentPath: string[]; ply: number };
 
-export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellClass, empty }: Props) {
+export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellClass, empty, marked }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const curKey = path.join(" ");
   useEffect(() => {
@@ -42,7 +44,7 @@ export function MoveTree({ tree, startFen, path, line, onSelect, decorate, cellC
     return (
       <button key={p.join(" ")} className={`mt-move${on ? " on" : ""}${ahead ? " ahead" : ""} ${cellClass?.(p, n, ply) ?? ""}`}
         onClick={() => onSelect(p)} title={on ? "Current position" : undefined}>
-        {label}{decorate?.(p, n, ply)}
+        {label}{decorate?.(p, n, ply)}{marked?.has(p.join(" ")) && <span className="mt-mark" title="Has arrows or marked squares"> •</span>}
       </button>
     );
   };
@@ -156,6 +158,11 @@ export function LineControls({ lines, onNav, onRemove, allowClear = true }: {
       <div className="row">
         <button className="small-btn" disabled={!canPromote(lines.tree, here)} onClick={() => lines.promote(here)}
           title="Make this line the main line">Make main line</button>
+        {lines.shapes.length > 0 && (
+          <button className="small-btn" onClick={() => lines.setShapes([])} title="Remove the arrows and marks on this position">
+            Clear marks
+          </button>
+        )}
         <button className="small-btn" disabled={!removable} title="Delete this move and everything after it"
           onClick={() => (onRemove ?? lines.remove)(here)}>Delete from here</button>
         {allowClear && n > 1 && (

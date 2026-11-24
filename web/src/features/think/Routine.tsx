@@ -173,7 +173,7 @@ export function Routine({ onExit }: { onExit: () => void }) {
 
       <div className="study" style={{ marginTop: "1rem" }}>
         <div className="study-board">
-          <PieceBoard id={`rt-${pos.game_id}-${pos.ply}-${side}`} fen={boardFen} orientation={pos.color} marks={marks}
+          <PieceBoard drawable id={`rt-${pos.game_id}-${pos.ply}-${side}`} fen={boardFen} orientation={pos.color} marks={marks}
             arrows={arrows} lastMove={id === "checks" && side === "theirs" ? null : pos.last_move?.uci ?? null}
             onSquareClick={onSquare} onMove={movable ? onMove : undefined} askPromotion={id === "move"} />
           <p className="small muted">

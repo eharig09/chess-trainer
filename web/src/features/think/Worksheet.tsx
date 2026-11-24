@@ -101,7 +101,7 @@ export function Worksheet({ onExit }: { onExit: () => void }) {
 
       <div className="study">
         <div className="study-board">
-          <PieceBoard id={`ws-${pos.game_id}-${pos.ply}`} fen={fen} orientation={pos.color} lastMove={last} arrows={arrows} />
+          <PieceBoard drawable id={`ws-${pos.game_id}-${pos.ply}`} fen={fen} orientation={pos.color} lastMove={last} arrows={arrows} />
           {result && plies.length > 0 && (
             <div className="row">
               <button onClick={() => setView(0)} disabled={view === 0}>⏮</button>

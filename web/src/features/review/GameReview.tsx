@@ -123,7 +123,8 @@ export function GameReview({ gameId }: { gameId: string }) {
       <div className="review-layout">
         <div className="review-board">
           {fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows} askPromotion
-            lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])} />}
+            lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
+            shapes={lines.shapes} onShapesChange={lines.setShapes} />}
           <div className="row spread">
             <LineControls lines={lines} onNav={lines.goTo} />
             <span className="small muted">
@@ -136,7 +137,8 @@ export function GameReview({ gameId }: { gameId: string }) {
           )}
           <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
             mistakes={revealed ? mistakeAt : new Map()} />
-          <p className="small muted">Drag pieces to try other moves: each line is saved with this review, and the game stays the main line.</p>
+          <p className="small muted">Drag pieces to try other moves: each line is saved with this review, and the game stays the main line.
+            Right-click a square to mark it, right-drag for an arrow (Shift red, Alt blue, Shift+Alt yellow); drawings are saved per position.</p>
         </div>
 
         <div className="review-side">
@@ -260,7 +262,7 @@ function GameTree({ lines, startFen, moves, review, notes, mistakes }: {
 }) {
   const isGame = (n: LineNode, p: string[]) => !!n.locked && p.length <= moves.length;
   return (
-    <MoveTree tree={lines.tree} startFen={startFen} path={lines.path} line={lines.line} onSelect={lines.goTo}
+    <MoveTree tree={lines.tree} startFen={startFen} path={lines.path} line={lines.line} onSelect={lines.goTo} marked={lines.marked}
       cellClass={(p, n) => {
         if (!isGame(n, p)) return "var-move";
         const m = moves[p.length - 1];

@@ -120,7 +120,7 @@ function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; allDone:
   return (
     <div className="study">
       <div className="study-board">
-        <PieceBoard id={`card-${e.id}`} fen={e.fen} orientation={e.color} movableColor={e.color} askPromotion
+        <PieceBoard drawable id={`card-${e.id}`} fen={e.fen} orientation={e.color} movableColor={e.color} askPromotion
           arrows={arrows} onMove={!result && !busy ? play : undefined} />
       </div>
       <aside className="study-side">

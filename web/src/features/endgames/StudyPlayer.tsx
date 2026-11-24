@@ -185,7 +185,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
 
       <div className="study">
         <div className="study-board">
-          <PieceBoard
+          <PieceBoard drawable
             id={`study-${study.id}`}
             fen={solFen ?? fen}
             orientation={study.color}

@@ -428,3 +428,5 @@ a.button.primary { background: var(--accent); border-color: var(--accent); color
 .worksheet-result { display: flex; flex-direction: column; gap: 0.6rem; }
 .worksheet-result h3 { margin: 0 0 0.2rem; font-size: 0.95rem; }
 .worksheet-result p { margin: 0; }
+.mt-move .mt-mark { color: var(--good); font-weight: 700; }
+.mt-move.on .mt-mark { color: inherit; }

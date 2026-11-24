@@ -210,7 +210,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
 
       <div className="study">
         <div className="study-board">
-          <PieceBoard id={`pz-${p.id}`} fen={fen} orientation={p.solver} movableColor={p.solver} askPromotion
+          <PieceBoard drawable id={`pz-${p.id}`} fen={fen} orientation={p.solver} movableColor={p.solver} askPromotion
             lastMove={lastMove} arrows={arrows} onMove={stage === "solve" && !busy ? onMove : undefined} />
           <p className="small muted">From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</p>
         </div>

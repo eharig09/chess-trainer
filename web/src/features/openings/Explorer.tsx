@@ -94,15 +94,17 @@ export function Explorer({ color, path, onNavigate }: Props) {
           </div>
         </div>
         {node && (
-          <PieceBoard id="explorer" fen={node.fen} orientation={color} arrows={arrows} onMove={go} />
+          <PieceBoard id="explorer" fen={node.fen} orientation={color} arrows={arrows} onMove={go}
+            shapes={lines.shapes} onShapesChange={lines.setShapes} />
         )}
         <LineControls lines={lines} onNav={(p) => onNavigate(color, p)}
           onRemove={(p) => { lines.remove(p); if (isPrefix(p, path)) onNavigate(color, p.slice(0, -1)); }} />
-        <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line}
+        <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} marked={lines.marked}
           onSelect={(p) => onNavigate(color, p)} empty="Drag a piece or click a move in the table to start a line." />
         <p className="muted small">
           Every line you try is kept. Going back keeps the moves ahead (▶ replays them); a different move starts a new
-          line. The blue arrow is the engine's choice.
+          line. The blue arrow is the engine's choice. Right-click a square to mark it, right-drag to draw an arrow
+          (Shift red, Alt blue, Shift+Alt yellow); drawings are saved with the position.
         </p>
       </div>
 

@@ -217,8 +217,11 @@ def week_progress(con, start: date, week: int) -> dict:
             FROM games g LEFT JOIN game_openings o ON o.game_id = g.id
             WHERE g.date BETWEEN ? AND ? ORDER BY g.date, g.utc_time""", (a, b))]
     ck = checks(con, "")
+    statuses = {r[0]: r[1] for r in con.execute(
+        "SELECT game_id, status FROM game_reviews WHERE game_id IN (SELECT id FROM games WHERE date BETWEEN ? AND ?)", (a, b))}
     for g in games:
         g["analyzed"] = bool(ck.get(f"analyzed-{g['id']}", {}).get("done"))
+        g["review_status"] = statuses.get(g["id"])
     serious = [g for g in games if g["serious"]]
     blitz_days = {g["date"] for g in games if g["speed"] in ("blitz", "bullet")}
     endgame_days = {r[0] for r in con.execute(
@@ -239,9 +242,12 @@ def week_progress(con, start: date, week: int) -> dict:
     targets.setdefault("analyzed", targets.get("serious_games", 3))
     targets.setdefault("teaching", 1)
     review = {r["field"]: r["value"] for r in con.execute("SELECT field, value FROM plan_weekly WHERE week=?", (week,))}
+    journal_week = {r[0]: r[1] for r in con.execute(
+        "SELECT category, COUNT(*) FROM journal WHERE substr(created_at,1,10) BETWEEN ? AND ? GROUP BY category "
+        "ORDER BY COUNT(*) DESC", (a, b))}
     theme = phase.get("themes", {}).get(week)
     return {"week": week, "start": a, "end": b, "phase": phase["n"], "theme": theme, "targets": targets,
-            "counts": counts, "games": games, "review": review,
+            "counts": counts, "games": games, "review": review, "journal_week": journal_week,
             "lost_on_time": sum(1 for g in games if g["result"] == "loss" and g["termination"] == "Time forfeit")}
 
 

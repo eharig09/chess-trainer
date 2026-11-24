@@ -275,12 +275,12 @@ export interface PlanOverview {
 export interface PlanGame {
   id: string; date: string; speed: string; time_control: string; my_color: Side; opponent: string;
   result: "win" | "draw" | "loss"; termination: string; my_elo: number | null; my_rating_diff: number | null;
-  opening: string | null; serious: number; analyzed: boolean;
+  opening: string | null; serious: number; analyzed: boolean; review_status?: string | null;
 }
 export interface PlanWeek {
   week: number; start: string; end: string; phase: number; theme: [string, string] | null;
   targets: Record<string, number>; counts: Record<string, number>; games: PlanGame[];
-  review: Record<string, string>; lost_on_time: number;
+  review: Record<string, string>; lost_on_time: number; journal_week: Record<string, number>;
 }
 export interface PlanMeasures {
   games: number; label: string; from?: string; to?: string; score?: number; lost_on_time_pct?: number;
@@ -290,6 +290,46 @@ export interface PlanMeasures {
 export interface TrackerRow {
   week: number; start: string; end: string; future?: boolean; counts?: Record<string, number>;
   targets?: Record<string, number>; theme?: string | null; completed?: boolean;
+}
+
+// ---------------------------------------------------------------- game review & journal
+export interface GameListRow {
+  id: string; date: string; speed: string; time_control: string; my_color: Side; opponent: string; opp_elo: number | null;
+  result: "win" | "draw" | "loss"; termination: string; my_rating_diff: number | null; opening: string | null;
+  serious: number; review_status: "notes" | "revealed" | "done" | null;
+}
+export interface ReviewMove {
+  ply: number; san: string; uci: string; fen_before: string; fen_after: string; is_mine: number;
+  clock_after: number | null; time_spent: number | null; clock_before: number | null;
+}
+export interface ReviewRecord {
+  game_id: string; status: "notes" | "revealed" | "done"; confused_ply?: number | null; distrust_ply?: number | null;
+  turning_ply?: number | null; considered?: string | null; expected?: string | null; deciding_error?: string | null;
+  lesson?: string | null;
+}
+export interface Mistake {
+  ply: number; label: string; san: string; uci: string; fen: string; best_san: string | null; best_uci: string | null;
+  best_label: string | null; before: number; after: number; loss: number; severity: "blunder" | "mistake" | "inaccuracy";
+  category: string | null; reason: string; kind: string;
+  journal: { id: number; ply: number; category: string; lesson: string | null } | null;
+}
+export interface ReviewPayload {
+  game: { id: string; date: string; speed: string; time_control: string; my_color: Side; opponent: string;
+    opp_elo: number | null; my_elo: number | null; result: string; termination: string; opening: string | null;
+    site: string; my_rating_diff: number | null };
+  review: ReviewRecord;
+  notes: Record<string, string>;
+  moves: ReviewMove[];
+  questions: string[];
+  error_types: string[];
+  engine?: { curve: { ply: number; win: number | null }[]; mistakes: Mistake[]; turning: Mistake | null; coverage: number };
+  comparison?: { ok: boolean | null; text: string }[];
+}
+export interface JournalEntry {
+  id: number; game_id: string; ply: number; fen: string; color: Side; played_san: string; played_uci: string;
+  best_san: string | null; best_uci: string | null; loss: number | null; category: string; auto_category: string | null;
+  lesson: string | null; created_at: string; streak: number; due: string | null; is_due: boolean;
+  date: string; opponent: string; time_control: string; result: string;
 }
 
 export function filterQuery(f: Filters): string {
@@ -325,6 +365,25 @@ const withFilters = (base: string, f: Filters, extra: Record<string, string> = {
 };
 
 export const api = {
+  games: (opts: { serious?: boolean; unreviewed?: boolean; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.serious) q.set("serious", "true");
+    if (opts.unreviewed) q.set("unreviewed", "true");
+    if (opts.limit) q.set("limit", String(opts.limit));
+    return get<GameListRow[]>(`/api/games?${q}`);
+  },
+  review: (id: string) => get<ReviewPayload>(`/api/review/${id}`),
+  saveReview: (id: string, fields: Partial<ReviewRecord>) => send<ReviewRecord>("PUT", `/api/review/${id}`, fields),
+  saveNote: (id: string, ply: number, note: string) => send<{ ok: boolean }>("PUT", `/api/review/${id}/note`, { ply, note }),
+  reveal: (id: string) => send<ReviewPayload>("POST", `/api/review/${id}/reveal`),
+  completeReview: (id: string, lesson: string) => send<ReviewPayload>("POST", `/api/review/${id}/complete`, { lesson }),
+  journal: () => get<{ entries: JournalEntry[]; counts: Record<string, number>; due: number; categories: string[] }>("/api/journal"),
+  addJournal: (game_id: string, ply: number, category: string, lesson: string) =>
+    send<{ ok: boolean }>("POST", "/api/journal", { game_id, ply, category, lesson }),
+  deleteJournal: (id: number) => send<{ ok: boolean }>("DELETE", `/api/journal/${id}`),
+  journalAttempt: (id: number, uci: string) =>
+    send<{ correct: boolean; san: string; best_san: string | null; best_uci: string | null; loss: number; due: string;
+      streak: number; lesson: string | null; played_san: string }>("POST", `/api/journal/${id}/attempt`, { uci }),
   plan: () => get<PlanOverview>("/api/plan"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),

@@ -165,6 +165,55 @@ CREATE TABLE IF NOT EXISTS sync_log (
     added      INTEGER,
     error      TEXT
 );
+-- Game review (the plan's post-game workflow): my notes come first, the engine is shown after.
+CREATE TABLE IF NOT EXISTS game_reviews (
+    game_id        TEXT PRIMARY KEY REFERENCES games(id),
+    status         TEXT NOT NULL DEFAULT 'notes',   -- notes | revealed | done
+    confused_ply   INTEGER,      -- where I first felt confused
+    distrust_ply   INTEGER,      -- first move I now distrust
+    turning_ply    INTEGER,      -- where the game became difficult (my judgement)
+    considered     TEXT,         -- moves I seriously considered
+    expected       TEXT,         -- what I expected my opponent to play
+    deciding_error TEXT,         -- tactical | strategic | opening | time
+    lesson         TEXT,         -- one sentence
+    created_at     TEXT DEFAULT (datetime('now')),
+    revealed_at    TEXT,
+    completed_at   TEXT
+);
+CREATE TABLE IF NOT EXISTS move_notes (
+    game_id TEXT NOT NULL,
+    ply     INTEGER NOT NULL,
+    note    TEXT NOT NULL,
+    PRIMARY KEY (game_id, ply)
+);
+-- Error journal ("My Chess Errors"), organised by the plan's categories; entries are review cards.
+CREATE TABLE IF NOT EXISTS journal (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id       TEXT NOT NULL,
+    ply           INTEGER NOT NULL,
+    fen           TEXT NOT NULL,        -- position before my move
+    color         TEXT NOT NULL,
+    played_san    TEXT,
+    played_uci    TEXT,
+    best_san      TEXT,
+    best_uci      TEXT,
+    loss          REAL,                 -- win-% lost
+    category      TEXT NOT NULL,
+    auto_category TEXT,                 -- what the app suggested
+    lesson        TEXT,
+    created_at    TEXT DEFAULT (datetime('now')),
+    streak        INTEGER NOT NULL DEFAULT 0,
+    interval_days REAL NOT NULL DEFAULT 0,
+    due           TEXT,
+    UNIQUE (game_id, ply)
+);
+CREATE TABLE IF NOT EXISTS journal_attempts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    journal_id INTEGER NOT NULL,
+    uci        TEXT,
+    correct    INTEGER NOT NULL,
+    ts         TEXT DEFAULT (datetime('now'))
+);
 -- Cached Lichess endgame tablebase responses (≤7 pieces).
 CREATE TABLE IF NOT EXISTS tb_cache (
     epd        TEXT PRIMARY KEY,

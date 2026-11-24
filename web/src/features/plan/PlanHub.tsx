@@ -195,7 +195,7 @@ export function PlanHub() {
         ) : (
           <table className="table">
             <thead>
-              <tr><th>Date</th><th>Time control</th><th>Opponent</th><th>Opening</th><th>Result</th><th>Rating</th><th>Serious?</th><th>Analyzed before engine</th></tr>
+              <tr><th>Date</th><th>Time control</th><th>Opponent</th><th>Opening</th><th>Result</th><th>Rating</th><th>Serious?</th><th>Analyzed before engine</th><th /></tr>
             </thead>
             <tbody>
               {week.games.map((g) => (
@@ -212,6 +212,11 @@ export function PlanHub() {
                       <input type="checkbox" checked={g.analyzed} aria-label="Analyzed before engine"
                         onChange={(e) => check(`analyzed-${g.id}`, e.target.checked)} />
                     ) : <span className="muted small">–</span>}
+                  </td>
+                  <td>
+                    <a href={`#/games/${g.id}`}>
+                      {g.review_status === "done" ? "✓ Reviewed" : g.review_status ? "Continue review" : "Review"} →
+                    </a>
                   </td>
                 </tr>
               ))}
@@ -296,11 +301,18 @@ function WeeklyReview({ ov, week, onSaved }: { ov: PlanOverview; week: PlanWeek;
               {auto ? (
                 <span className="num">{week.counts[field] ?? 0}</span>
               ) : field === "common_error" ? (
-                <select value={draft[field] ?? ""} onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
-                  onBlur={() => save(field)}>
-                  <option value="">Choose…</option>
-                  {ov.error_types.map((e) => <option key={e}>{e}</option>)}
-                </select>
+                <>
+                  <select value={draft[field] ?? ""} onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
+                    onBlur={() => save(field)}>
+                    <option value="">Choose…</option>
+                    {ov.error_types.map((e) => <option key={e}>{e}</option>)}
+                  </select>
+                  {Object.keys(week.journal_week ?? {}).length > 0 && (
+                    <span className="small muted">
+                      Journal this week: {Object.entries(week.journal_week).map(([c, n]) => `${c} ×${n}`).join(", ")}
+                    </span>
+                  )}
+                </>
               ) : (
                 <input type="text" value={draft[field] ?? ""} onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
                   onBlur={() => save(field)} aria-label={label} />

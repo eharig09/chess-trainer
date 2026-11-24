@@ -282,9 +282,16 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - Sixteen-week tracker.
 - Lichess sync: a button, plus automatic sync after 30 minutes. New games are analysed automatically through a lock-protected background engine job.
 
+**Built: game review and error journal (2026-11-24)**
+- *Games → Review*:
+  - **Step 1, my analysis (no engine):** step through the game; mark the turning point, where I first felt confused and the first move I now distrust; write notes on moves; answer the plan's questions. The server holds back all engine data until I've marked a turning point and written a note.
+  - **Step 2, engine check:** a win-chance graph with my turning point next to the engine's, plain-language comparisons of my notes, and every mistake that lost 10%+ with the best move and a suggested error category with the reason.
+  - **Step 3, lesson:** one sentence. Finishing ticks "analyzed" on the plan hub.
+- *Error journal*: entries grouped by the plan's 8 categories with bar counts. Each entry is a review card: the position comes back and I play a move, which the engine judges (correct if within 5% of the best). Spaced repetition: 1, 3, 7, 16, 35, 80 days. The hub's "Most common error" field shows this week's journal counts.
+
 **Next, in order**
-1. **Game review with the engine hidden until I've written notes.** Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
-2. **An error journal that fills itself in, using the plan's 8 categories.** Each mistake gets a suggested category from the data:
+1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
+2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
    - hanging piece (undefended after my move)
    - missed threat (the opponent's tactic existed before my move)
    - time trouble (clock below 10%)

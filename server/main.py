@@ -18,6 +18,7 @@ from server.filters import GameFilter, game_filter
 from server.endgames_api import router as endgames_router
 from server.openings_api import router as openings_router
 from server.plan_api import router as plan_router
+from server.review_api import router as review_router
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -29,6 +30,7 @@ app = FastAPI(title="Chess Trainer", lifespan=lifespan)
 app.include_router(openings_router)
 app.include_router(endgames_router)
 app.include_router(plan_router)
+app.include_router(review_router)
 
 
 # ---------------------------------------------------------------- meta / filters

@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, type JournalEntry } from "../../api";
+import { PieceBoard } from "../../components/PieceBoard";
+import { formatTc } from "../../filters";
+
+type Result = Awaited<ReturnType<typeof api.journalAttempt>>;
+
+export function Journal() {
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.journal>> | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [mode, setMode] = useState<"list" | "cards">("list");
+  const load = useCallback(() => api.journal().then(setData).catch(() => setData(null)), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (!data) return <section className="page"><p className="muted">Loading journal…</p></section>;
+  const shown = data.entries.filter((e) => !filter || e.category === filter);
+  const due = data.entries.filter((e) => e.is_due);
+  const max = Math.max(1, ...Object.values(data.counts));
+
+  return (
+    <section className="page wide">
+      <header className="page-head">
+        <div>
+          <h1>My Chess Errors</h1>
+          <p className="muted">
+            Your error journal, sorted into your plan's categories. Each entry is also a review card: the position comes
+            back, and you find the right move this time.
+          </p>
+        </div>
+        <div className="seg">
+          <button aria-pressed={mode === "list"} onClick={() => setMode("list")}>Journal</button>
+          <button aria-pressed={mode === "cards"} onClick={() => setMode("cards")}>Review cards ({due.length} due)</button>
+        </div>
+      </header>
+
+      {mode === "cards" ? (
+        <Cards entries={due.length ? due : data.entries} allDone={!due.length} onDone={load} />
+      ) : (
+        <>
+          <div className="card">
+            <h2>Patterns</h2>
+            {data.entries.length === 0 ? (
+              <p className="muted">No entries yet. Review a game (Games → Review) and add its mistakes here.</p>
+            ) : (
+              <ul className="cat-bars">
+                {data.categories.map((c) => (
+                  <li key={c}>
+                    <button className={`cat-row${filter === c ? " on" : ""}`} onClick={() => setFilter(filter === c ? null : c)}
+                      aria-pressed={filter === c}>
+                      <span className="cat-name">{c}</span>
+                      <span className="cat-bar"><span style={{ width: `${(100 * (data.counts[c] ?? 0)) / max}%` }} /></span>
+                      <span className="num">{data.counts[c] ?? 0}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="journal-grid">
+            {shown.map((e) => <EntryCard key={e.id} e={e} onDelete={async () => { await api.deleteJournal(e.id); load(); }} />)}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function EntryCard({ e, onDelete }: { e: JournalEntry; onDelete: () => void }) {
+  const arrows = [
+    ...(e.played_uci ? [{ from: e.played_uci.slice(0, 2), to: e.played_uci.slice(2, 4), kind: "bad" as const }] : []),
+    ...(e.best_uci ? [{ from: e.best_uci.slice(0, 2), to: e.best_uci.slice(2, 4), kind: "good" as const }] : []),
+  ];
+  const n = Math.ceil(e.ply / 2);
+  const lbl = (san: string | null) => (san ? `${n}${e.ply % 2 ? "." : "..."}${san}` : "–");
+  return (
+    <article className="leak">
+      <PieceBoard id={`j-${e.id}`} fen={e.fen} orientation={e.color} arrows={arrows} showNotation={false} />
+      <div className="leak-body">
+        <p className="small"><span className="badge">{e.category}</span> {e.is_due && <span className="badge due">due</span>}</p>
+        <p className="small muted">{e.date} vs {e.opponent} · {formatTc(e.time_control)} · {e.result}</p>
+        <p>You played <strong className="bad-ink">✗ {lbl(e.played_san)}</strong>. Better: <strong className="good-ink">✓ {lbl(e.best_san)}</strong>
+          {e.loss ? <span className="small muted"> (−{Math.round(e.loss)}%)</span> : null}</p>
+        {e.lesson && <p className="hint">{e.lesson}</p>}
+        <div className="row">
+          <a className="small" href={`#/games/${e.game_id}`}>Open game</a>
+          <button className="link small" onClick={onDelete}>Remove</button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; allDone: boolean; onDone: () => void }) {
+  const [i, setI] = useState(0);
+  const [result, setResult] = useState<Result | null>(null);
+  const [busy, setBusy] = useState(false);
+  const e = entries[i];
+  if (!e) return <p className="muted">No cards yet. Add mistakes to your journal from a game review.</p>;
+
+  const play = async (uci: string) => {
+    if (busy || result) return;
+    setBusy(true);
+    try {
+      setResult(await api.journalAttempt(e.id, uci));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const nextCard = () => {
+    setResult(null);
+    if (i + 1 < entries.length) setI(i + 1);
+    else onDone();
+  };
+  const arrows = result ? [
+    ...(result.best_uci ? [{ from: result.best_uci.slice(0, 2), to: result.best_uci.slice(2, 4), kind: "good" as const }] : []),
+  ] : [];
+
+  return (
+    <div className="study">
+      <div className="study-board">
+        <PieceBoard id={`card-${e.id}`} fen={e.fen} orientation={e.color} movableColor={e.color} askPromotion
+          arrows={arrows} onMove={!result && !busy ? play : undefined} />
+      </div>
+      <aside className="study-side">
+        <p className="small muted">{allDone ? "Nothing due. Practising all cards." : `Card ${i + 1} of ${entries.length} due`}</p>
+        <h2>{e.color === "white" ? "White" : "Black"} to move</h2>
+        <p>From your game vs {e.opponent} ({e.date}). Run your thinking routine: what did the last move change? Checks,
+          captures, threats? Then play your move.</p>
+        <p className="small muted">Category: {e.category}</p>
+        {busy && <p className="muted">Checking…</p>}
+        {result && (
+          <div className={`banner ${result.correct ? "good" : "bad"}`}>
+            <strong>{result.correct ? `✓ ${result.san}: good` : `✗ ${result.san} isn't it`}</strong>
+            <span className="small">
+              Engine's best: <strong>{result.best_san}</strong>. In the game you played {result.played_san}.
+              {!result.correct && result.loss ? ` Your move lost about ${Math.round(result.loss)}% here.` : ""}
+            </span>
+            {result.lesson && <span className="small">Lesson: {result.lesson}</span>}
+            <span className="small muted">Next review: {result.due}</span>
+            <button className="primary" onClick={nextCard}>{i + 1 < entries.length ? "Next card" : "Done"}</button>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}

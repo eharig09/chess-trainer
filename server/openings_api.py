@@ -19,7 +19,9 @@ def _games(con, f: GameFilter, color: str | None = None):
     if color:
         where += " AND g.my_color = ?"
         params = [*params, color]
-    return openings.load_games(con, where, params)
+    # the same games are loaded by every openings request (the report page fires six at once): reuse them until
+    # the data changes. The list is only read after it's built.
+    return cached(con, "openings.games", [where, params], lambda: openings.load_games(con, where, params))
 
 
 def _path(path: str) -> list[str]:
@@ -40,7 +42,8 @@ def opening_summary(f: GameFilter = Depends(game_filter), con=Depends(db)):
 @router.get("/openings/tree")
 def opening_tree(color: str, path: str = "", f: GameFilter = Depends(game_filter), con=Depends(db)):
     try:
-        node = openings.tree(con, _games(con, f, _color(color)), color, _path(path))
+        node = dict(cached(con, "openings.tree", [vars(f), color, path],
+                           lambda: openings.tree(con, _games(con, f, _color(color)), color, _path(path))))
     except ValueError as e:
         raise HTTPException(400, str(e))
     board = chess.Board(node["fen"])
@@ -64,12 +67,12 @@ def opening_leaks(color: str | None = None, f: GameFilter = Depends(game_filter)
 def opening_suggestions(color: str, path: str = "", f: GameFilter = Depends(game_filter), con=Depends(db)):
     adopted = {r["path"] for r in con.execute("SELECT path FROM repertoire WHERE color=?", (color,))}
     try:
-        return openings.suggestions(
+        return cached(con, "openings.suggestions", [vars(f), color, path], lambda: openings.suggestions(
             con, _games(con, f, _color(color)), color, _path(path),
             analyse=lambda epds, multipv: ensure_evals(con, epds, nodes=openings.ON_DEMAND_NODES, multipv=multipv),
             explore=lambda board: explorer.lookup(con, board),
             adopted=adopted,
-        )
+        ))
     except ValueError as e:
         raise HTTPException(400, str(e))
 

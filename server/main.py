@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from analysis import explorer
 from analysis.common import ROOT
 from analysis.engine import close_live_engine, status as engine_status
+from server.cache import cached
 from server.deps import db
 from server.filters import GameFilter, game_filter
 from server.endgames_api import router as endgames_router
@@ -30,6 +31,8 @@ from analysis.teaching import close_play_engine
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from server.cache import warm
+    warm()
     yield
     close_play_engine()
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs
@@ -52,7 +55,12 @@ app.include_router(history_router)
 # ---------------------------------------------------------------- meta / filters
 @app.get("/api/meta")
 def meta(con=Depends(db)):
-    """Everything the UI needs to build filter controls, plus engine progress."""
+    """Everything the UI needs to build filter controls, plus engine progress. Polled every 15 s, so cached
+    until games or evals change."""
+    return cached(con, "meta", None, lambda: _meta(con))
+
+
+def _meta(con) -> dict:
     dr = con.execute("SELECT MIN(date), MAX(date), COUNT(*) FROM games").fetchone()
     speeds = con.execute("SELECT speed, COUNT(*) n FROM games GROUP BY speed ORDER BY n DESC").fetchall()
     tcs = con.execute(
@@ -69,6 +77,14 @@ def meta(con=Depends(db)):
         "engine": engine_status(con),
         "explorer": explorer.token() is not None,
     }
+
+
+@app.get("/api/games/ratings")
+def game_ratings(speed: str = "rapid", con=Depends(db)):
+    """My rating after each game of a speed, oldest first (for the rating-over-time chart)."""
+    return [dict(r) for r in con.execute(
+        """SELECT id, date, my_elo + COALESCE(my_rating_diff, 0) AS rating, my_rating_diff AS diff, result, opponent
+           FROM games WHERE speed = ? AND my_elo IS NOT NULL ORDER BY date, utc_time""", (speed,))]
 
 
 @app.get("/api/games/summary")

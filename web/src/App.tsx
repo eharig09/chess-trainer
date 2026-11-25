@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
 import { PlanHub } from "./features/plan/PlanHub";
+import { RatingChart, type RatingPoint } from "./components/RatingChart";
 
 // every page except the home page loads its code on first visit
 const Endgames = lazy(() => import("./features/endgames/Endgames").then((m) => ({ default: m.Endgames })));
@@ -38,6 +39,25 @@ const routeFromHash = (): Route => {
   return NAV.some((n) => n.id === h) ? h : "plan";
 };
 
+/** What's waiting in each section (same numbers as "Due today"), refreshed on every page change. */
+function useBadges(route: Route) {
+  const [b, setB] = useState<Partial<Record<Route, { n: number | string; title: string }>>>({});
+  useEffect(() => {
+    api.planQueue().then((q) => {
+      const rep = q.repertoire.black + q.repertoire.white;
+      setB({
+        games: q.unreviewed.length ? { n: q.unreviewed.length, title: "Serious games to review" } : undefined,
+        journal: q.journal ? { n: q.journal, title: "Journal cards due" } : undefined,
+        tactics: q.tactics ? { n: q.tactics, title: "Puzzles due" } : undefined,
+        endgames: q.endgames ? { n: q.endgames, title: "Endgame tests due" } : undefined,
+        openings: rep ? { n: rep, title: "Repertoire lines to drill" } : undefined,
+        history: q.history ? { n: "•", title: "A history session is due" } : undefined,
+      });
+    }).catch(() => {});
+  }, [route]);
+  return b;
+}
+
 function useMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [offline, setOffline] = useState(false);
@@ -61,6 +81,7 @@ export default function App() {
   }, []);
   useEffect(() => { document.title = `${TITLES[route]} · Chess Trainer`; }, [route]);
   const { meta, offline } = useMeta();
+  const badges = useBadges(route);
   let lastGroup = "";
 
   return (
@@ -74,7 +95,10 @@ export default function App() {
             return (
               <div key={n.id} className="nav-item">
                 {head && <span className="nav-group">{head}</span>}
-                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined}>{n.label}</a>
+                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined}>
+                  {n.label}
+                  {badges[n.id] ? <span className="nav-badge" title={badges[n.id]!.title}>{badges[n.id]!.n}</span> : null}
+                </a>
               </div>
             );
           })}
@@ -153,6 +177,7 @@ function Overview({ meta }: { meta: Meta | null }) {
           <ResultTile label="As Black" wdl={summary.black} />
         </div>
       )}
+      <RatingCard />
       {meta && <EngineProgress engine={meta.engine} />}
     </section>
   );
@@ -168,6 +193,31 @@ function ResultTile({ label, wdl }: { label: string; wdl: WDL }) {
       <span className="muted small">
         {n} games · {wdl.win}W {wdl.draw}D {wdl.loss}L
       </span>
+    </div>
+  );
+}
+
+function RatingCard() {
+  const [speed, setSpeed] = useState<"rapid" | "blitz">("rapid");
+  const [pts, setPts] = useState<RatingPoint[] | null>(null);
+  const [plan, setPlan] = useState<{ start: string; target: [number, number] } | null>(null);
+  useEffect(() => { setPts(null); api.ratings(speed).then(setPts).catch(() => setPts([])); }, [speed]);
+  useEffect(() => {
+    api.plan().then((p) => setPlan({ start: p.settings.start_date, target: p.settings.target_rapid as [number, number] })).catch(() => {});
+  }, []);
+  return (
+    <div className="card">
+      <div className="row spread" style={{ marginBottom: "0.5rem" }}>
+        <h2 style={{ margin: 0 }}>Rating over time</h2>
+        <div className="seg compact" role="group" aria-label="Speed">
+          <button aria-pressed={speed === "rapid"} onClick={() => setSpeed("rapid")}>Rapid</button>
+          <button aria-pressed={speed === "blitz"} onClick={() => setSpeed("blitz")}>Blitz</button>
+        </div>
+      </div>
+      {pts === null ? <p className="muted">Loading…</p> : (
+        <RatingChart key={speed} points={pts} label={speed === "rapid" ? "Rapid" : "Blitz"}
+          target={speed === "rapid" ? plan?.target : undefined} planStart={plan?.start} />
+      )}
     </div>
   );
 }

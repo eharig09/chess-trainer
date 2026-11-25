@@ -447,6 +447,25 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - Every other week (14 days since the last history game or answer), "history session" shows in Due today on My plan.
 - Fix in passing: positional notes on master games credited a pawn weakness to the move *before* the one that created it (the check compared against positions two and four plies later). They now require the weakness right after the move as well.
 
+**Built: second optimization and UX pass (2026-11-24)**
+- *Performance* (measured per page in a browser):
+  - openings requests reuse the loaded games and cache the tree and suggestions until data changes; the report page's slowest call went from ~730 ms to ~23 ms and an explorer step from ~100 ms to ~15 ms
+  - heavy reports are warmed in the background when the server starts
+  - `/api/meta` (polled every 15 s) is cached: ~25 ms to ~10 ms
+  - every page's slowest API call is now under 70 ms
+- *Sidebar badges*: the "Due today" numbers on each section (games to review, puzzles, journal cards, endgame tests, repertoire lines, history).
+- *Rating over time* on Overview:
+  - rapid or blitz, over 3 months, 1 year, all time or since the plan started
+  - the 1550–1650 target band and a plan-start marker
+  - hover for each game; a table of the numbers
+  - long breaks in play aren't joined by a line
+- *Openings report*: a sticky bar to jump between As White, each Black defence and Lines to repair.
+- *My plan*:
+  - local, relative sync time
+  - games table dates no longer wrap and results are coloured
+  - the sixteen-week tracker folds away
+- *Error journal*: an empty journal points straight at the next serious game to review.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:

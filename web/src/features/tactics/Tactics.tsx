@@ -1,3 +1,4 @@
+import { shortDate } from "../../lib/format";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Meta, type MissRate, type TacticsMode, type TacticsOverview } from "../../api";
 import { FilterBar, useFilterKey, useFilters } from "../../filters";
@@ -98,7 +99,7 @@ function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void
             <tbody>
               {ov.sessions.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.started_at.slice(0, 16)}</td><td>{s.mode}</td><td className="num">{s.attempted}</td>
+                  <td className="date">{shortDate(s.started_at)} {s.started_at.slice(11, 16)}</td><td>{s.mode}</td><td className="num">{s.attempted}</td>
                   <td className="num">{s.solved}</td><td className="num">{Math.round(s.seconds / 60)}</td>
                   <td>{s.counted ? <span className="badge good">✓ counted</span> : <span className="muted small">too short</span>}</td>
                 </tr>

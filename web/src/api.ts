@@ -627,6 +627,7 @@ export const api = {
     send<{ ok: boolean; san_line: string; name: string | null }>("POST", "/api/repertoire", item),
   deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),
   meta: () => get<Meta>("/api/meta"),
+  ratings: (speed: string) => get<import("./components/RatingChart").RatingPoint[]>(`/api/games/ratings?speed=${speed}`),
   gamesSummary: (f: Filters) => get<GamesSummary>(`/api/games/summary?${filterQuery(f)}`),
   squareStats: (mode?: SquareMode, orientation?: Side) => {
     const p = new URLSearchParams();

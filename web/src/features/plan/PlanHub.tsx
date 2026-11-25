@@ -98,7 +98,7 @@ export function PlanHub() {
         <div className="sync">
           <button onClick={doSync}>⟳ Sync Lichess</button>
           <span className="small muted">
-            {syncState ?? (ov.last_sync ? `Last sync ${ov.last_sync.ts.slice(0, 16)} UTC` : "Never synced")}
+            {syncState ?? (ov.last_sync ? `Last sync ${syncedAt(ov.last_sync.ts)}` : "Never synced")}
           </span>
         </div>
       </header>
@@ -212,11 +212,12 @@ export function PlanHub() {
             <tbody>
               {week.games.map((g) => (
                 <tr key={g.id}>
-                  <td>{fmtDate(g.date)}</td>
-                  <td>{formatTc(g.time_control)} <span className="muted small">{g.speed}</span></td>
+                  <td className="date">{fmtDate(g.date)}</td>
+                  <td className="nowrap">{formatTc(g.time_control)} <span className="muted small">{g.speed}</span></td>
                   <td>{g.opponent} <span className="muted small">({g.my_color})</span></td>
                   <td className="small">{g.opening ?? "–"}</td>
-                  <td>{g.result}{g.termination === "Time forfeit" ? " (time)" : ""}</td>
+                  <td className={`result-cell ${g.result === "win" ? "good-ink" : g.result === "loss" ? "bad-ink" : "muted"}`}>
+                    {g.result}{g.termination === "Time forfeit" ? <span className="muted small"> (time)</span> : ""}</td>
                   <td className="num">{g.my_rating_diff != null ? (g.my_rating_diff > 0 ? `+${g.my_rating_diff}` : g.my_rating_diff) : "–"}</td>
                   <td>{g.serious ? <span className="badge good">serious</span> : <span className="muted small">no</span>}</td>
                   <td>
@@ -225,7 +226,7 @@ export function PlanHub() {
                         onChange={(e) => check(`analyzed-${g.id}`, e.target.checked)} />
                     ) : <span className="muted small">–</span>}
                   </td>
-                  <td>
+                  <td className="nowrap">
                     <a href={`#/games/${g.id}`}>
                       {g.review_status === "done" ? "✓ Reviewed" : g.review_status ? "Continue review" : "Review"} →
                     </a>
@@ -378,8 +379,8 @@ function Tracker({ rows, current, onToggle }: { rows: TrackerRow[]; current: num
   const cell = (r: TrackerRow, k: string) =>
     r.future || !r.counts ? "" : `${r.counts[k] ?? 0}${r.targets?.[k] ? `/${r.targets[k]}` : ""}`;
   return (
-    <div className="card">
-      <h2>Sixteen-week tracker</h2>
+    <details className="card tracker-card">
+      <summary><h2>Sixteen-week tracker</h2><span className="small muted">week {current} of 16 · click to open</span></summary>
       <table className="table tracker">
         <thead>
           <tr><th>Week</th><th>Dates</th><th className="num">Serious games</th><th className="num">Analyzed</th><th className="num">Tactics / calc</th><th>Study theme</th><th>Completed</th></tr>
@@ -399,7 +400,7 @@ function Tracker({ rows, current, onToggle }: { rows: TrackerRow[]; current: num
           ))}
         </tbody>
       </table>
-    </div>
+    </details>
   );
 }
 
@@ -428,4 +429,13 @@ function DueToday() {
       </ul>
     </div>
   );
+}
+
+/** "today 7:54 PM", "yesterday 9:10 AM" or "Nov 20, 7:54 PM", in local time (the server stores UTC). */
+function syncedAt(ts: string): string {
+  const d = new Date(ts.replace(" ", "T") + "Z");
+  if (Number.isNaN(d.getTime())) return ts;
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  return days === 0 ? `today ${time}` : days === 1 ? `yesterday ${time}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
 }

@@ -42,7 +42,7 @@ export function Journal() {
           <div className="card">
             <h2>Patterns</h2>
             {data.entries.length === 0 ? (
-              <p className="muted">No entries yet. Review a game (Games → Review) and add its mistakes here.</p>
+              <EmptyJournal />
             ) : (
               <ul className="cat-bars">
                 {data.categories.map((c) => (
@@ -143,6 +143,20 @@ function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; allDone:
           </div>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** Empty journal: point straight at the next serious game to review. */
+function EmptyJournal() {
+  const [next, setNext] = useState<{ id: string; opponent: string; date: string } | null>(null);
+  useEffect(() => { api.planQueue().then((q) => setNext(q.unreviewed[0] ?? null)).catch(() => {}); }, []);
+  return (
+    <div className="empty-state">
+      <p className="muted">No entries yet. Entries come from game reviews: after the engine check, add each real mistake
+        here with its type and a one-line lesson.</p>
+      {next ? <a className="button primary" href={`#/games/${next.id}`}>Review your game vs {next.opponent} →</a>
+        : <a className="button" href="#/games">Pick a game to review →</a>}
     </div>
   );
 }

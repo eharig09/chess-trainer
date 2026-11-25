@@ -9,13 +9,15 @@ import { toggleShape, type Shape, type ShapeColor } from "../lib/lines";
 export interface BoardArrow {
   from: string;
   to: string;
-  kind: "good" | "bad" | "info";
+  kind: "good" | "bad" | "info" | "faint" | "hover";
 }
 
 const ARROW_COLORS: Record<BoardArrow["kind"], string> = {
   good: "rgba(31, 138, 76, 0.85)",
   bad: "rgba(200, 56, 43, 0.85)",
   info: "rgba(42, 120, 214, 0.8)",
+  faint: "rgba(42, 120, 214, 0.35)",       // other engine candidates, or the moves leading up to a hovered one
+  hover: "rgba(230, 143, 0, 0.9)",         // the move under the mouse
 };
 
 const PROMO_PIECES: { p: string; label: string; white: string; black: string }[] = [

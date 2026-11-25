@@ -811,3 +811,7 @@ button.link.pv-move:hover { background: var(--accent-soft); color: var(--accent)
 .convert-tips ul { margin: 0.2rem 0 0; }
 .conv-row .study-title { flex-wrap: wrap; }
 .convert-tips h3 { margin-top: 0; }
+
+/* engine arrows */
+.engine-arrows-toggle { margin: 0 0 0.2rem; }
+button.link.pv-move.hovered { background: color-mix(in srgb, rgb(230, 143, 0) 20%, var(--surface)); color: var(--ink); }

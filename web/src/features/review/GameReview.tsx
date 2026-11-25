@@ -27,6 +27,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<ReviewRecord>>({});
   const [engineOn, setEngineOn] = useState(false);
+  const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [lesson, setLesson] = useState("");
 
@@ -144,7 +145,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
 
       <Workspace
         nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
-        board={fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={arrows} askPromotion
+        board={fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={engArrows.length ? engArrows : arrows} askPromotion
           lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
           shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
         under={<>
@@ -243,7 +244,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
               </div>
               {engineOn ? (
                 <>
-                  <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} />
+                  <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} onArrows={setEngArrows} />
                   <p className="small muted">Click a move to play the line up to there; it becomes one of your lines.</p>
                 </>
               ) : <p className="small muted">Top engine lines for whatever position is on the board, including your own lines.</p>}

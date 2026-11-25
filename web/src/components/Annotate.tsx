@@ -1,6 +1,7 @@
 // Shared analysis-board widgets: drawing save bar, move comment + glyph, engine lines.
 import { useEffect, useState } from "react";
 import { api, type AnalysisLine } from "../api";
+import type { BoardArrow } from "./PieceBoard";
 import { GLYPHS } from "../lib/lines";
 import type { Drawings } from "../lib/useDrawings";
 
@@ -62,15 +63,36 @@ export function MoveAnnotation({ label, glyph, comment, onGlyph, onComment, plac
   );
 }
 
-/** Engine lines for a position; clicking a move plays the line up to it on the board. */
-export function EnginePanel({ fen, myColor, onPlay }: {
-  fen: string; myColor: "white" | "black"; onPlay: (ucis: string[]) => void;
+const arrowOf = (uci: string, kind: BoardArrow["kind"]): BoardArrow => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), kind });
+
+/** Arrows for the engine lines: the best move in blue, the other candidates faint; while a move in a line is
+ *  hovered, that move in amber with the moves leading up to it faint. */
+export function engineArrows(lines: AnalysisLine[] | null, hover: { line: number; k: number } | null): BoardArrow[] {
+  if (!lines?.length) return [];
+  if (hover && lines[hover.line]) {
+    const pv = lines[hover.line].pv.slice(0, hover.k + 1);
+    return pv.map((u, i) => arrowOf(u, i === pv.length - 1 ? "hover" : "faint"));
+  }
+  const firsts = lines.map((l) => l.pv[0]).filter(Boolean);
+  return [...firsts.slice(1).filter((u) => u !== firsts[0]).map((u) => arrowOf(u, "faint")), arrowOf(firsts[0], "info")];
+}
+
+/** Engine lines for a position; clicking a move plays the line up to it on the board. With `onArrows`, the board
+ *  shows the suggested moves and whatever move is hovered. */
+export function EnginePanel({ fen, myColor, onPlay, onArrows }: {
+  fen: string; myColor: "white" | "black"; onPlay: (ucis: string[]) => void; onArrows?: (a: BoardArrow[]) => void;
 }) {
   const [lines, setLines] = useState<AnalysisLine[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [hover, setHover] = useState<{ line: number; k: number } | null>(null);
+  const [show, setShow] = useState(true);
+  useEffect(() => { setHover(null); }, [fen]);
+  useEffect(() => { onArrows?.(show && lines ? engineArrows(lines, hover) : []); }, [lines, hover, show]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onArrows?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let alive = true;
     setBusy(true);
+    setLines(null);       // no stale arrows from the previous position
     api.analyse(fen).then((r) => alive && setLines(r.lines)).catch(() => alive && setLines([])).finally(() => alive && setBusy(false));
     return () => { alive = false; };
   }, [fen]);
@@ -80,7 +102,13 @@ export function EnginePanel({ fen, myColor, onPlay }: {
     return `${cp > 0 ? "+" : ""}${cp.toFixed(1)}`;
   };
   return (
-    <div className="engine-panel">
+    <div className="engine-panel" onMouseLeave={() => setHover(null)}>
+      {onArrows && (
+        <label className="check small engine-arrows-toggle">
+          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Arrows on the board
+          <span className="muted"> · blue: engine's move, amber: the move under your mouse</span>
+        </label>
+      )}
       {busy && !lines && <p className="small muted">Engine thinking…</p>}
       {lines?.map((l, i) => {
         const mine = myColor === "white" ? l.win_white : 100 - l.win_white;
@@ -89,7 +117,10 @@ export function EnginePanel({ fen, myColor, onPlay }: {
             <span className="eval num" title={`${Math.round(mine)}% for you`}>{fmt(l)}</span>
             <span className="pv">
               {l.pv_san.map((_, k) => (
-                <button key={k} className="link pv-move" onClick={() => onPlay(l.pv.slice(0, k + 1))}>{l.labels[k]}</button>
+                <button key={k} className={`link pv-move${hover && hover.line === i && hover.k === k ? " hovered" : ""}`}
+                  onClick={() => onPlay(l.pv.slice(0, k + 1))}
+                  onMouseEnter={() => setHover({ line: i, k })} onFocus={() => setHover({ line: i, k })}
+                  title={k ? "Shows the line up to this move; click to play it" : "Click to play"}>{l.labels[k]}</button>
               ))}
             </span>
           </div>

@@ -36,6 +36,7 @@ export function Explorer({ color, path, onNavigate }: Props) {
   const [node, setNode] = useState<TreeNode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSuggest, setShowSuggest] = useState(false);
+  const [hoverUci, setHoverUci] = useState<string | null>(null);
   // every line I explore is kept (one tree per colour); going back keeps the moves ahead until I try a new one
   const lines = useLines({ key: `openings-${color}`, startFen: START_FEN, navigate: (p) => onNavigate(color, p) });
   const pathKey = path.join(",");
@@ -83,7 +84,10 @@ export function Explorer({ color, path, onNavigate }: Props) {
   }, [node, color]);
 
   const best = node?.engine?.lines[0];
-  const arrows: BoardArrow[] = best ? [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), kind: "info" }] : [];
+  const arrows: BoardArrow[] = [
+    ...(best && best.uci !== hoverUci ? [{ from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), kind: "info" as const }] : []),
+    ...(hoverUci ? [{ from: hoverUci.slice(0, 2), to: hoverUci.slice(2, 4), kind: "hover" as const }] : []),
+  ];
   const go = (uci: string) => onNavigate(color, [...lines.path, uci]);
   const plyNext = path.length + 1;
 
@@ -127,7 +131,7 @@ export function Explorer({ color, path, onNavigate }: Props) {
               )}{" "}
               {node.engine && <>Engine: <strong>{pct(node.engine.win)}</strong> win chance for you.</>}
             </p>
-            <p className="small muted">{node.my_turn ? "Your move." : "Opponent's move: what you've faced."} The blue arrow is the engine's choice.</p>
+            <p className="small muted">{node.my_turn ? "Your move." : "Opponent's move: what you've faced."} The blue arrow is the engine's choice; hover a move to see it on the board.</p>
 
             <table className="table moves">
               <thead>
@@ -142,7 +146,8 @@ export function Explorer({ color, path, onNavigate }: Props) {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.uci} className="clickable-row" onClick={() => go(r.uci)}>
+                  <tr key={r.uci} className="clickable-row" onClick={() => go(r.uci)}
+                    onMouseEnter={() => setHoverUci(r.uci)} onMouseLeave={() => setHoverUci(null)}>
                     <td><strong>{moveLabel(plyNext, r.san)}</strong>{best?.uci === r.uci && <span className="tag info">engine</span>}</td>
                     <td className="num">{r.myGames || "–"}</td>
                     <td className="num">{r.myGames ? pct(r.myScore) : "–"}</td>

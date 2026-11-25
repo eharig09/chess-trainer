@@ -7,7 +7,7 @@ import { useDrawings } from "../lib/useDrawings";
 import { useLines } from "../lib/useLines";
 import { EnginePanel } from "./Annotate";
 import { MoveTree } from "./MoveTree";
-import { PieceBoard } from "./PieceBoard";
+import { PieceBoard, type BoardArrow } from "./PieceBoard";
 import { MovesPanel, Workspace } from "./Workspace";
 
 export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation, engine = true, onClose, children }: {
@@ -17,10 +17,11 @@ export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation
   const lines = useLines({ key: null, startFen, base, locked: extra });
   const drawings = useDrawings([], lines.path.join(" "));
   const [showEngine, setShowEngine] = useState(engine);
+  const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
   return (
     <Workspace
       nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
-      board={<PieceBoard id={`an-${id}`} fen={lines.fen} orientation={orientation} askPromotion
+      board={<PieceBoard id={`an-${id}`} fen={lines.fen} orientation={orientation} askPromotion arrows={engArrows}
         lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(u) => lines.goTo([...lines.path, u])}
         shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
       moves={
@@ -39,7 +40,7 @@ export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation
               <strong>Engine lines</strong>
               <button className="small-btn" onClick={() => setShowEngine(!showEngine)}>{showEngine ? "Hide" : "Show"}</button>
             </div>
-            {showEngine && <EnginePanel fen={lines.fen} myColor={orientation} onPlay={(u) => lines.goTo([...lines.path, ...u])} />}
+            {showEngine && <EnginePanel fen={lines.fen} myColor={orientation} onPlay={(u) => lines.goTo([...lines.path, ...u])} onArrows={setEngArrows} />}
           </div>
         )}
       </>}

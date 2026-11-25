@@ -102,3 +102,16 @@ def test_review_forward_follows_the_game_and_arrows_switch_lines(browser):
             con.execute("INSERT INTO analysis_lines (key, tree, line, updated_at) VALUES (?,?,?,?)", saved)
         con.commit()
         con.close()
+
+
+def test_explorer_hover_draws_an_arrow(browser):
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.goto(URL + "#/openings/explorer?color=black&path=e2e4,c7c6")
+    page.wait_for_selector(".table.moves tbody tr")
+    page.wait_for_timeout(800)
+    colors = "() => Array.from(document.querySelectorAll('.piece-board svg line, .piece-board svg path'))"              ".map(e => e.getAttribute('stroke') || e.getAttribute('fill')).filter(c => c && c.startsWith('rgba(230'))"
+    assert page.evaluate(colors) == []
+    page.locator(".table.moves tbody tr").nth(1).hover()
+    page.wait_for_timeout(300)
+    assert page.evaluate(colors), "hovering a move should draw the amber arrow"
+    page.close()

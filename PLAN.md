@@ -482,3 +482,40 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 6. ~~**Repertoire workflow (weeks 9–12).**~~ Built (see above). Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
 7. ~~**Teaching toolkit.**~~ Built (see above). A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
 8. ~~**History track.**~~ Built (see above). Seven units, each with famous games played as "guess the move".
+
+## 7. Next steps (planned 2026-11-24)
+
+All eight roadmap items are built, but little has been used yet: 0 games reviewed, an empty error journal, 4 of
+2,681 puzzles tried, 1 serious game. The priority now is using the app, keeping the data safe, and building only
+what makes daily training easier.
+
+**Step 1: train with it for two weeks (me)**
+- Review the 15+10 game vs Fede2017 to the lesson and add its mistakes to the journal.
+- Each week: 3 serious games, 4 slow tactics sessions, one endgame session; the sidebar badges show what's due.
+- Two weeks of real use decide the next features better than guesses.
+
+**Step 2: protect the data (small, first)**
+- Automatic daily backups of `data/trainer.db` (reviews, journal, notes, lessons all live there), keeping the last
+  few, with a restore.
+- An off-machine copy of the code: the repo has no git remote yet (needs a decision: private GitHub repo?).
+- The browser and API checks used during development move from a temporary folder into `tests/`, runnable in
+  one command.
+
+**Step 3: build next, ranked by impact on the 1550–1650 rapid target**
+1. *Today's session*: one button that runs due puzzles → journal cards → repertoire drill → endgame test, with a
+   timer. Removes navigation, so daily training happens.
+2. *Time-use report* from clock data (12,247 moves have clocks): where time goes, moves in time trouble, fast
+   moves in critical positions. 7 of the last 50 games were lost on time.
+3. *Converting won positions*: positions from my games where I was ahead and didn't win, replayed against the
+   engine until converted. 12% of the last 50 games were lost after a lasting material lead.
+4. *Sunday review*: the weekly sheet filled in automatically, with a suggested focus for next week from the
+   journal and the plan's measures.
+5. *Pre-game warm-up*: five minutes before a serious game: the thinking routine plus three quick puzzles on my
+   most-missed motifs.
+
+**Step 4: timed to the plan**
+- Week 9 (Jan 19): choosing a White repertoire: pick a first move (the plan suggests 1.e4) and seed starter lines.
+- Week 13 (Feb 16): import over-the-board games from PGN (phase 4 asks for an OTB session).
+- Any time: install as a phone/tablet app for puzzles and drills away from the computer.
+
+**Not now:** more content (studies, eras, mini-games) until usage shows a gap.

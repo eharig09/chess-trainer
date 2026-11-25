@@ -836,3 +836,4 @@ button.link.pv-move.hovered { background: color-mix(in srgb, rgb(230, 143, 0) 20
 .warmup-done { max-width: 720px; }
 .warmup-card { margin: 0; }
 .warmup-card h3 { margin: 0 0 0.3rem; }
+.study-side > button.link { align-self: flex-start; }

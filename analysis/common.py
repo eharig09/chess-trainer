@@ -405,6 +405,12 @@ CREATE TABLE IF NOT EXISTS teaching_log (
     detail      TEXT,
     ts          TEXT DEFAULT (datetime('now'))
 );
+-- History track: my answer per unit to "what changed in chess thinking?"
+CREATE TABLE IF NOT EXISTS history_notes (
+    unit        TEXT PRIMARY KEY,
+    text        TEXT NOT NULL,
+    updated_at  TEXT DEFAULT (datetime('now'))
+);
 -- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
 CREATE TABLE IF NOT EXISTS analysis_lines (
     key        TEXT PRIMARY KEY,

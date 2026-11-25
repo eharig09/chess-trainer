@@ -414,6 +414,7 @@ function DueToday() {
     { n: q.journal, label: "journal cards due", href: "#/journal" },
     { n: q.endgames, label: "endgame tests due", href: "#/endgames" },
     { n: q.repertoire.black + q.repertoire.white, label: "repertoire lines to drill", href: "#/openings/repertoire" },
+    { n: q.history, label: "history session (every other week)", href: "#/history" },
   ];
   return (
     <div className="card">

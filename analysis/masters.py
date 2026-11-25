@@ -64,6 +64,10 @@ def fetch_theme(con, theme: str, per_start: int = 6) -> int:
 
 def game(con, gid: str) -> dict | None:
     r = con.execute("SELECT * FROM master_games WHERE id=?", (gid,)).fetchone()
+    if not r and gid.startswith("hist-"):     # history games are stored on first use
+        from analysis import history
+        history.seed(con)
+        r = con.execute("SELECT * FROM master_games WHERE id=?", (gid,)).fetchone()
     if not r:
         return None
     r = dict(r)
@@ -88,7 +92,7 @@ def game(con, gid: str) -> dict | None:
                 later.append(cur.copy())
         later = later or None
         notes = []
-        for t, x in move_notes(b, mv, ply, prev, later):
+        for t, x in ([] if gid.startswith("hist-") else move_notes(b, mv, ply, prev, later)):
             if t == "structure" and ("isolated" in x or "doubled" in x):
                 if x in seen_struct:
                     continue
@@ -98,6 +102,14 @@ def game(con, gid: str) -> dict | None:
                       "notes": [{"theme": t, "text": x} for t, x in notes]})
         b.push(mv)
         prev = mv
+    if gid.startswith("hist-"):             # history games: key moments, which side to guess, the era
+        from analysis import history
+        for ply, text in history.notes_for(gid).items():
+            if 1 <= ply <= len(moves):
+                moves[ply - 1]["notes"].insert(0, {"theme": "history", "text": text})
+        unit, g = history.GAME_BY_ID[gid]
+        r["guess"] = g["guess"]
+        r["history"] = {"unit": unit["key"], "unit_title": unit["title"], "why": g["why"]}
     start_ply = len(r["start_line"].split()) if r["start_line"] else 0
     r.update(moves=moves, start_ply=start_ply, result=pg.headers.get("Result"), event=pg.headers.get("Event"),
              date=pg.headers.get("Date"))

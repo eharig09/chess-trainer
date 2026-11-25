@@ -471,6 +471,8 @@ export interface ThemeAttemptResult {
 export interface MasterMove { ply: number; san: string; uci: string; fen_before: string; notes: { theme: string; text: string }[] }
 export interface MasterGame extends Omit<MasterGameRow, "best" | "finished"> {
   start_line: string; moves: MasterMove[]; start_ply: number; result: string; event: string; date: string;
+  /** History games: the side to guess and the era. */
+  guess?: Side; history?: { unit: string; unit_title: string; why: string };
 }
 export interface MasterGuess {
   exact: boolean; points: number; guess_san: string; master_san: string; diff: number | null;
@@ -590,7 +592,7 @@ export const api = {
     send<PuzzleAttemptResult>("POST", `/api/tactics/puzzle/${id}/attempt`, a),
   plan: () => get<PlanOverview>("/api/plan"),
   planQueue: () => get<{ tactics: number; endgames: number; journal: number; repertoire: Record<Side, number>;
-    unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[] }>("/api/plan/queue"),
+    unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[]; history: number }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),
   planMeasures: () => get<Record<"baseline" | "since_all" | "since_serious", PlanMeasures>>("/api/plan/measures"),

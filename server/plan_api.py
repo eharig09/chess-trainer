@@ -158,4 +158,15 @@ def plan_queue(con=Depends(db)):
         "journal": one("SELECT COUNT(*) FROM journal WHERE due IS NOT NULL AND due <= ?", today),
         "repertoire": rep_due,
         "unreviewed": unreviewed,
+        "history": _history_due(con, today),
     }
+
+
+def _history_due(con, today: str) -> int:
+    """1 when the every-other-week history session is due."""
+    from analysis import history
+    days = history.sessions_by_day(con)
+    if not days:
+        return 1
+    from datetime import date as _d
+    return int((_d.fromisoformat(today) - _d.fromisoformat(max(days))).days >= history.SESSION_EVERY_DAYS)

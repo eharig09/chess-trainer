@@ -12,9 +12,10 @@ const SquareTrainer = lazy(() => import("./features/squares/SquareTrainer").then
 const Tactics = lazy(() => import("./features/tactics/Tactics").then((m) => ({ default: m.Tactics })));
 const Think = lazy(() => import("./features/think/Think").then((m) => ({ default: m.Think })));
 const Teach = lazy(() => import("./features/teach/Teach").then((m) => ({ default: m.Teach })));
+const ChessHistory = lazy(() => import("./features/history/History").then((m) => ({ default: m.ChessHistory })));
 const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history";
 
 const NAV: { id: Route; label: string; group: string }[] = [
   { id: "plan", label: "My plan", group: "" },
@@ -26,6 +27,7 @@ const NAV: { id: Route; label: string; group: string }[] = [
   { id: "squares", label: "Squares", group: "Train" },
   { id: "openings", label: "Openings", group: "Study" },
   { id: "themes", label: "Positional themes", group: "Study" },
+  { id: "history", label: "Chess history", group: "Study" },
   { id: "teach", label: "Teaching", group: "Teach" },
   { id: "overview", label: "Overview", group: "Stats" },
 ];
@@ -97,6 +99,7 @@ export default function App() {
           {route === "themes" && <Themes />}
           {route === "endgames" && <Endgames />}
           {route === "teach" && <Teach />}
+          {route === "history" && <ChessHistory />}
           </Suspense>
         </main>
       </div>

@@ -4,7 +4,7 @@ import { api, type MasterGame, type MasterGuess, type Side } from "../../api";
 import { PieceBoard } from "../../components/PieceBoard";
 
 const label = (ply: number, san: string) => `${Math.ceil(ply / 2)}${ply % 2 ? "." : "..."}${san}`;
-const THEME_NAME: Record<string, string> = { activity: "Activity", structure: "Structure", exchanges: "Exchanges", plans: "Plans" };
+const THEME_NAME: Record<string, string> = { activity: "Activity", structure: "Structure", exchanges: "Exchanges", plans: "Plans", history: "Key moment" };
 const MIN_GUESSES = 20;
 
 export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
@@ -25,7 +25,7 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
   }, [cur]);
 
   useEffect(() => {
-    api.masterGame(id).then((x) => { setG(x); setCur(x.start_ply); }).catch(() => setError("Couldn't load this game from Lichess."));
+    api.masterGame(id).then((x) => { setG(x); setCur(x.start_ply); if (x.guess) setSide(x.guess); }).catch(() => setError("Couldn't load this game from Lichess."));
   }, [id]);
 
   const n = g?.moves.length ?? 0;
@@ -104,12 +104,15 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
         </div>
 
         <aside className="study-side">
+          {g.history && (
+            <p className="hint small"><strong>{g.history.unit_title}.</strong> {g.history.why}</p>
+          )}
           <div className="tiles compact">
             <div className="tile"><span className="tile-num">{log.length ? Math.round((100 * points) / (2 * log.length)) : 0}%</span>
               <span className="tile-label">score ({points}/{2 * log.length})</span></div>
             <div className="tile"><span className="tile-num">{exact}</span><span className="tile-label">exact guesses</span></div>
             <div className="tile"><span className="tile-num">{log.length}</span>
-              <span className="tile-label">{log.length >= MIN_GUESSES ? "✓ counts for your plan" : `of ${MIN_GUESSES} to count`}</span></div>
+              <span className="tile-label">{log.length >= MIN_GUESSES ? "✓ counts for your plan" : `of ${MIN_GUESSES} to count (or finish the game)`}</span></div>
           </div>
 
           <div className="card game-moves" ref={movesRef}>
@@ -129,7 +132,7 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
               <span>{saved?.counted ? "Saved, and counted as a master game on your plan." : "Saved."}</span>
               <div className="row">
                 <NextGameButton current={g.id} theme={g.theme} />
-                <button onClick={onExit}>Back to themes</button>
+                <button onClick={onExit}>{g.history ? "Back to history" : "Back to themes"}</button>
               </div>
             </div>
           ) : myTurn ? (
@@ -155,8 +158,10 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
           )}
 
           <div className="card notes-card">
-            <h3>Theme notes</h3>
-            {recentNotes.length === 0 ? <p className="small muted">Notes on piece activity, pawn structure and exchanges appear as the moves are played.</p> : (
+            <h3>{g.history ? "Key moments" : "Theme notes"}</h3>
+            {recentNotes.length === 0 ? <p className="small muted">{g.history
+              ? "Notes on the famous moments appear once each move is played."
+              : "Notes on piece activity, pawn structure and exchanges appear as the moves are played."}</p> : (
               <ul className="notes">
                 {recentNotes.map((m) => (
                   <li key={m.ply}><strong>{label(m.ply, m.san)}</strong>{" "}
@@ -176,6 +181,15 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
 function NextGameButton({ current, theme }: { current: string; theme: string }) {
   const [nextId, setNextId] = useState<string | null | undefined>(undefined);
   useEffect(() => {
+    if (theme.startsWith("history-")) {     // history: the next game not studied yet, this unit first
+      fetch("/api/history").then((r) => r.json()).then((d: { units: { key: string; games: { id: string; studied: boolean }[] }[] }) => {
+        const all = d.units.flatMap((u) => u.games);
+        const i = all.findIndex((x) => x.id === current);
+        const after = [...all.slice(i + 1), ...all.slice(0, Math.max(0, i))];
+        setNextId((after.find((x) => !x.studied) ?? null)?.id ?? null);
+      }).catch(() => setNextId(null));
+      return;
+    }
     api.themes().then((d) => {
       const list = d.themes.find((t) => t.id === theme)?.masters ?? [];
       const i = list.findIndex((m) => m.id === current);
@@ -184,5 +198,5 @@ function NextGameButton({ current, theme }: { current: string; theme: string }) 
     }).catch(() => setNextId(null));
   }, [current, theme]);
   if (!nextId) return null;
-  return <a className="button primary" href={`#/themes/master/${nextId}`}>Next game</a>;
+  return <a className="button primary" href={theme.startsWith("history-") ? `#/history/game/${nextId}` : `#/themes/master/${nextId}`}>Next game</a>;
 }

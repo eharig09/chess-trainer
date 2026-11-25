@@ -430,6 +430,23 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - play from a finished opening (my repertoire lines and the Caro-Kann/Slav master starts) and play without queens: against Stockfish at five strength levels (skill 0–20), or two players on one board
 - *Plan*: "Ten-minute lesson prepared" now counts lessons built (with at least one position) or taught that week; day 7 of the first week links to Teaching.
 
+**Built: history track (2026-11-24)** (`analysis/history.py`, `server/history_api.py`, `web/src/features/history/`)
+- The plan's seven units as a timeline:
+  - each has a short era summary, "what changed in chess thinking", famous games, and a written answer to the unit's question
+  - the current unit opens first
+- 18 famous games, played as guess-the-move with the winner's side preselected:
+  - from Castellví–Vinyoles 1475 and Greco through Anderssen, Morphy, Steinitz, Lasker, Capablanca, Nimzowitsch, Réti, Botvinnik, Spassky, Fischer, Karpov, Kasparov, Deep Blue and Carlsen–Ernst
+  - three are Caro-Kanns, the repertoire opening
+  - they are stored as master games, so the same player, engine scoring and plan counting apply
+  - each game has hand-written key-moment notes, checked to sit on the right moves
+- Move lists verified:
+  - legality, and the expected mates
+  - the Lichess masters database for three games
+  - published scores (Wikipedia, the Hastings 1895 archive, Exeter CC) for six more
+  - Capablanca–Tartakower is only partly checked: moves 34–52 against ChessBase
+- Every other week (14 days since the last history game or answer), "history session" shows in Due today on My plan.
+- Fix in passing: positional notes on master games credited a pawn weakness to the move *before* the one that created it (the check compared against positions two and four plies later). They now require the weakness right after the move as well.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
@@ -445,4 +462,4 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 5. ~~**Positional themes (weeks 5–8).**~~ Built (see above). Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
 6. ~~**Repertoire workflow (weeks 9–12).**~~ Built (see above). Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
 7. ~~**Teaching toolkit.**~~ Built (see above). A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
-8. **History track.** Seven units, each with famous games played as "guess the move".
+8. ~~**History track.**~~ Built (see above). Seven units, each with famous games played as "guess the move".

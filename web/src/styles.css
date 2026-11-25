@@ -733,3 +733,25 @@ button.link.pv-move:hover { background: var(--accent-soft); color: var(--accent)
 .talk-step { max-width: 720px; margin: 1rem auto; }
 .talk-step .teach-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem 1.4rem; box-shadow: var(--shadow); }
 .finish-card { max-width: 640px; }
+
+/* ---------- history track */
+.history-due { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 0.55rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.history-due.due { border-color: var(--accent); background: var(--accent-soft); }
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.era { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.era.current { border-color: var(--accent); }
+.era-head { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 0.8rem; align-items: center; text-align: left; border: 0; border-radius: 0; padding: 0.75rem 1rem; background: none; }
+.era-no { width: 2rem; height: 2rem; border-radius: 99px; display: grid; place-items: center; font-weight: 700; background: var(--bg); border: 1px solid var(--line); }
+.era.current .era-no { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.era.done .era-no { background: color-mix(in srgb, var(--good) 15%, var(--surface)); color: var(--good); border-color: var(--good); }
+.era-title { display: flex; flex-direction: column; gap: 1px; }
+.era-status { white-space: nowrap; }
+.era-body { padding: 0 1.1rem 1rem 3.8rem; }
+.era-body > p:first-child { margin-top: 0; line-height: 1.55; }
+.era-body h3 { margin: 1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.hgames { display: flex; flex-direction: column; gap: 0.5rem; }
+.hgame { display: flex; justify-content: space-between; gap: 1rem; align-items: center; flex-wrap: wrap; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.hgame.studied { border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.hgame-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.hgame-side { display: flex; align-items: center; gap: 0.6rem; }
+@media (max-width: 720px) { .era-body { padding-left: 1rem; } }

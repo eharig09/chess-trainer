@@ -184,8 +184,9 @@ def move_notes(b: chess.Board, mv: chess.Move, ply: int, prev: chess.Move | None
         out.append(("activity", f"Develops the {NAME[p.piece_type]}."))
     if is_break(b, mv) and not (prev and b.is_capture(mv) and prev.to_square == mv.to_square):
         out.append(("structure", f"Pawn break: {b.san(mv)} challenges the pawn chain."))
-    # pawn weaknesses, judged once the position settles (two plies later) so mid-trade states don't count
-    checks_at = later or [after]
+    # pawn weaknesses: created by this move (present right after it) and still there once the position settles
+    # (two and four plies later), so mid-trade states don't count and later moves don't get credited here
+    checks_at = [after, *(later or [])]
     for c in (chess.WHITE, chess.BLACK):
         iso0, dbl0 = weakness_files(b, c)
         if not (b.is_capture(mv) or p.piece_type == chess.PAWN):

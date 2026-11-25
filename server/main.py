@@ -25,6 +25,7 @@ from server.drills_api import router as drills_router
 from server.themes_api import router as themes_router
 from server.repertoire_api import router as repertoire_router
 from server.teaching_api import router as teaching_router
+from server.history_api import router as history_router
 from analysis.teaching import close_play_engine
 
 @asynccontextmanager
@@ -45,6 +46,7 @@ app.include_router(lines_router)
 app.include_router(drills_router)
 app.include_router(themes_router)
 app.include_router(teaching_router)
+app.include_router(history_router)
 
 
 # ---------------------------------------------------------------- meta / filters

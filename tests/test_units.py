@@ -144,3 +144,42 @@ def test_sacrifices_and_trades():
     assert rv._gave_material(start, chess.Move.from_uci("d1g4"), line("c8g4", "g1f3", "g4f3", "g2f3"))
     # too short a line to judge: not called a sacrifice
     assert not rv._gave_material(start, chess.Move.from_uci("d1g4"), line("c8g4", "g1f3"))
+
+
+def test_practice_mastery_and_reviews():
+    from datetime import date, timedelta
+    from analysis import practice
+    con = sqlite3.connect(":memory:")
+    practice.ensure(con)
+    d0 = date(2026, 12, 1)
+    # 7 clean of 9: not yet (needs 10 attempts and 8 clean)
+    for ok in [1, 1, 0, 1, 1, 1, 0, 1, 1]:
+        st = practice.record(con, "eg:square", None, bool(ok), today=d0)
+    assert not st["mastered"] and st["clean"] == 7
+    st = practice.record(con, "eg:square", None, True, today=d0)
+    assert st["event"] == "mastered" and st["mastered"] and st["next_review"] == (d0 + timedelta(days=7)).isoformat()
+    # review due a week later: 2 of 3 clean keeps it, and the next review is further out
+    d1 = d0 + timedelta(days=7)
+    assert practice.status(con, "eg:square", d1)["review_due"]
+    assert practice.due_keys(con, "eg:", d1) == ["eg:square"]
+    for ok in (True, False):
+        practice.record(con, "eg:square", None, ok, today=d1)
+    st = practice.record(con, "eg:square", None, True, today=d1)
+    assert st["event"] == "kept" and st["mastered"] and st["next_review"] == (d1 + timedelta(days=21)).isoformat()
+    # next review missed (1 of 3): back to practising
+    d2 = d1 + timedelta(days=21)
+    for ok in (False, True):
+        practice.record(con, "eg:square", None, ok, today=d2)
+    st = practice.record(con, "eg:square", None, False, today=d2)
+    assert st["event"] == "lost" and not st["mastered"] and st["state"] == "practising"
+
+
+def test_library_rating_moves_with_results():
+    from analysis import puzzle_library as lib
+    con = sqlite3.connect(":memory:")
+    lib.ensure(con)
+    start = lib.rating(con, 1500)["rating"]
+    up = lib.update_rating(con, 1500, True, 1500)
+    assert up["rating"] > start and up["change"] > 0
+    down = lib.update_rating(con, 1200, False, 1500)
+    assert down["change"] < 0

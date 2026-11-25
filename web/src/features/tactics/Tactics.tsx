@@ -3,6 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Meta, type MissRate, type TacticsMode, type TacticsOverview } from "../../api";
 import { FilterBar, useFilterKey, useFilters } from "../../filters";
 import { Trainer } from "./Trainer";
+import { LibrarySession } from "../practice/LibrarySession";
+import { LibrarySets } from "../practice/SetCards";
+import type { LibSet } from "../../api";
 import { InlineLoading } from "../../components/Loading";
 
 type Run = { mode: TacticsMode; motif: string | null };
@@ -23,6 +26,9 @@ export function Tactics({ meta }: { meta: Meta | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fkey]);
   useEffect(() => { load(); }, [load]);
+
+  const libTheme = sub === "library" ? window.location.hash.split("/")[3] : null;
+  if (libTheme) return <LibrarySession key={libTheme} theme={libTheme} back="#/tactics" backLabel="Tactics" />;
 
   if (run && ov) {
     return <Trainer key={`${run.mode}-${run.motif}`} mode={run.mode} motif={run.motif} guessable={ov.guessable}
@@ -45,7 +51,28 @@ export function Tactics({ meta }: { meta: Meta | null }) {
         </div>
       </header>
       {error && <p className="callout">Couldn't load tactics. Is the API running?</p>}
-      {!ov ? <InlineLoading label="Loading…" /> : tab === "train" ? <Start ov={ov} onStart={setRun} /> : <Report ov={ov} meta={meta} onTrain={(m) => setRun({ mode: "motif", motif: m })} />}
+      {!ov ? <InlineLoading label="Loading…" /> : tab === "train" ? <><Start ov={ov} onStart={setRun} /><Library /></> : <Report ov={ov} meta={meta} onTrain={(m) => setRun({ mode: "motif", motif: m })} />}
+    </section>
+  );
+}
+
+/** The puzzle library by theme, with mastery per theme. */
+function Library() {
+  const [d, setD] = useState<{ sets: LibSet[]; rating: { rating: number; games: number }; total: number } | null>(null);
+  useEffect(() => { api.practiceLibrary("tactics").then(setD).catch(() => setD(null)); }, []);
+  if (!d || !d.total) return null;
+  const byState = [...d.sets].sort((a, b) => Number(b.status.review_due) - Number(a.status.review_due));
+  return (
+    <section className="card library-card">
+      <div className="card-head">
+        <h2>Puzzle library by theme</h2>
+        <span className="lib-rating" title="Your library rating: puzzles are picked near it and it moves with every puzzle">
+          Library rating {d.rating.rating}{d.rating.games ? <span className="muted small"> · {d.rating.games} puzzles</span> : null}
+        </span>
+      </div>
+      <p className="small muted">{d.total.toLocaleString()} puzzles from the Lichess puzzle database. Practise one theme at a time;
+        a theme is mastered at 8 solved out of the last 10, then comes back for short reviews.</p>
+      <LibrarySets sets={byState} hrefFor={(id) => `#/tactics/library/${id}`} />
     </section>
   );
 }

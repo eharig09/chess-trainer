@@ -10,3 +10,7 @@ web/dist/
 data/engine.lock
 data/backups/
 .claude/settings.local.json
+
+# Lichess puzzle database (300 MB download, imported into trainer.db)
+data/raw/*.zst
+data/raw/*.csv

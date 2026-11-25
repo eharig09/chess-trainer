@@ -704,3 +704,48 @@ button.mode-opt.on svg { color: var(--accent); }
 button.q-count { border: 0; background: none; padding: 0.05rem 0.55rem; border-radius: 6px; font-weight: 800; font-size: 0.95rem; }
 button.q-count:hover:not(:disabled) { background: var(--surface-2); text-decoration: underline; }
 .move-quality p { margin: 0.4rem 0 0; }
+
+/* ---------- practice sets and mastery */
+.section-head-row { display: flex; align-items: baseline; gap: 0.4rem 0.9rem; flex-wrap: wrap; margin: 0.4rem 0 0.75rem; }
+.section-head-row h2 { margin: 0; }
+.set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; }
+a.set-card {
+  display: flex; flex-direction: column; gap: 0.45rem; padding: 0.85rem 0.95rem; text-decoration: none; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s var(--ease);
+}
+a.set-card:hover { border-color: var(--accent-line); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
+a.set-card.state-mastered { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
+a.set-card.state-review { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.set-title { display: flex; align-items: center; gap: 0.5rem; font-weight: 650; }
+.set-no { width: 1.45rem; height: 1.45rem; border-radius: 99px; display: grid; place-items: center; flex: none;
+  font-size: 0.75rem; font-weight: 700; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
+.state-mastered .set-no { background: var(--good-soft); color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, var(--line)); }
+.set-about { line-height: 1.35; }
+.mastery { display: flex; flex-direction: column; gap: 0.35rem; margin-top: auto; }
+.mastery-top { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.mastery-top .badge svg { margin-right: 1px; }
+.mastery-text { font-size: 0.76rem; }
+.mastery-track { position: relative; height: 6px; border-radius: 99px; background: var(--bg-sunken); }
+.mastery-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--accent); transition: width 0.4s var(--ease); }
+.is-mastered .mastery-fill { background: var(--good); }
+.mastery-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink-2); opacity: 0.5; }
+.mastery-dots { display: flex; align-items: center; gap: 4px; }
+.mdot { width: 10px; height: 10px; border-radius: 3px; background: var(--bg-sunken); border: 1px solid var(--line); }
+.mdot.ok { background: var(--good); border-color: var(--good); }
+.mdot.miss { background: color-mix(in srgb, var(--bad) 75%, var(--surface)); border-color: transparent; }
+.mastery-dots .small { margin-left: 0.4rem; font-size: 0.7rem; }
+.drill-mastery { min-width: 280px; max-width: 360px; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.drill-steps { display: flex; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
+.drill-steps li { font-size: 0.76rem; font-weight: 600; padding: 0.15rem 0.6rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.drill-steps li.on { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
+.drill-steps li.done { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, var(--line)); background: var(--good-soft); }
+.drill-log { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.35rem; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.drill-log li.mine { font-weight: 650; }
+.drill-log li.theirs { color: var(--muted); }
+.drill-log li.bad { color: var(--bad); text-decoration: underline wavy; }
+.auto-next { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.2rem; }
+.auto-next button svg { margin-right: 0.2rem; }
+.mastered-note { font-weight: 650; color: var(--good); }
+.lib-rating { font-size: 0.85rem; font-weight: 650; padding: 0.15rem 0.6rem; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; }
+.library-card { margin-top: 1rem; }

@@ -396,3 +396,82 @@ def variant(con, family: str, seed: int | None = None) -> str | None:
             if (goal == "win" and out == "win") or (goal == "draw" and out == "draw"):
                 return _store(con, family, "play", b.fen(), goal, {})
     return None
+
+
+# ---------------------------------------------------------------------------------------- drill topics
+# The endgame path, in the plan's order. "judge": first say what the result is, then play it out.
+TOPICS = [
+    {"id": "square", "family": "square", "title": "The square of the pawn", "judge": True,
+     "about": "Can the king catch the pawn? Count the square, then prove it."},
+    {"id": "kp", "family": "kp", "title": "King and pawn vs king", "judge": True,
+     "about": "Key squares and the opposition: win it as the attacker, hold it as the defender."},
+    {"id": "rookpawn", "family": "rookpawn", "title": "The rook's pawn", "judge": True,
+     "about": "The corner draw: when a rook's pawn wins and when the defender gets there first."},
+    {"id": "race", "family": "race", "title": "Pawn races", "judge": True,
+     "about": "Both sides queen: count the moves, watch for checks and skewers."},
+    {"id": "qp", "family": "qp", "title": "Queen vs pawn on the 7th", "judge": True,
+     "about": "Which pawns the queen beats alone, and when the stalemate trick saves the defender."},
+    {"id": "mate_kq", "family": "mate_kq", "title": "Mate with king and queen", "judge": False,
+     "about": "Box the king in, bring your own king, mate. No stalemates."},
+    {"id": "mate_kr", "family": "mate_kr", "title": "Mate with king and rook", "judge": False,
+     "about": "Cut the king off and walk it to the edge with your king's help."},
+    {"id": "qpawns", "family": "qpawns", "title": "Queen against pawns", "judge": False,
+     "about": "Stop the pawns with checks and pins, then win them."},
+    {"id": "lucena", "family": "lucena", "title": "The Lucena position", "judge": False,
+     "about": "Build the bridge and promote."},
+    {"id": "philidor", "family": "philidor", "title": "The Philidor defence", "judge": False,
+     "about": "Rook on the third rank, then check from behind: hold the draw."},
+]
+TOPIC = {t["id"]: t for t in TOPICS}
+RACE_OPTIONS = ["White wins", "Draw", "Black wins"]
+
+
+def outcome_quiz(con, family: str, seed: int | None = None) -> dict | None:
+    """A "who wins?" question for families without a special rule (pawn races): then play the side with a task."""
+    rng = random.Random(seed)
+    want = rng.choice(RACE_OPTIONS)
+    fallback = None
+    for _ in range(24):
+        b = gen_board(family, rng)
+        if b is None:
+            continue
+        out = _probe_outcome(con, b)
+        if out is None:
+            continue
+        mover = b.turn
+        winner = None if out == "draw" else (mover if out == "win" else (not mover))
+        answer = "Draw" if winner is None else f"{_side(winner)} wins"
+        task = mover if winner is None else winner
+        play = _start_for(con, b, task)
+        if play is None or play.is_game_over():
+            continue
+        cand = (b, answer, task, winner)
+        if answer == want:
+            fallback = cand
+            break
+        fallback = fallback or cand
+    if not fallback:
+        return None
+    b, answer, task, winner = fallback
+    play = _start_for(con, b, task)
+    goal = "draw" if winner is None else "win"
+    explanation = ("Count the moves each pawn needs to queen, remembering who moves first. Then look past the "
+                   "promotion: a queen that arrives with check, or that skewers the other king to its new queen, "
+                   "decides the race. ") + (f"Here {answer.lower()}." if winner is not None else "Here neither side can force a win.")
+    study_id = _store(con, family, "play", play.fen(), goal,
+                      {"from_quiz": True, "task_side": "white" if task == chess.WHITE else "black"})
+    qid = _store(con, family, "quiz", b.fen(), answer.lower(),
+                 {"question": f"{_side(b.turn)} to move. With best play, what's the result?", "answer": answer,
+                  "explanation": explanation, "zone": [], "play_id": study_id, "task_goal": goal})
+    return {"id": qid, "family": family, "fen": b.fen(), "question": f"{_side(b.turn)} to move. With best play, what's the result?",
+            "options": RACE_OPTIONS, "title": FAMILIES[family]["title"]}
+
+
+def drill_item(con, topic: str, seed: int | None = None) -> dict | None:
+    """The next position for a topic: a question to judge (then play it out), or a position to play."""
+    t = TOPIC[topic]
+    if t["judge"]:
+        q = quiz(con, t["family"], seed) if t["family"] in QUIZ_FAMILIES else outcome_quiz(con, t["family"], seed)
+        return {"topic": topic, "kind": "judge", **q} if q else None
+    sid = variant(con, t["family"], seed)
+    return {"topic": topic, "kind": "play", "study_id": sid} if sid else None

@@ -449,6 +449,8 @@ def connect(path: Path = DB_PATH, *, schema: bool = True, check_same_thread: boo
         con.executescript(SCHEMA)
         _migrate(con)
         _migrate_reviews(con)
+        from analysis import practice, puzzle_library   # practice sets, mastery and the puzzle library
+        con.executescript(practice.SCHEMA + puzzle_library.SCHEMA)
     return con
 
 

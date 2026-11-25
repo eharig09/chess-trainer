@@ -54,7 +54,10 @@ export function Today() {
       const j = await api.journal();
       setCards(j.entries.filter((e) => e.is_due));
     }
-    if (s.key === "endgames" && s.study_id) { window.location.hash = `#/endgames/study/${encodeURIComponent(s.study_id)}?mode=test`; return; }
+    if (s.key === "endgames") {
+      window.location.hash = s.study_id ? `#/endgames/study/${encodeURIComponent(s.study_id)}?mode=test` : "#/endgames";
+      return;
+    }
     if (s.key === "review" && s.game) { window.location.hash = `#/games/${s.game.id}`; return; }
     if (s.key === "weekly") {
       window.location.hash = "#/plan?tab=review";

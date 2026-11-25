@@ -215,9 +215,18 @@ def plan_queue(con=Depends(db)):
     unreviewed = [dict(r) for r in con.execute(
         f"""SELECT g.id, g.date, g.opponent, g.my_color, g.result FROM games g LEFT JOIN game_reviews r ON r.game_id = g.id
             WHERE {SERIOUS_SQL} AND g.date >= ? AND (r.status IS NULL OR r.status != 'done') ORDER BY g.date DESC""", (since,))]
+    # practice sets (endgame drill topics, puzzle-library themes) whose mastery review is due
+    from analysis import practice
+    from analysis.puzzle_library import ENDGAME_SETS
+    practice.ensure(con)
+    due_sets = practice.due_keys(con)
+    eg_lib = {f"lib:{k}" for k, _ in ENDGAME_SETS}
+    eg_due = [k for k in due_sets if k.startswith("eg:") or k in eg_lib]
+    tac_due = [k for k in due_sets if k.startswith("lib:") and k not in eg_lib]
     return {
-        "tactics": one("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", today),
-        "endgames": one("SELECT COUNT(*) FROM endgame_review WHERE due <= ?", today),
+        "tactics": one("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", today) + len(tac_due),
+        "endgames": one("SELECT COUNT(*) FROM endgame_review WHERE due <= ?", today) + len(eg_due),
+        "practice_due": due_sets,
         "journal": one("SELECT COUNT(*) FROM journal WHERE due IS NOT NULL AND due <= ?", today),
         "repertoire": rep_due,
         "unreviewed": unreviewed,

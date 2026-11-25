@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react";
-import { api, type EndgameBook, type QuizFamily, type StudySummary } from "../../api";
+import { api, type DrillTopic, type EndgameBook, type LibSet, type StudySummary } from "../../api";
+import { Drill } from "./Drill";
+import { LibrarySession } from "../practice/LibrarySession";
+import { LibrarySets, SetCard } from "../practice/SetCards";
 import { Quiz } from "./Quiz";
 import { StudyPlayer } from "./StudyPlayer";
 
 // URL: #/endgames | #/endgames/book/<id> | #/endgames/study/<id>?mode=train|test
 type View = { kind: "shelf" } | { kind: "book"; id: string } | { kind: "study"; id: string; mode: "train" | "test" }
-  | { kind: "quiz"; id: string };
+  | { kind: "quiz"; id: string } | { kind: "drill"; id: string } | { kind: "puzzles"; id: string };
 
 function parseHash(): View {
   const [path, query = ""] = window.location.hash.replace(/^#\/endgames\/?/, "").split("?");
   const [kind, id] = path.split("/");
   if (kind === "book" && id) return { kind: "book", id: decodeURIComponent(id) };
   if (kind === "quiz") return { kind: "quiz", id: id || "any" };
+  if (kind === "drill" && id) return { kind: "drill", id };
+  if (kind === "puzzles" && id) return { kind: "puzzles", id };
   if (kind === "study" && id)
     return { kind: "study", id: decodeURIComponent(id), mode: new URLSearchParams(query).get("mode") === "test" ? "test" : "train" };
   return { kind: "shelf" };
@@ -21,6 +26,7 @@ export const goTo = {
   shelf: () => (window.location.hash = "#/endgames"),
   book: (id: string) => (window.location.hash = `#/endgames/book/${encodeURIComponent(id)}`),
   quiz: (family: string) => (window.location.hash = `#/endgames/quiz/${family}`),
+  drill: (topic: string) => (window.location.hash = `#/endgames/drill/${topic}`),
   study: (id: string, mode: "train" | "test") =>
     (window.location.hash = `#/endgames/study/${encodeURIComponent(id)}?mode=${mode}`),
 };
@@ -45,7 +51,7 @@ export function Endgames() {
   const [view, setView] = useState<View>(parseHash);
   const [books, setBooks] = useState<EndgameBook[] | null>(null);
   const [error, setError] = useState(false);
-  const [families, setFamilies] = useState<QuizFamily[]>([]);
+  const [practice, setPractice] = useState<{ topics: DrillTopic[]; puzzles: LibSet[] } | null>(null);
 
   useEffect(() => {
     const on = () => setView(parseHash());
@@ -53,14 +59,16 @@ export function Endgames() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   useEffect(() => {
-    if (view.kind !== "study" && view.kind !== "quiz") {
+    if (view.kind === "shelf" || view.kind === "book") {
       api.endgameBooks().then(setBooks).catch(() => setError(true));
-      api.quizFamilies().then(setFamilies).catch(() => setFamilies([]));
+      api.practiceEndgames().then(setPractice).catch(() => setPractice(null));
     }
   }, [view]);
 
   if (view.kind === "study") return <StudyPlayer key={`${view.id}-${view.mode}`} studyId={view.id} mode={view.mode} />;
   if (view.kind === "quiz") return <Quiz key={view.id} family={view.id} />;
+  if (view.kind === "drill") return <Drill key={view.id} topic={view.id} />;
+  if (view.kind === "puzzles") return <LibrarySession key={view.id} theme={view.id} back="#/endgames" backLabel="Endgames" />;
 
   const all = (books ?? []).flatMap((b) => b.studies);
   const due = all.filter((s) => s.due);
@@ -71,8 +79,9 @@ export function Endgames() {
         <div>
           <h1>Endgames</h1>
           <p className="muted">
-            Study books with a coach: <strong>Train</strong> with hints and move-by-move feedback, then{" "}
-            <strong>Test</strong> yourself without help. Passed tests come back at growing intervals.
+            Work down <strong>the endgame path</strong>: judge each position, then play it out against perfect defence,
+            until each topic is mastered. Then sharpen it with <strong>endgame puzzles</strong>, and use the{" "}
+            <strong>study books</strong> for the classic positions.
           </p>
         </div>
         {view.kind === "book" && <button className="back-btn" onClick={goTo.shelf}>← All books</button>}
@@ -87,21 +96,30 @@ export function Endgames() {
               <div className="study-list">{due.map((s) => <StudyRow key={s.id} s={s} />)}</div>
             </section>
           )}
-          <section className="quiz-box">
-            <div className="row spread">
-              <h2>Can it be done? <span className="muted small">random positions, checked with the tablebase</span></h2>
-              <button className="primary" onClick={() => goTo.quiz("any")}>Mixed quiz</button>
-            </div>
-            <div className="mode-grid">
-              {families.map((f) => (
-                <button key={f.id} className="card mode quiz-card" onClick={() => goTo.quiz(f.id)}>
-                  <strong>{f.title}</strong>
-                  <span className="small muted">{f.question}</span>
-                  <span className="small">{f.n ? `${f.ok}/${f.n} right` : "Not tried yet"}</span>
-                </button>
-              ))}
-            </div>
-          </section>
+          {practice && (
+            <section className="quiz-box">
+              <div className="section-head-row">
+                <h2>The endgame path</h2>
+                <span className="small muted">Judge each position, then play it out against perfect defence. A topic is mastered
+                  at 8 clean out of the last 10.</span>
+              </div>
+              <div className="set-grid">
+                {practice.topics.map((t, i) => (
+                  <SetCard key={t.id} n={i + 1} title={t.title} about={t.about} s={t.status} href={`#/endgames/drill/${t.id}`} />
+                ))}
+              </div>
+            </section>
+          )}
+          {practice && practice.puzzles.some((x) => x.count > 0) && (
+            <section className="quiz-box">
+              <div className="section-head-row">
+                <h2>Endgame puzzles</h2>
+                <span className="small muted">From the Lichess puzzle database: find the winning (or saving) line.</span>
+              </div>
+              <LibrarySets sets={practice.puzzles} hrefFor={(id) => `#/endgames/puzzles/${id}`} />
+            </section>
+          )}
+          <div className="section-head-row"><h2>Study books</h2><span className="small muted">Classic positions with a coach: train, then test.</span></div>
           <div className="shelf">
             {books.map((b) => {
               const mastered = b.studies.filter((s) => s.mastered).length;

@@ -1,3 +1,4 @@
 chess>=1.11
 fastapi>=0.115
 uvicorn[standard]>=0.30
+zstandard>=0.22

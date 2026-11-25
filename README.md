@@ -63,6 +63,16 @@ Restart the server. The opening explorer and suggestions will then show how 1200
 with each move (blitz + rapid). Responses are cached in the database, so each position is fetched once.
 Without a token, suggestions use the engine and your own games only.
 
+## Puzzle library (Lichess puzzle database)
+
+Endgame puzzles and the tactics themes come from the Lichess puzzle database (public domain, CC0). To (re)build
+the library: download https://database.lichess.org/lichess_db_puzzle.csv.zst (about 300 MB) to `data/raw/`, then
+
+    .venv\Scripts\python -m analysis.puzzle_library data/raw/lichess_db_puzzle.csv.zst
+
+It keeps a balanced selection (well-rated, often-played puzzles, up to 400 per theme and 200-point band, about
+87,000 in all). The download itself isn't needed afterwards and is ignored by git.
+
 ## Backups
 Everything you write in the app (reviews, journal, notes, lessons, attempts) is in `data/trainer.db`. The server
 backs it up once a day to `data/backups/` (the newest 14 are kept); the Overview page shows the latest backup and

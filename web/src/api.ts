@@ -297,6 +297,24 @@ export interface Activity {
   labels: Record<string, string>;
   days: { date: string; total: number; kinds: Record<string, number> }[];
 }
+// ---------------------------------------------------------------- practice sets and mastery
+export interface MasteryStatus {
+  key: string; attempts: number; recent: number; clean: number; need: number; window: number; progress: number;
+  mastered: boolean; mastered_at: string | null; review_due: boolean; next_review: string | null;
+  review: { done: number; size: number; pass: number } | null;
+  state: "new" | "practising" | "mastered" | "review"; streak: number; recent_list: number[];
+  event?: "mastered" | "kept" | "lost" | null;
+}
+export interface DrillTopic { id: string; family: string; title: string; judge: boolean; about: string; status: MasteryStatus }
+export interface LibSet { id: string; title: string; count: number; status: MasteryStatus }
+export interface DrillItem {
+  topic: string; kind: "judge" | "play"; status: MasteryStatus;
+  id?: string; fen?: string; question?: string; options?: string[]; title?: string; family?: string; study_id?: string;
+}
+export interface LibPuzzle {
+  id: string; fen: string; moves: string[]; rating: number; themes: string[]; game_url: string | null; opening: string | null;
+  set: string; set_title: string; my_rating: number; status: MasteryStatus;
+}
 export interface PlanMeasures {
   games: number; label: string; from?: string; to?: string; score?: number; lost_on_time_pct?: number;
   lost_after_material_lead_pct?: number; endgames_reached_pct?: number; blunders_per_game?: number | null;
@@ -616,6 +634,15 @@ export const api = {
     unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[]; history: number }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   activity: () => get<Activity>("/api/activity"),
+  practiceEndgames: () => get<{ topics: DrillTopic[]; puzzles: LibSet[]; rating: { rating: number; games: number }; rule: { window: number; need: number } }>("/api/practice/endgames"),
+  practiceEndgameNext: (topic: string) => get<DrillItem>(`/api/practice/endgames/${topic}/next`),
+  practiceEndgameResult: (topic: string, b: { item_id: string | null; judged: boolean | null; played: boolean | null; seconds: number }) =>
+    send<MasteryStatus>("POST", `/api/practice/endgames/${topic}/result`, b),
+  practiceLibrary: (group: "tactics" | "endgame") =>
+    get<{ sets: LibSet[]; rating: { rating: number; games: number }; total: number; rule: { window: number; need: number } }>(`/api/practice/library?group=${group}`),
+  practiceLibraryNext: (theme: string) => get<LibPuzzle>(`/api/practice/library/${theme}/next`),
+  practiceLibraryResult: (pid: string, b: { theme: string; solved: boolean; seconds: number }) =>
+    send<MasteryStatus & { my_rating: number; rating_change: number }>("POST", `/api/practice/library/${pid}/result`, b),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),
   planMeasures: () => get<Record<"baseline" | "since_all" | "since_serious", PlanMeasures>>("/api/plan/measures"),
   planCheck: (key: string, done: boolean, note?: string) => send<{ ok: boolean }>("POST", "/api/plan/check", { key, done, note }),

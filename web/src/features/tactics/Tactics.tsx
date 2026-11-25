@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Meta, type MissRate, type TacticsMode, type TacticsOverview } from "../../api";
 import { FilterBar, useFilterKey, useFilters } from "../../filters";
 import { Trainer } from "./Trainer";
+import { InlineLoading } from "../../components/Loading";
 
 type Run = { mode: TacticsMode; motif: string | null };
 
@@ -44,7 +45,7 @@ export function Tactics({ meta }: { meta: Meta | null }) {
         </div>
       </header>
       {error && <p className="callout">Couldn't load tactics. Is the API running?</p>}
-      {!ov ? <p className="muted">Loading…</p> : tab === "train" ? <Start ov={ov} onStart={setRun} /> : <Report ov={ov} meta={meta} onTrain={(m) => setRun({ mode: "motif", motif: m })} />}
+      {!ov ? <InlineLoading label="Loading…" /> : tab === "train" ? <Start ov={ov} onStart={setRun} /> : <Report ov={ov} meta={meta} onTrain={(m) => setRun({ mode: "motif", motif: m })} />}
     </section>
   );
 }

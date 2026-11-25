@@ -2,20 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Side, type SquareMode, type SquareStats } from "../../api";
 import { ALL_SQUARES, Board, type HeatCell } from "../../components/Board";
 import { rampColor, rampStops } from "./logic";
+import { useIsDark } from "../../lib/settings";
 
 type Metric = "misses" | "speed";
 
-function useDarkMode() {
-  const query = "(prefers-color-scheme: dark)";
-  const [dark, setDark] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = (e: MediaQueryListEvent) => setDark(e.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return dark;
-}
 
 export function SquareStatsView() {
   const [mode, setMode] = useState<SquareMode>("find");
@@ -24,7 +14,7 @@ export function SquareStatsView() {
   const [data, setData] = useState<SquareStats | null>(null);
   const [error, setError] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
-  const dark = useDarkMode();
+  const dark = useIsDark();
 
   useEffect(() => {
     setError(false);

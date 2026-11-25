@@ -5,6 +5,7 @@ import { useFlip } from "../lib/flip";
 import { Chessboard } from "react-chessboard";
 import type { Side } from "../api";
 import { toggleShape, type Shape, type ShapeColor } from "../lib/lines";
+import { ANIMATION_MS, useSettings } from "../lib/settings";
 
 export interface BoardArrow {
   from: string;
@@ -82,6 +83,7 @@ export function PieceBoard({
   id, fen, orientation, arrows = [], onMove, showNotation = true, movableColor, askPromotion = false, lastMove,
   onSquareClick, marks, shapes, onShapesChange, drawable,
 }: Props) {
+  const [settings] = useSettings();
   const { flipped } = useFlip();
   const shownOrientation: Side = flipped ? (orientation === "white" ? "black" : "white") : orientation;
   const [pending, setPending] = useState<{ from: string; to: string; color: Side } | null>(null);
@@ -157,10 +159,10 @@ export function PieceBoard({
           id,
           position: fen,
           boardOrientation: shownOrientation,
-          showNotation,
+          showNotation: showNotation && settings.coords,
           allowDragging: !!onMove && !pending,
           allowDrawingArrows: false,
-          animationDurationInMs: 150,
+          animationDurationInMs: ANIMATION_MS[settings.animation],
           squareStyles,
           arrows: uniqueArrows([...(arrowsHidden ? [] : arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: ARROW_COLORS[a.kind] }))), ...drawnArrows]),
           lightSquareStyle: { backgroundColor: "var(--sq-light)" },

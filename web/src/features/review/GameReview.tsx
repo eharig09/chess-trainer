@@ -11,6 +11,7 @@ import { useDrawings } from "../../lib/useDrawings";
 import { useLines } from "../../lib/useLines";
 import { RepertoireCard } from "./RepertoireCard";
 import { formatTc } from "../../filters";
+import { PageLoading } from "../../components/Loading";
 
 const KINDS = [
   { id: "tactical", label: "Tactical" },
@@ -57,7 +58,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <section className="page"><p className="callout">{error}</p></section>;
-  if (!data) return <section className="page"><p className="muted">Loading game…</p></section>;
+  if (!data) return <PageLoading label="Loading game…" board />;
 
   const g = data.game;
   const r = data.review;

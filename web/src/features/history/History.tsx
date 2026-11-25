@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { shortDate } from "../../lib/format";
 import { GuessGame } from "../themes/GuessGame";
+import { PageLoading } from "../../components/Loading";
 
 interface HGame {
   id: string; white: string; black: string; event: string; year: number; result: string; guess: "white" | "black";
@@ -43,7 +44,7 @@ function Track() {
   useEffect(load, [load]);
 
   if (error) return <section className="page"><p className="callout">{error}</p></section>;
-  if (!ov) return <section className="page"><p className="muted">Loading…</p></section>;
+  if (!ov) return <PageLoading label="Loading…" />;
 
   const today = new Date().toISOString().slice(0, 10);
   const days = Math.round((new Date(ov.next_due).getTime() - new Date(today).getTime()) / 86400000);

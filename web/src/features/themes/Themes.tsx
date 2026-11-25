@@ -5,6 +5,7 @@ import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 import { GuessGame } from "./GuessGame";
 import { useResultFlash } from "../../lib/feedback";
+import { InlineLoading, PageLoading } from "../../components/Loading";
 
 // #/themes, #/themes/<theme>, #/themes/<theme>/practice/<kind>, #/themes/master/<game id>
 type View = { theme: string | null; practice: string | null; master: string | null };
@@ -42,7 +43,7 @@ export function Themes() {
   useEffect(() => { if (!view.master) load(); }, [view.practice, view.master, view.theme, load]);
 
   if (view.master) return <GuessGame id={view.master} onExit={() => history.back()} />;
-  if (!data) return <section className="page"><p className="muted">Loading themes…</p></section>;
+  if (!data) return <PageLoading label="Loading themes…" />;
   const current = data.themes.find((t) => t.week === data.week);
   const themeId = view.theme ?? current?.id ?? data.themes[0].id;
   const t = data.themes.find((x) => x.id === themeId) ?? data.themes[0];
@@ -151,7 +152,7 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
   }, [theme.id, kind]);
   useEffect(next, [next]);
 
-  if (!ex) return <section className="page"><p className="muted">Loading a position…</p></section>;
+  if (!ex) return <PageLoading label="Loading a position…" board />;
   const play = async (uci: string) => {
     if (busy || res) return;
     setBusy(true);
@@ -197,7 +198,7 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
         <aside className="study-side">
           <h2 style={{ margin: 0 }}>{ex.color === "white" ? "White" : "Black"} to move</h2>
           <p className="prompt">{HINTS[ex.kind] ?? "Find the engine's move."}</p>
-          {busy && <p className="muted">Checking…</p>}
+          {busy && <InlineLoading label="Checking…" />}
           {res && (
             <div className={`banner ${res.correct ? "good" : "bad"}`}>
               <strong>{res.correct ? (res.exact ? `✓ ${res.san}: the engine's move` : `✓ ${res.san} works too`) : `✗ ${res.san} isn't it`}</strong>

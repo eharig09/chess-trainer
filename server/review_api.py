@@ -178,13 +178,19 @@ def journal_add(j: JournalIn, con=Depends(db)):
 @router.get("/journal")
 def journal_list(con=Depends(db)):
     entries = [dict(r) for r in con.execute(
-        """SELECT j.*, g.date, g.opponent, g.time_control, g.result FROM journal j JOIN games g ON g.id = j.game_id
+        """SELECT j.*, g.date, g.opponent, g.time_control, g.result,
+                  pm.san AS prev_san, pm.uci AS prev_uci, pm.fen_before AS prev_fen
+           FROM journal j JOIN games g ON g.id = j.game_id
+           LEFT JOIN moves pm ON pm.game_id = j.game_id AND pm.ply = j.ply - 1
            ORDER BY j.created_at DESC""")]
     today = date.today().isoformat()
     counts = {c: 0 for c in ERROR_TYPES}
     for e in entries:
         counts[e["category"]] = counts.get(e["category"], 0) + 1
         e["is_due"] = bool(e["due"]) and e["due"] <= today
+        if e["prev_san"]:   # "29...Qxc2": the move that led to the card's position
+            p = e["ply"] - 1
+            e["prev_san"] = f"{(p + 1) // 2}{'.' if p % 2 else '...'}{e['prev_san']}"
     return {"entries": entries, "counts": counts, "due": sum(1 for e in entries if e["is_due"]),
             "categories": ERROR_TYPES}
 

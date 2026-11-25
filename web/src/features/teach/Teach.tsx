@@ -6,6 +6,7 @@ import { LessonEditor } from "./LessonEditor";
 import { MiniGame } from "./MiniGames";
 import { Present } from "./Present";
 import { go, teachApi, type TeachOverview } from "./teachApi";
+import { PageLoading } from "../../components/Loading";
 
 type View = { kind: "home" } | { kind: "edit"; id: number } | { kind: "present"; id: number } | { kind: "game"; key: string };
 
@@ -39,7 +40,7 @@ function Home() {
   useEffect(load, [load]);
 
   if (error) return <section className="page"><p className="callout">{error}</p></section>;
-  if (!ov) return <section className="page"><p className="muted">Loading…</p></section>;
+  if (!ov) return <PageLoading label="Loading…" />;
 
   const build = async (withConcept: boolean) => {
     setBusy(true);

@@ -517,3 +517,5 @@ button.up-next-go { padding: 0.7rem 1.4rem; font-size: 1rem; border-radius: 10px
 .plan-narrow { max-width: 860px; }
 .review-row { align-items: start; }
 .review-row dt { padding-top: 0.5rem; }
+.report-grid > *, .plan-grid > *, .warmup-grid > *, .stats-grid > *, .teach-grid > *, .today-layout > * { min-width: 0; }
+@media (max-width: 600px) { .up-next { flex-direction: column; align-items: stretch; } }

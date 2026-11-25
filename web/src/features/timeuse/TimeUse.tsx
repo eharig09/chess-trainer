@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Meta } from "../../api";
 import { FilterBar, useFilterKey, useFilters } from "../../filters";
 import { shortDate } from "../../lib/format";
+import { InlineLoading } from "../../components/Loading";
 
 interface Rate { label: string; n: number; mistake_rate: number | null; blunder_rate: number | null }
 interface Report {
@@ -46,7 +47,7 @@ export function TimeUse({ meta }: { meta: Meta | null }) {
       </header>
       <FilterBar meta={meta} />
       {error && <p className="callout">Couldn't load the time report.</p>}
-      {!r && !error && <p className="muted">Loading…</p>}
+      {!r && !error && <InlineLoading label="Loading…" />}
       {r && r.games === 0 && <p className="muted">No games with clock times match these filters.</p>}
       {r && r.games > 0 && <Body r={r} />}
     </section>

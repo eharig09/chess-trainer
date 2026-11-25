@@ -4,6 +4,7 @@ import { api, type PlayResult, type StudyDetail, type Verdict } from "../../api"
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { goalText, goTo } from "./Endgames";
 import { useResultFlash } from "../../lib/feedback";
+import { PageLoading } from "../../components/Loading";
 
 type Mode = "train" | "test";
 type Status = PlayResult["status"];
@@ -58,7 +59,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
 
   const fen = useMemo(() => (study ? fenAfter(study.fen, moves) : null), [study, moves]);
   if (loadError) return <section className="page"><p className="callout">Study not found.</p></section>;
-  if (!study || !fen) return <section className="page"><p className="muted">Loading…</p></section>;
+  if (!study || !fen) return <PageLoading label="Loading…" board />;
 
   // move numbers continue from the position's own move number (positions from my games start mid-game)
   const startPly = 2 * (Math.max(1, Number(study.fen.split(" ")[5]) || 1) - 1) + (study.fen.split(" ")[1] === "w" ? 1 : 2);

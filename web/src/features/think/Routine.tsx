@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DrillPosition, type DrillSession, type RoutineStepResult } from "../../api";
 import { PieceBoard, type BoardArrow, type SquareMark } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
+import { InlineLoading, PageLoading } from "../../components/Loading";
 
 type StepId = "changed" | "checks" | "candidates" | "hanging" | "move";
 const STEP_IDS: StepId[] = ["changed", "checks", "candidates", "hanging", "move"];
@@ -76,7 +77,7 @@ export function Routine({ onExit }: { onExit: () => void }) {
   }, [load]);
 
   if (error) return <section className="page"><p className="callout">{error}</p><button onClick={onExit}>Back</button></section>;
-  if (!pos) return <section className="page"><p className="muted">Loading a position from your games…</p></section>;
+  if (!pos) return <PageLoading label="Loading a position from your games…" board />;
 
   const id = STEP_IDS[step];
   const routine = pos.routine;
@@ -211,7 +212,7 @@ export function Routine({ onExit }: { onExit: () => void }) {
                   {busy ? "Checking…" : id === "candidates" && cands.length < 2 ? "Add at least two" : "Check"}
                 </button>
               )}
-              {busy && id === "move" && <p className="muted">Checking…</p>}
+              {busy && id === "move" && <InlineLoading label="Checking…" />}
 
               {result && <StepResult id={id} r={result} />}
               {result && <button className="primary" onClick={nextStep}>{step + 1 < STEP_IDS.length ? "Next question" : "See summary"}</button>}

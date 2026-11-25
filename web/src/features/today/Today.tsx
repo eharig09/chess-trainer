@@ -8,6 +8,7 @@ import { useFilters } from "../../filters";
 import { RepertoireDrill } from "../openings/RepertoireDrill";
 import { Cards } from "../review/Journal";
 import { Trainer } from "../tactics/Trainer";
+import { PageLoading } from "../../components/Loading";
 
 interface Step {
   key: "puzzles" | "journal" | "repertoire" | "endgames" | "slow" | "review" | "weekly";
@@ -82,10 +83,10 @@ export function Today() {
     if (first) open(first);
   };
 
-  if (!data) return <section className="page"><p className="muted">Loading…</p></section>;
+  if (!data) return <PageLoading label="Loading…" />;
 
   if (running === "puzzles" || running === "slow") {
-    if (!tov) return <section className="page"><p className="muted">Loading…</p></section>;
+    if (!tov) return <PageLoading label="Loading…" />;
     return <Trainer key={running} mode={running === "puzzles" ? "due" : "slow"} motif={null} guessable={tov.guessable}
       steps={tov.slow_puzzle} rule={tov.session_rule} onExit={back} />;
   }

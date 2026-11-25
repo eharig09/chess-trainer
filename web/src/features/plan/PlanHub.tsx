@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type TrackerRow } from "../../api";
 import { formatTc } from "../../filters";
+import { PageLoading } from "../../components/Loading";
 
 // Manual counters (things the app can't see yet): stored as w<week>-<item>-<n> checks.
 const MANUAL = new Set(["tactics", "calc", "master_game", "repertoire", "teaching", "endgame"]);
@@ -93,7 +94,7 @@ export function PlanHub() {
   };
 
   if (error) return <section className="page"><p className="callout">Couldn't load your plan. Is the API server running?</p></section>;
-  if (!ov || !week) return <section className="page"><p className="muted">Loading your plan…</p></section>;
+  if (!ov || !week) return <PageLoading label="Loading your plan…" />;
 
   const t = ov.today;
   const phase = ov.phases.find((p) => p.n === t.phase)!;

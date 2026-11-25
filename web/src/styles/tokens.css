@@ -63,9 +63,50 @@
 
   color-scheme: light;
 }
+:root[data-theme="light"] { color-scheme: light; }
 
+:root[data-theme="dark"] {
+  --bg: #0e1014;
+  --bg-sunken: #0a0b0e;
+  --surface: #15181e;
+  --surface-2: #1b1f26;
+  --field: #101318;
+  --seg-on: #262b35;
+
+  --ink: #eceef2;
+  --ink-2: #b8bec9;
+  --muted: #8a92a0;
+
+  --line: #252a33;
+  --line-strong: #353b46;
+
+  --accent: #818cf8;
+  --accent-hover: #a5b4fc;
+  --accent-ink: #0d0f2a;
+  --accent-text: #a5b4fc;
+  --good: #4ade80;
+  --bad: #f87171;
+  --warn: #fbbf24;
+
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --good-soft: color-mix(in srgb, var(--good) 12%, var(--surface));
+  --bad-soft: color-mix(in srgb, var(--bad) 12%, var(--surface));
+  --warn-soft: color-mix(in srgb, var(--warn) 12%, var(--surface));
+
+  --sq-light: #c9b693;
+  --sq-dark: #87674a;
+  --coord-on-light: #6e5236;
+  --coord-on-dark: #efe2c8;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 18px 40px -10px rgba(0, 0, 0, 0.7), 0 4px 10px rgba(0, 0, 0, 0.4);
+
+  color-scheme: dark;
+}
+/* the same, when following the system (unless light was chosen in Settings) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0e1014;
     --bg-sunken: #0a0b0e;
     --surface: #15181e;
@@ -109,3 +150,9 @@
 @media (max-width: 900px) {
   :root { --main-px: 1rem; --main-py: 1rem; }
 }
+
+/* board colour themes (Settings); wood is the default above */
+:root[data-board="blue"] { --sq-light: #dee3e6; --sq-dark: #8ca2ad; --coord-on-light: #6d8794; --coord-on-dark: #f1f4f6; }
+:root[data-board="green"] { --sq-light: #eeeed2; --sq-dark: #769656; --coord-on-light: #6b8a4e; --coord-on-dark: #f2f2dc; }
+:root[data-board="slate"] { --sq-light: #d9dde3; --sq-dark: #7c8696; --coord-on-light: #6c7686; --coord-on-dark: #eef0f3; }
+:root[data-board="indigo"] { --sq-light: #e4e5f6; --sq-dark: #8a8fcc; --coord-on-light: #6e72b0; --coord-on-dark: #f2f2fb; }

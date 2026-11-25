@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type MasterGame, type MasterGuess, type Side } from "../../api";
 import { PieceBoard } from "../../components/PieceBoard";
 import { useResultFlash } from "../../lib/feedback";
+import { PageLoading } from "../../components/Loading";
 
 const label = (ply: number, san: string) => `${Math.ceil(ply / 2)}${ply % 2 ? "." : "..."}${san}`;
 const THEME_NAME: Record<string, string> = { activity: "Activity", structure: "Structure", exchanges: "Exchanges", plans: "Plans", history: "Key moment" };
@@ -51,7 +52,7 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
   useEffect(() => { if (g && cur >= n && log.length) finish(true); }, [cur]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <section className="page"><p className="callout">{error}</p><button onClick={onExit}>Back</button></section>;
-  if (!g) return <section className="page"><p className="muted">Loading the game…</p></section>;
+  if (!g) return <PageLoading label="Loading the game…" board />;
 
   let fen: string;
   if (cur < n) fen = g.moves[cur].fen_before;

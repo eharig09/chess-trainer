@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { BookOpen, Brain, ChartLine, Compass, Crown, Flame, GraduationCap, Grid3x3, Landmark, ListChecks, Map as MapIcon, NotebookPen,
-  PanelLeftClose, PanelLeftOpen, Swords, Timer, Trophy, Zap, type LucideIcon } from "lucide-react";
+  PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon, Swords, Timer, Trophy, Zap, type LucideIcon } from "lucide-react";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
 import { PlanHub } from "./features/plan/PlanHub";
 import { RatingChart, type RatingPoint } from "./components/RatingChart";
-import { useSoundSetting } from "./lib/feedback";
+import { InlineLoading, PageLoading } from "./components/Loading";
 
 // every page except the home page loads its code on first visit
 const Endgames = lazy(() => import("./features/endgames/Endgames").then((m) => ({ default: m.Endgames })));
@@ -103,6 +104,15 @@ export default function App() {
     return saved === null ? window.innerWidth < 1500 : saved === "1";
   });
   useEffect(() => { localStorage.setItem("trainer.navCollapsed", collapsed ? "1" : "0"); }, [collapsed]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // collapsed sidebar: a quick label beside the icon (drawn outside the nav so its scrolling doesn't clip it)
+  const [tip, setTip] = useState<{ label: string; y: number } | null>(null);
+  const tipProps = (label: string) => collapsed ? {
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ label, y: r.top + r.height / 2 }); },
+    onFocus: (e: React.FocusEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ label, y: r.top + r.height / 2 }); },
+    onMouseLeave: () => setTip(null), onBlur: () => setTip(null), "aria-label": label,
+  } : {};
+  useEffect(() => { setTip(null); }, [collapsed, route]);
   let lastGroup = "";
 
   return (
@@ -121,7 +131,8 @@ export default function App() {
             return (
               <div key={n.id} className="nav-item">
                 {head && <span className="nav-group">{head}</span>}
-                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined} title={collapsed ? n.label : undefined}>
+                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined}
+                  {...tipProps(badges[n.id] ? `${n.label} · ${badges[n.id]!.title}: ${badges[n.id]!.n}` : n.label)}>
                   <span className="nav-icon" aria-hidden><n.icon size={18} strokeWidth={1.9} /></span>
                   <span className="nav-text">{n.label}</span>
                   {badges[n.id] ? <span className="nav-badge" title={badges[n.id]!.title}>{badges[n.id]!.n}</span> : null}
@@ -129,17 +140,22 @@ export default function App() {
               </div>
             );
           })}
+          <button className="nav-settings" onClick={() => setSettingsOpen(true)} {...tipProps("Settings")}>
+            <span className="nav-icon" aria-hidden><SettingsIcon size={18} strokeWidth={1.9} /></span>
+            <span className="nav-text">Settings</span>
+          </button>
           <div className="nav-foot">
             {offline ? (
               <span className="muted small">API offline</span>
             ) : meta ? (
               <EngineProgress engine={meta.engine} compact />
             ) : null}
-            <SoundSwitch />
           </div>
         </nav>
+        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+        {tip && <div className="nav-tip" role="tooltip" style={{ top: tip.y }}>{tip.label}</div>}
         <main>
-          <Suspense fallback={<p className="muted">Loading…</p>}>
+          <Suspense fallback={<PageLoading />}>
           {route === "plan" && <PlanHub />}
           {route === "games" && <GamesRoute />}
           {route === "journal" && <Journal />}
@@ -160,16 +176,6 @@ export default function App() {
         </main>
       </div>
     </FilterProvider>
-  );
-}
-
-/** Sidebar switch for training sounds (the same setting as the speaker button in drills). */
-function SoundSwitch() {
-  const [on, set] = useSoundSetting();
-  return (
-    <label className="check small sound-switch">
-      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /> Sounds on right / wrong answers
-    </label>
   );
 }
 
@@ -260,7 +266,7 @@ function RatingCard() {
           <button aria-pressed={speed === "blitz"} onClick={() => setSpeed("blitz")}>Blitz</button>
         </div>
       </div>
-      {pts === null ? <p className="muted">Loading…</p> : (
+      {pts === null ? <InlineLoading label="Loading…" /> : (
         <RatingChart key={speed} points={pts} label={speed === "rapid" ? "Rapid" : "Blitz"}
           target={speed === "rapid" ? plan?.target : undefined} planStart={plan?.start} />
       )}

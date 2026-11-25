@@ -9,6 +9,7 @@ import { useDrawings } from "../../lib/useDrawings";
 import { useLines } from "../../lib/useLines";
 import { useFilterKey, useFilters } from "../../filters";
 import { SuggestionPanel } from "./SuggestionPanel";
+import { InlineLoading } from "../../components/Loading";
 
 interface Props {
   color: Side;
@@ -116,7 +117,7 @@ export function Explorer({ color, path, onNavigate }: Props) {
         { key: "position", label: "This position", content: (
           <div className="pad">
             {error && <p className="callout">{error}</p>}
-            {!node && !error && <p className="muted">Loading…</p>}
+            {!node && !error && <InlineLoading label="Loading…" />}
             {node && (
               <>
             <h2 className="opening-name">

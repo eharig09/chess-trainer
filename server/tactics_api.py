@@ -57,10 +57,11 @@ def _payload(con, p) -> dict:
     line = json.loads(p["line"]) if p["line"] else []
     tags = json.loads(p["motifs"] or "[]")
     played = chess.Move.from_uci(p["played_uci"])
-    prev_san = None
+    prev_san = prev_fen = None
     if p["prev_uci"]:
-        prev_row = con.execute("SELECT san FROM moves WHERE game_id=? AND ply=?", (p["game_id"], p["ply"] - 1)).fetchone()
+        prev_row = con.execute("SELECT san, fen_before FROM moves WHERE game_id=? AND ply=?", (p["game_id"], p["ply"] - 1)).fetchone()
         prev_san = _label(p["ply"] - 1, prev_row["san"]) if prev_row else None
+        prev_fen = prev_row["fen_before"] if prev_row else None
     forcing = sorted({board.san(m) for m in board.legal_moves if board.is_capture(m) or board.gives_check(m)})
     best = []
     if p["source"] == "quiet":
@@ -74,7 +75,8 @@ def _payload(con, p) -> dict:
         "motifs": [t for t in tags if t != "quietMove"], "motif_labels": [mt.label(t) for t in tags if t != "quietMove"],
         "gain": p["gain"], "mate_in": p["mate_in"], "phase": p["phase"], "piece": p["piece"],
         "win_best": p["win_best"], "false_alarm": bool(p["false_alarm"]),
-        "played_san": _label(p["ply"], board.san(played)), "played_uci": p["played_uci"], "prev_san": prev_san, "best_moves": best,
+        "played_san": _label(p["ply"], board.san(played)), "played_uci": p["played_uci"], "prev_san": prev_san,
+        "prev_uci": p["prev_uci"], "prev_fen": prev_fen, "best_moves": best,
         "forcing": forcing, "time_trouble": bool(p["time_trouble"]), "clock": p["clock"],
         "game": dict(g) if g else None, "review": dict(rv) if rv else None,
     }

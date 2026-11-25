@@ -8,6 +8,7 @@ import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { shortDate } from "../../lib/format";
 import { useLines } from "../../lib/useLines";
 import { RepertoireDrill } from "./RepertoireDrill";
+import { InlineLoading } from "../../components/Loading";
 
 const epd3 = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
 const EXIT_TEXT: Record<string, (g: RepGame) => string> = {
@@ -68,7 +69,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const notedPaths = useMemo(() => new Set(notes.map((n) => n.path)), [notes]);
 
   if (drill) return <RepertoireDrill color={color} onExit={() => { setDrill(false); loadItems(); }} />;
-  if (!items) return <p className="muted">Loading…</p>;
+  if (!items) return <InlineLoading label="Loading…" />;
 
   const addLine = async () => {
     await api.addRepertoire({ color, path, source: "current" });

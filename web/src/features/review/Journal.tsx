@@ -3,6 +3,8 @@ import { api, type JournalEntry } from "../../api";
 import { PieceBoard } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 import { useResultFlash } from "../../lib/feedback";
+import { LastMove, useLastMoveReplay } from "../../components/LastMove";
+import { InlineLoading, PageLoading } from "../../components/Loading";
 
 type Result = Awaited<ReturnType<typeof api.journalAttempt>>;
 
@@ -15,7 +17,7 @@ export function Journal() {
     load();
   }, [load]);
 
-  if (!data) return <section className="page"><p className="muted">Loading journal…</p></section>;
+  if (!data) return <PageLoading label="Loading journal…" />;
   const shown = data.entries.filter((e) => !filter || e.category === filter);
   const due = data.entries.filter((e) => e.is_due);
   const max = Math.max(1, ...Object.values(data.counts));
@@ -99,6 +101,7 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
   const [busy, setBusy] = useState(false);
   const e = entries[i];
   const flashCls = useResultFlash(result ? result.correct : null);
+  const lm = useLastMoveReplay(e?.fen ?? "", e?.prev_fen, e?.prev_uci);
   if (!e) return <p className="muted">No cards yet. Add mistakes to your journal from a game review.</p>;
 
   const play = async (uci: string) => {
@@ -122,16 +125,17 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
   return (
     <div className="study">
       <div className={`study-board ${flashCls}`}>
-        <PieceBoard drawable id={`card-${e.id}`} fen={e.fen} orientation={e.color} movableColor={e.color} askPromotion
-          arrows={arrows} onMove={!result && !busy ? play : undefined} />
+        <PieceBoard drawable id={`card-${e.id}`} fen={lm.boardFen} orientation={e.color} movableColor={e.color} askPromotion
+          lastMove={lm.lastMove} arrows={lm.replaying ? [] : arrows} onMove={!result && !busy && !lm.replaying ? play : undefined} />
       </div>
       <aside className="study-side">
         <p className="small muted">{allDone ? "Nothing due. Practising all cards." : `Card ${i + 1} of ${entries.length} due`}</p>
         <h2>{e.color === "white" ? "White" : "Black"} to move</h2>
+        {e.prev_san && <LastMove san={e.prev_san} who={`${e.opponent}`} onReplay={lm.replay} />}
         <p>From your game vs {e.opponent} ({e.date}). Run your thinking routine: what did the last move change? Checks,
           captures, threats? Then play your move.</p>
         <p className="small muted">Category: {e.category}</p>
-        {busy && <p className="muted">Checking…</p>}
+        {busy && <InlineLoading label="Checking…" />}
         {result && (
           <div className={`banner ${result.correct ? "good" : "bad"}`}>
             <strong>{result.correct ? `✓ ${result.san}: good` : `✗ ${result.san} isn't it`}</strong>

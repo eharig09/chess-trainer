@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type DrillPosition, type DrillSession, type WorksheetResult } from "../../api";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
+import { PageLoading } from "../../components/Loading";
 
 const EVALS = [
   { id: "winning", label: "I'm winning" }, { id: "better", label: "Better" }, { id: "equal", label: "Equal" },
@@ -45,7 +46,7 @@ export function Worksheet({ onExit }: { onExit: () => void }) {
   }, [result]);
 
   if (error) return <section className="page"><p className="callout">{error}</p><button onClick={onExit}>Back</button></section>;
-  if (!pos) return <section className="page"><p className="muted">Loading a position from your games…</p></section>;
+  if (!pos) return <PageLoading label="Loading a position from your games…" board />;
 
   const grade = async () => {
     setBusy(true);

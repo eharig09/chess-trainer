@@ -7,6 +7,8 @@ import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 import { SoundToggle } from "../../components/SoundToggle";
 import { playSound, useFlash } from "../../lib/feedback";
+import { LastMove, useLastMoveReplay } from "../../components/LastMove";
+import { PageLoading } from "../../components/Loading";
 
 type Stage = "loading" | "decide" | "solve" | "motif" | "result" | "empty";
 
@@ -75,6 +77,8 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   const [log, setLog] = useState<LogItem[]>([]);
   const [summary, setSummary] = useState(false);
   const [flashCls, flash] = useFlash();
+  const atStart = !!p && fen === p.fen;
+  const lm = useLastMoveReplay(fen, atStart ? p?.prev_fen : null, atStart ? p?.prev_uci : null);
   const pausedAt = useRef<number | null>(null);
   const started = useRef(Date.now());
   const stopped = useRef<number | null>(null);
@@ -90,7 +94,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     const pz = r.puzzle;
     setP(pz);
     if (!pz) { setStage("empty"); return; }
-    setFen(pz.fen); setStep(0); setLastMove(null); setDecision(null); setSolved(false); setFeedback("");
+    setFen(pz.fen); setStep(0); setLastMove(pz.prev_uci ?? null); setDecision(null); setSolved(false); setFeedback("");
     setWrongMove(null); setFirstUci(null); setLineText(""); setHints(0); setShowForcing(false);
     setTicked(steps.map(() => false)); setResult(null); setGuess(null); setAnalysing(false);
     started.current = Date.now(); stopped.current = null; setElapsed(0);
@@ -246,7 +250,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
       </section>
     );
   }
-  if (!p || stage === "loading") return <section className="page"><p className="muted">Loading puzzle…</p></section>;
+  if (!p || stage === "loading") return <PageLoading label="Loading puzzle…" board />;
 
   const mineSide = p.game?.my_color === p.solver;
   const arrows: BoardArrow[] = [];
@@ -295,8 +299,9 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
               <span className="small muted">or press P</span>
             </div>
           )}
-          <PieceBoard drawable id={`pz-${p.id}`} fen={fen} orientation={p.solver} movableColor={p.solver} askPromotion
-            lastMove={lastMove} arrows={arrows} onMove={stage === "solve" && !busy && !paused ? onMove : undefined} />
+          <PieceBoard drawable id={`pz-${p.id}`} fen={lm.boardFen} orientation={p.solver} movableColor={p.solver} askPromotion
+            lastMove={lm.replaying ? null : lastMove} arrows={lm.replaying ? [] : arrows}
+            onMove={stage === "solve" && !busy && !paused && !lm.replaying ? onMove : undefined} />
           <p className="small muted">From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</p>
         </div>
 
@@ -305,6 +310,9 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
             <h2>{sideName(p.solver)} to move</h2>
             <span className={`timer${elapsed > 60 ? " slow" : ""}`} title="This puzzle. Slow is the point: take your time">⏱ {mmss(elapsed)}</span>
           </div>
+          {p.prev_san && (stage === "decide" || stage === "solve") && step === 0 && (
+            <LastMove san={p.prev_san} who={p.source === "opponent" ? "yours" : mineSide ? "your opponent's" : "yours"} onReplay={lm.replay} />
+          )}
           <p className="prompt">{prompt}</p>
 
           {(stage === "decide" || stage === "solve") && (

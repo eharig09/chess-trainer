@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import type { Puzzle } from "../../api";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { useResultFlash } from "../../lib/feedback";
+import { LastMove, useLastMoveReplay } from "../../components/LastMove";
+import { InlineLoading, PageLoading } from "../../components/Loading";
 
 interface WarmupData {
   motifs: { key: string; label: string; missed: number; n: number; rate: number }[];
@@ -30,7 +32,7 @@ export function Warmup() {
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
 
   if (error) return <section className="page"><p className="callout">Couldn't load the warm-up.</p></section>;
-  if (!d) return <section className="page"><p className="muted">Getting your warm-up ready…</p></section>;
+  if (!d) return <PageLoading label="Getting your warm-up ready…" board />;
   const done = i >= d.puzzles.length;
   const elapsed = (now - started) / 1000;
 
@@ -112,6 +114,7 @@ function Shot({ p, n, of, onNext, children }: { p: Puzzle; n: number; of: number
   const [res, setRes] = useState<{ ok: boolean; san: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const flashCls = useResultFlash(res ? (res.san ? res.ok : null) : null);
+  const lm = useLastMoveReplay(p.fen, p.prev_fen, p.prev_uci);
   const side = p.solver === "white" ? "White" : "Black";
   const play = async (uci: string) => {
     if (busy || res) return;
@@ -134,14 +137,15 @@ function Shot({ p, n, of, onNext, children }: { p: Puzzle; n: number; of: number
   return (
     <div className="study">
       <div className={`study-board ${flashCls}`}>
-        <PieceBoard id={`wu-${p.id}`} fen={p.fen} orientation={p.solver} movableColor={p.solver} askPromotion drawable
-          arrows={arrows} onMove={!res && !busy ? play : undefined} />
+        <PieceBoard id={`wu-${p.id}`} fen={lm.boardFen} orientation={p.solver} movableColor={p.solver} askPromotion drawable
+          lastMove={lm.lastMove} arrows={lm.replaying ? [] : arrows} onMove={!res && !busy && !lm.replaying ? play : undefined} />
       </div>
       <aside className="study-side">
         <span className="eyebrow">Three quick shots · {n} of {of}</span>
         <h2 style={{ margin: 0 }}>{side} to move</h2>
+        {p.prev_san && <LastMove san={p.prev_san} onReplay={lm.replay} />}
         <p className="prompt">Find the shot. {p.motif_labels?.length ? <span className="muted small">({p.motif_labels[0].toLowerCase()})</span> : null}</p>
-        {busy && <p className="muted">Checking…</p>}
+        {busy && <InlineLoading label="Checking…" />}
         {res ? (
           <div className={`banner ${res.ok ? "good" : "bad"}`}>
             <strong>{res.ok ? "✓ " : "✗ "}{res.text}</strong>

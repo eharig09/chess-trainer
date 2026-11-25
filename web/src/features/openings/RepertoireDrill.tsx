@@ -4,6 +4,7 @@ import { api, type RepertoireItem, type Side } from "../../api";
 import { formatLine, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { addPath, emptyTree, nodeAt, START_FEN, type LineNode, type LineTree } from "../../lib/lines";
 import { useResultFlash } from "../../lib/feedback";
+import { InlineLoading } from "../../components/Loading";
 
 function fenAfter(path: string[]): string {
   const c = new Chess(START_FEN);
@@ -61,7 +62,7 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
     <div className="card"><p>No {color} lines are due for a drill today.</p>
       <button onClick={onExit}>Back to the repertoire</button></div>
   );
-  if (!line) return <p className="muted">Loading…</p>;
+  if (!line) return <InlineLoading label="Loading…" />;
 
   const node = nodeAt(tree, path) as LineNode | LineTree | null;
   const allowed = (node?.children ?? []).map((c) => c.uci);

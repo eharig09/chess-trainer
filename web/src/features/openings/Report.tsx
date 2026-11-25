@@ -3,6 +3,7 @@ import { api, type Leak, type Meta, type OpeningRow, type OpeningSummary, type S
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
 import { FilterBar, useFilterKey, useFilters } from "../../filters";
 import { SuggestionPanel } from "./SuggestionPanel";
+import { InlineLoading } from "../../components/Loading";
 
 const SMALL_SAMPLE = 10;
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v)}%`);
@@ -81,7 +82,7 @@ export function Report({ meta, onExplore }: Props) {
           they are gaps in your opening knowledge, not one-off slips.
         </p>
         {leaks === null ? (
-          <p className="muted">Loading…</p>
+          <InlineLoading label="Loading…" />
         ) : leaks.length === 0 ? (
           <p className="muted">Nothing yet for these filters. More will appear as the engine analysis runs.</p>
         ) : (

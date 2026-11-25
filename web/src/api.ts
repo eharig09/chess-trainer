@@ -342,6 +342,8 @@ export interface JournalEntry {
   best_san: string | null; best_uci: string | null; loss: number | null; category: string; auto_category: string | null;
   lesson: string | null; created_at: string; streak: number; due: string | null; is_due: boolean;
   date: string; opponent: string; time_control: string; result: string;
+  /** The move before the card's position (the opponent's), e.g. "29...Qxc2". */
+  prev_san: string | null; prev_uci: string | null; prev_fen: string | null;
 }
 
 // ---------------------------------------------------------------- tactics
@@ -369,6 +371,8 @@ export interface Puzzle {
   played_san: string;
   played_uci: string;
   prev_san: string | null;
+  prev_uci: string | null;
+  prev_fen: string | null;
   best_moves: string[];
   forcing: string[];
   time_trouble: boolean;

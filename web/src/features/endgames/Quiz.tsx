@@ -3,6 +3,7 @@ import { api, type EndgameQuiz, type EndgameQuizResult } from "../../api";
 import { PieceBoard, type SquareMark } from "../../components/PieceBoard";
 import { goTo } from "./Endgames";
 import { useResultFlash } from "../../lib/feedback";
+import { InlineLoading } from "../../components/Loading";
 
 /** "Can it be done?" — answer first, then see why (the square / key squares) and prove it on the board. */
 export function Quiz({ family }: { family: string }) {
@@ -47,7 +48,7 @@ export function Quiz({ family }: { family: string }) {
         </div>
       </header>
       {error && <div className="callout">{error} <button className="link" onClick={next}>Try again</button></div>}
-      {!q && !error && <p className="muted">Setting up a position and checking it with the tablebase…</p>}
+      {!q && !error && <InlineLoading label="Setting up a position and checking it with the tablebase…" />}
       {q && (
         <div className="study">
           <div className={`study-board ${flashCls}`}>

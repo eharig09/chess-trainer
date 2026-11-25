@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { go, teachApi, type Lesson, type LessonItem, type Section, type TeachOverview } from "./teachApi";
+import { PageLoading } from "../../components/Loading";
 
 interface Step { si: number; section: Section; item: LessonItem | null; n: number; of: number }
 
@@ -23,7 +24,7 @@ export function Present({ id }: { id: number }) {
   }, [id]);
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
 
-  if (!lesson || !ov) return <section className="page"><p className="muted">Loading the lesson…</p></section>;
+  if (!lesson || !ov) return <PageLoading label="Loading the lesson…" board />;
 
   const steps: Step[] = [];
   lesson.sections.forEach((s, si) => {

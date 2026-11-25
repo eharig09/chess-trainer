@@ -42,3 +42,18 @@ def test_history_game_loads_with_side_and_key_moments():
 def test_bad_input_is_rejected():
     assert client.get("/api/openings/tree?color=green").status_code == 400
     assert client.put("/api/history/nope/note", json={"text": "x"}).status_code == 404
+
+
+def test_journal_cards_and_puzzles_carry_the_previous_move():
+    """Step one of the thinking routine is 'what did the last move change?': cards and puzzles must show it."""
+    for e in client.get("/api/journal").json()["entries"]:
+        assert {"prev_san", "prev_uci", "prev_fen"} <= set(e)
+        if e["ply"] > 1:
+            assert e["prev_uci"] and e["prev_fen"] and "." in e["prev_san"]
+    import sqlite3
+    from analysis.common import DB_PATH
+    con = sqlite3.connect(DB_PATH)
+    pid = con.execute("SELECT id FROM puzzles WHERE prev_uci IS NOT NULL LIMIT 1").fetchone()
+    if pid:
+        pz = client.get(f"/api/tactics/puzzle/{pid[0]}").json()
+        assert pz["prev_uci"] and pz["prev_fen"] and pz["prev_san"]

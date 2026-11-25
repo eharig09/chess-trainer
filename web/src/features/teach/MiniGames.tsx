@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Side } from "../../api";
 import { PieceBoard, type BoardArrow, type SquareMark } from "../../components/PieceBoard";
 import { teachApi, type MiniGameInfo, type MiniGameRound } from "./teachApi";
+import { PageLoading } from "../../components/Loading";
 
 const sideName = (s: Side) => (s === "white" ? "White" : "Black");
 
@@ -43,7 +44,7 @@ export function MiniGame({ game }: { game: string }) {
     <section className="page"><a href="#/teach" className="back">← Teaching</a><p className="callout">{error}</p>
       <button onClick={next}>Try again</button></section>
   );
-  if (!info) return <section className="page"><p className="muted">Loading…</p></section>;
+  if (!info) return <PageLoading label="Loading…" board />;
 
   return (
     <section className="page wide teach">

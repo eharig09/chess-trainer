@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { StudyProgress } from "../../api";
 import { shortDate } from "../../lib/format";
+import { PageLoading } from "../../components/Loading";
 
 interface Pos {
   id: string; game_id: string; ply: number; date: string; opponent: string; color: string; speed: string; result: string;
@@ -30,7 +31,7 @@ export function Convert() {
   useEffect(() => { fetch("/api/endgames/conversion").then((r) => r.json()).then(setList).catch(() => setError(true)); }, []);
 
   if (error) return <section className="page"><p className="callout">Couldn't load the positions.</p></section>;
-  if (!list) return <section className="page"><p className="muted">Finding the positions…</p></section>;
+  if (!list) return <PageLoading label="Finding the positions…" />;
   const shown = list.filter((p) => speed === "all" || p.speed === speed);
   const done = list.filter((p) => (p.progress.test_passes ?? 0) > 0).length;
 

@@ -4,6 +4,7 @@ import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PieceBoard } from "../../components/PieceBoard";
 import { go, teachApi, type Lesson, type LessonItem, type PositionItem, type Section, type TeachOverview } from "./teachApi";
+import { PageLoading } from "../../components/Loading";
 
 type SaveState = "saved" | "saving" | "dirty" | "error";
 
@@ -42,7 +43,7 @@ export function LessonEditor({ id }: { id: number }) {
     update((l) => ({ ...l, sections: l.sections.map((s, j) => (j === i ? fn(s) : s)) }));
 
   if (error) return <section className="page"><p className="callout">{error}</p><a href="#/teach" className="back">← Teaching</a></section>;
-  if (!lesson || !ov) return <section className="page"><p className="muted">Loading the lesson…</p></section>;
+  if (!lesson || !ov) return <PageLoading label="Loading the lesson…" />;
 
   const minutes = lesson.sections.reduce((a, s) => a + (s.minutes || 0), 0);
   const nItems = lesson.sections.reduce((a, s) => a + s.items.length, 0);

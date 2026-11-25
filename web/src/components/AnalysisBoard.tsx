@@ -8,6 +8,7 @@ import { useLines } from "../lib/useLines";
 import { EnginePanel } from "./Annotate";
 import { MoveTree } from "./MoveTree";
 import { PieceBoard, type BoardArrow } from "./PieceBoard";
+import { MaterialBar } from "./MaterialBar";
 import { MovesPanel, Workspace, type ToolTab } from "./Workspace";
 
 export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation, engine = true, onClose, children, mainLabel = "Result" }: {
@@ -39,6 +40,7 @@ export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation
       board={<PieceBoard id={`an-${id}`} fen={lines.fen} orientation={orientation} askPromotion arrows={engArrows}
         lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(u) => lines.goTo([...lines.path, u])}
         shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
+      under={<MaterialBar fen={lines.fen} orientation={orientation} />}
       moves={
         <MovesPanel lines={lines} onNav={lines.goTo} allowClear={false}
           head={<span className="small muted">Analysis: drag pieces for either side</span>}>

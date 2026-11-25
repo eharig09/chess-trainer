@@ -339,9 +339,16 @@ export interface ReviewPayload {
   moves: ReviewMove[];
   questions: string[];
   error_types: string[];
-  engine?: { curve: { ply: number; win: number | null }[]; mistakes: Mistake[]; turning: Mistake | null; coverage: number };
+  engine?: {
+    curve: { ply: number; win: number | null }[]; mistakes: Mistake[]; turning: Mistake | null; coverage: number;
+    /** The engine's symbol for moves by both players (!!, !, !?, ?!, ?, ??). */
+    marks: MoveMark[];
+    glyph_counts: Record<"me" | "opponent", Record<Glyph, number>>;
+  };
   comparison?: { ok: boolean | null; text: string }[];
 }
+export type Glyph = "!!" | "!" | "!?" | "?!" | "?" | "??";
+export interface MoveMark { ply: number; glyph: Glyph; side: "me" | "opponent"; label: string; loss: number | null }
 export interface JournalEntry {
   id: number; game_id: string; ply: number; fen: string; color: Side; played_san: string; played_uci: string;
   best_san: string | null; best_uci: string | null; loss: number | null; category: string; auto_category: string | null;

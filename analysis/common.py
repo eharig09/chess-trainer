@@ -166,6 +166,14 @@ CREATE TABLE IF NOT EXISTS sync_log (
     error      TEXT
 );
 -- Game review (the plan's post-game workflow): my notes come first, the engine is shown after.
+-- fuller engine lines for display, when the cached eval only kept a move or two of each line
+CREATE TABLE IF NOT EXISTS engine_lines (
+    epd TEXT PRIMARY KEY,
+    multipv TEXT NOT NULL,
+    nodes INTEGER,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS game_reviews (
     game_id        TEXT PRIMARY KEY REFERENCES games(id),
     status         TEXT NOT NULL DEFAULT 'notes',   -- notes | revealed | done

@@ -148,6 +148,66 @@ def classify(board: chess.Board, move: chess.Move, after_eval: dict | None, ply:
     return None, f"No forced material loss: a positional choice the engine dislikes."
 
 
+# move-quality symbols, for both players
+ONLY_GAP = 15.0         # "!": the played move is the engine's choice and the next best is this much worse
+INTERESTING_LOSS = 5.0  # "!?": a sacrifice within this much of the best move
+GLYPHS = ["!!", "!", "!?", "?!", "?", "??"]
+
+
+def _gave_material(board: chess.Board, move: chess.Move, after: dict | None) -> bool:
+    """Did the mover really give up material? Follow the engine's best line after the move (up to 6 plies) and
+    look at the material balance after each of the mover's turns: a sacrifice only if even the best of those
+    is at least 2 points worse than before the move. Trades and in-between checks don't count, and a line
+    too short to judge (under 4 plies) isn't called a sacrifice."""
+    me = board.turn
+    bal = lambda b: material(b, me) - material(b, not me)
+    before = bal(board)
+    lines = json.loads((after or {}).get("multipv") or "[]")
+    pv = lines[0]["pv"][:6] if lines else []
+    if len(pv) < 4:
+        return False
+    b = board.copy(stack=False)
+    b.push(move)
+    seen = []
+    for i, u in enumerate(pv):
+        try:
+            b.push(chess.Move.from_uci(u))
+        except ValueError:
+            break
+        if i % 2 == 1:          # after my reply: the material I've actually got back
+            seen.append(bal(b))
+    return bool(seen) and max(seen) <= before - 2
+
+
+def move_glyph(board: chess.Board, move: chess.Move, ev_before: dict | None, ev_after: dict | None,
+               prev: chess.Move | None) -> tuple[str | None, float | None]:
+    """The engine's symbol for a move (!!, !, !?, ?!, ?, ??) and the win-% it lost, from the mover's side."""
+    white = board.turn == chess.WHITE
+    before, after = _pov(ev_before, white), _pov(ev_after, white)
+    if before is None or after is None:
+        return None, None
+    loss = before - after
+    if loss >= BLUNDER:
+        return "??", loss
+    if loss >= 20:
+        return "?", loss
+    if loss >= MISTAKE:
+        return "?!", loss
+    lines = json.loads((ev_before or {}).get("multipv") or "[]")
+    wins = [win_pct(l.get("cp"), l.get("mate")) if white else 100 - win_pct(l.get("cp"), l.get("mate")) for l in lines]
+    if not lines or board.legal_moves.count() <= 2:
+        return None, loss
+    recapture = prev is not None and board.is_capture(move) and move.to_square == prev.to_square
+    sac = _gave_material(board, move, ev_after)
+    is_best = move.uci() == lines[0]["uci"] or loss < 1
+    only = is_best and len(wins) > 1 and wins[0] - wins[1] >= ONLY_GAP and after >= 30 and not recapture
+    if only:
+        return ("!!" if sac else "!"), loss
+    if not is_best and loss < INTERESTING_LOSS and sac and after >= 30:
+        return "!?", loss
+    return None, loss
+
+
 def engine_view(con, game: dict, moves: list[dict]) -> dict:
     white = game["my_color"] == "white"
     ev = _evals(con, list({m["epd_before"] for m in moves} | {m["epd_after"] for m in moves}))
@@ -173,7 +233,21 @@ def engine_view(con, game: dict, moves: list[dict]) -> dict:
                          "category": cat, "reason": reason, "kind": CATEGORY_KIND.get(cat, "strategic")})
     turning = next((x for x in mistakes if x["loss"] >= TURNING), max(mistakes, key=lambda x: x["loss"], default=None))
     coverage = sum(1 for c in curve[1:] if c["win"] is not None) / max(1, len(moves))
-    return {"curve": curve, "mistakes": mistakes, "turning": turning, "coverage": round(coverage, 2)}
+    # symbols for every move, both players
+    marks, prev = [], None
+    counts = {side: {g: 0 for g in GLYPHS} for side in ("me", "opponent")}
+    for m in moves:
+        board = chess.Board(m["fen_before"])
+        mv = chess.Move.from_uci(m["uci"])
+        glyph, loss = move_glyph(board, mv, ev.get(m["epd_before"]), ev.get(m["epd_after"]), prev)
+        prev = mv
+        if glyph:
+            side = "me" if m["is_mine"] else "opponent"
+            counts[side][glyph] += 1
+            marks.append({"ply": m["ply"], "glyph": glyph, "side": side, "label": move_label(m["ply"], m["san"]),
+                          "loss": round(loss, 1) if loss is not None else None})
+    return {"curve": curve, "mistakes": mistakes, "turning": turning, "coverage": round(coverage, 2),
+            "marks": marks, "glyph_counts": counts}
 
 
 def compare(review: dict, view: dict, moves: list[dict]) -> list[dict]:

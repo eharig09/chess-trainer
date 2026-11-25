@@ -58,7 +58,7 @@ def _score(pov_score: chess.engine.PovScore) -> tuple[int | None, int | None]:
     return s.score(), s.mate()
 
 
-def analyse_epd(eng: chess.engine.SimpleEngine, epd: str, nodes: int, multipv: int) -> tuple:
+def analyse_epd(eng: chess.engine.SimpleEngine, epd: str, nodes: int, multipv: int, game: object | None = None) -> tuple:
     """One position → a row for the evals table."""
     name = eng.id.get("name", "stockfish")
     board = chess.Board()
@@ -67,7 +67,7 @@ def analyse_epd(eng: chess.engine.SimpleEngine, epd: str, nodes: int, multipv: i
         if board.is_checkmate():   # side to move is mated
             return (epd, None, -1 if board.turn == chess.WHITE else 1, None, "[]", 0, 0, name)
         return (epd, 0, None, None, "[]", 0, 0, name)
-    infos = eng.analyse(board, chess.engine.Limit(nodes=nodes), multipv=multipv)
+    infos = eng.analyse(board, chess.engine.Limit(nodes=nodes), multipv=multipv, game=game)
     lines = []
     for info in infos:
         if "pv" not in info:
@@ -135,6 +135,37 @@ def ensure_evals(con, epds: list[str], nodes: int = 1_000_000, multipv: int = 3)
                     "VALUES (?,?,?,?,?,?,?,?)", rows)
     con.commit()
     return len(rows)
+
+
+MIN_PV = 6   # plies: shorter lines (that don't end in mate) get re-analysed for display
+
+
+def display_lines(con, epd: str, nodes: int = 600_000, multipv: int = 3) -> list[dict]:
+    """Engine lines to show for a position. Uses the cached eval when its lines are long enough; otherwise
+    analyses again with the live engine and keeps the result in engine_lines. The evals table (which game
+    reviews are built on) is never changed here."""
+    global _live_engine
+    ensure_evals(con, [epd], nodes=nodes, multipv=multipv)
+    r = con.execute("SELECT multipv FROM evals WHERE epd=?", (epd,)).fetchone()
+    lines = json.loads(r[0] or "[]") if r else []
+    short = any(len(l.get("pv", [])) < MIN_PV and l.get("mate") is None for l in lines)
+    if not short:
+        return lines
+    d = con.execute("SELECT multipv FROM engine_lines WHERE epd=?", (epd,)).fetchone()
+    if d:
+        return json.loads(d[0])
+    with _live_lock:
+        if _live_engine is None:
+            _live_engine = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
+            _live_engine.configure({"Threads": 2, "Hash": 64})
+        # a new "game" makes python-chess send ucinewgame: a clean hash, so the lines come back whole
+        row = analyse_epd(_live_engine, epd, nodes, multipv, game=object())
+    deeper = json.loads(row[4] or "[]")
+    if not deeper:
+        return lines
+    con.execute("INSERT OR REPLACE INTO engine_lines (epd, multipv, nodes) VALUES (?,?,?)", (epd, json.dumps(deeper), row[5]))
+    con.commit()
+    return deeper
 
 
 LOCK = DATA_DIR / "engine.lock"

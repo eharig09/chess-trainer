@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 import chess
 
 from analysis.common import win_pct
-from analysis.engine import ensure_evals
+from analysis.engine import display_lines, ensure_evals
 from server.deps import db
 
 router = APIRouter(prefix="/api/lines")
@@ -74,10 +74,8 @@ def analyse(a: AnalyseIn, con=Depends(db)):
         raise HTTPException(400, "bad FEN")
     if board.is_game_over():
         return {"lines": []}
-    ensure_evals(con, [board.epd()], nodes=600_000, multipv=3)
-    r = con.execute("SELECT multipv FROM evals WHERE epd=?", (board.epd(),)).fetchone()
     out = []
-    for line in json.loads(r["multipv"] or "[]") if r else []:
+    for line in display_lines(con, board.epd(), nodes=600_000, multipv=3):
         ucis, sans, labels = _labels(board, line.get("pv", [])[:10])
         out.append({"uci": line["uci"], "cp": line.get("cp"), "mate": line.get("mate"),
                     "win_white": round(win_pct(line.get("cp"), line.get("mate")), 1),

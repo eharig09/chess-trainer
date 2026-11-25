@@ -107,3 +107,40 @@ def test_target_overrides_replace_or_turn_off_targets():
     t = plan.phase_targets(ph, {"1": {"tactics": 2, "blitz_max": 0, "made_up": 5}, "2": {"tactics": 9}})
     assert t["tactics"] == 2 and "blitz_max" not in t and "made_up" not in t
     assert plan.phase_targets(ph, None) == base
+
+
+def _ev(*lines):
+    """An evals row with these (uci, cp) lines, best first."""
+    import json as _json
+    return {"cp": lines[0][1], "mate": None, "best_uci": lines[0][0],
+            "multipv": _json.dumps([{"uci": u, "cp": cp, "mate": None, "pv": [u]} for u, cp in lines])}
+
+
+def test_move_glyphs():
+    import chess
+    from analysis import review as rv
+    b = chess.Board()
+    # the only good move: best, and the next best is far worse
+    g, _ = rv.move_glyph(b, chess.Move.from_uci("e2e4"), _ev(("e2e4", 30), ("d2d4", -300)), _ev(("e7e5", 30)), None)
+    assert g == "!"
+    # a normal good move (others nearly as good): no symbol
+    g, _ = rv.move_glyph(b, chess.Move.from_uci("e2e4"), _ev(("e2e4", 30), ("d2d4", 25)), _ev(("e7e5", 30)), None)
+    assert g is None
+    # losses (evals are from White's side): ?! ? ??
+    for after_cp, want in ((-100, "?!"), (-250, "?"), (-600, "??")):
+        g, loss = rv.move_glyph(b, chess.Move.from_uci("g2g4"), _ev(("e2e4", 30)), _ev(("e7e5", after_cp)), None)
+        assert g == want, (after_cp, g, loss)
+
+
+def test_sacrifices_and_trades():
+    import json as _json
+    import chess
+    from analysis import review as rv
+    start = chess.Board("rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2")   # 1.e4 d5
+    line = lambda *pv: {"multipv": _json.dumps([{"uci": pv[0], "pv": list(pv)}])}
+    # 2.exd5 Qxd5 3.Nc3 Qa5: a pawn taken and taken back, nothing given up
+    assert not rv._gave_material(start, chess.Move.from_uci("e4d5"), line("d8d5", "b1c3", "d5a5", "d2d4"))
+    # 2.Qg4 Bxg4 3.Nf3 Bxf3: the queen is simply gone
+    assert rv._gave_material(start, chess.Move.from_uci("d1g4"), line("c8g4", "g1f3", "g4f3", "g2f3"))
+    # too short a line to judge: not called a sacrifice
+    assert not rv._gave_material(start, chess.Move.from_uci("d1g4"), line("c8g4", "g1f3"))

@@ -1,6 +1,7 @@
 import { Cpu, NotebookPen, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Mistake, type ReviewPayload, type ReviewRecord } from "../../api";
+import { api, type Glyph, type Mistake, type MoveMark, type ReviewPayload, type ReviewRecord } from "../../api";
+import { MaterialBar } from "../../components/MaterialBar";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
 import { DrawingBar, EnginePanel, MoveAnnotation } from "../../components/Annotate";
 import { MoveTree } from "../../components/MoveTree";
@@ -165,6 +166,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
           lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
           shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
         under={<>
+          <MaterialBar fen={fen} orientation={g.my_color} />
           <DrawingBar d={drawings} onSave={lines.saveShapes} />
           {showEngine && next && onGame && !engArrows.length && (
             <p className="small"><span className="bad-ink">Red</span>: your move {next.label}. <span className="good-ink">Green</span>: engine's {next.best_san}.</p>
@@ -173,7 +175,8 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
         moves={
           <MovesPanel lines={lines} onNav={lines.goTo} head={headLine}>
             <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
-              mistakes={showEngine ? mistakeAt : new Map()} />
+              mistakes={showEngine ? mistakeAt : new Map()}
+              glyphs={showEngine ? new Map((data.engine?.marks ?? []).map((m) => [m.ply, m.glyph])) : new Map()} />
           </MovesPanel>
         }
         tab={toolTab ?? (showEngine ? "engine" : "notes")} onTab={setToolTab}
@@ -264,6 +267,8 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
               <h2>Engine check</h2>
               <EvalGraph curve={data.engine.curve} labelFor={label} cursor={cursor} onSelect={setCursor} marks={marks}
                 dots={data.engine.mistakes.map((m) => ({ ply: m.ply, severity: m.severity }))} />
+              {data.engine.glyph_counts && <MoveQuality marks={data.engine.marks} counts={data.engine.glyph_counts} cursor={cursor}
+                onGo={setCursor} opponent={g.opponent} />}
               <ul className="compare">
                 {(data.comparison ?? []).map((c) => (
                   <li key={c.text} className={c.ok === true ? "good-ink" : c.ok === false ? "bad-ink" : ""}>
@@ -307,9 +312,56 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   );
 }
 
-function GameTree({ lines, startFen, moves, review, notes, mistakes }: {
+export const GLYPH_INFO: { g: Glyph; name: string; cls: string; tip: string }[] = [
+  { g: "!!", name: "Brilliant", cls: "brill", tip: "The only good move, and it gives up material" },
+  { g: "!", name: "Only move", cls: "good", tip: "The engine's move, at least 15% better than anything else" },
+  { g: "!?", name: "Interesting", cls: "inter", tip: "A sacrifice within 5% of the best move" },
+  { g: "?!", name: "Inaccuracy", cls: "inacc", tip: "Lost 10–20% winning chance" },
+  { g: "?", name: "Mistake", cls: "mist", tip: "Lost 20–30% winning chance" },
+  { g: "??", name: "Blunder", cls: "blund", tip: "Lost 30% or more winning chance" },
+];
+const glyphCls = (g: Glyph) => GLYPH_INFO.find((x) => x.g === g)?.cls ?? "";
+
+/** The engine's symbols for both players: counts side by side; click a count to step through those moves. */
+function MoveQuality({ marks, counts, cursor, onGo, opponent }: {
+  marks: MoveMark[]; counts: Record<"me" | "opponent", Record<Glyph, number>>; cursor: number;
+  onGo: (ply: number) => void; opponent: string;
+}) {
+  const go = (side: "me" | "opponent", g: Glyph) => {
+    const list = marks.filter((m) => m.side === side && m.glyph === g);
+    if (!list.length) return;
+    const next = list.find((m) => m.ply > cursor) ?? list[0];   // the next one after the board, then wrap round
+    onGo(next.ply);
+  };
+  return (
+    <div className="move-quality">
+      <table>
+        <thead><tr><th /><th>You</th><th title={opponent}>Opponent</th></tr></thead>
+        <tbody>
+          {GLYPH_INFO.map((x) => (
+            <tr key={x.g} title={x.tip}>
+              <th scope="row"><span className={`qg ${x.cls}`}>{x.g}</span> {x.name}</th>
+              {(["me", "opponent"] as const).map((side) => {
+                const n = counts[side]?.[x.g] ?? 0;
+                return (
+                  <td key={side}>
+                    {n ? <button className={`q-count ${x.cls}`} onClick={() => go(side, x.g)}
+                      title={`Go to the ${n > 1 ? "next " : ""}${x.name.toLowerCase()}`}>{n}</button> : <span className="muted">0</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="small muted">Click a number to step through those moves. Symbols are the engine's, for both sides.</p>
+    </div>
+  );
+}
+
+function GameTree({ lines, startFen, moves, review, notes, mistakes, glyphs }: {
   lines: ReturnType<typeof useLines>; startFen: string; moves: ReviewPayload["moves"]; review: ReviewRecord;
-  notes: Record<string, string>; mistakes: Map<number, Mistake>;
+  notes: Record<string, string>; mistakes: Map<number, Mistake>; glyphs: Map<number, Glyph>;
 }) {
   const isGame = (n: LineNode, p: string[]) => !!n.locked && p.length <= moves.length;
   return (
@@ -324,13 +376,13 @@ function GameTree({ lines, startFen, moves, review, notes, mistakes }: {
       decorate={(p, n) => {
         if (!isGame(n, p)) return null;
         const ply = p.length;
-        const mk = mistakes.get(ply);
+        const gl = glyphs.get(ply);
         const flags = [
           review.turning_ply === ply && "⚑", review.confused_ply === ply && "?", review.distrust_ply === ply && "?!",
         ].filter(Boolean).join(" ");
         return (
           <>
-            {mk && <span className="sev"> {mk.severity === "blunder" ? "??" : mk.severity === "mistake" ? "?" : "?!"}</span>}
+            {gl && <span className={`qg-inline ${glyphCls(gl)}`}>{gl}</span>}
             {flags && <span className="flags"> {flags}</span>}
           </>
         );

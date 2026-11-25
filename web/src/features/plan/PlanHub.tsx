@@ -22,6 +22,13 @@ const TOPIC_LINKS: Record<string, string> = {
   "Active king and rook principles": "#/endgames/book/rooks",
 };
 
+type PlanTab = "week" | "review" | "phase" | "progress";
+const PLAN_TABS: [PlanTab, string][] = [["week", "This week"], ["review", "Weekly review"], ["phase", "Phase & topics"], ["progress", "Progress"]];
+const tabFromHash = (): PlanTab => {
+  const m = window.location.hash.match(/[?&]tab=(\w+)/);
+  return (PLAN_TABS.find(([k]) => k === m?.[1])?.[0]) ?? "week";
+};
+
 const fmtDate = (iso: string) =>
   new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
@@ -32,6 +39,16 @@ export function PlanHub() {
   const [tracker, setTracker] = useState<TrackerRow[] | null>(null);
   const [error, setError] = useState(false);
   const [syncState, setSyncState] = useState<string | null>(null);
+  const [tab, setTab] = useState<PlanTab>(tabFromHash);
+  useEffect(() => {
+    const on = () => setTab(tabFromHash());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const pickTab = (k: PlanTab) => {
+    setTab(k);
+    window.history.replaceState(null, "", k === "week" ? "#/plan" : `#/plan?tab=${k}`);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -111,6 +128,15 @@ export function PlanHub() {
         })}
       </div>
 
+      <div className="tabs page-tabs" role="tablist" aria-label="Plan sections">
+        {PLAN_TABS.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => pickTab(k)}>
+            {label}{k === "review" && ov.today.weekday.day === "Sunday" ? <span className="tab-dot" title="Review day" /> : null}
+          </button>
+        ))}
+      </div>
+
+      {tab === "week" && <>
       <DueToday />
 
       <div className="tiles">
@@ -237,9 +263,12 @@ export function PlanHub() {
           </table>
         )}
       </div>
+      </>}
 
-      <div className="plan-grid">
-        <WeeklyReview ov={ov} week={week} onSaved={load} />
+      {tab === "review" && <div className="plan-narrow"><WeeklyReview ov={ov} week={week} onSaved={load} /></div>}
+
+      {tab === "phase" && (
+        <div className="plan-narrow">
         <div className="card">
           <h2>Phase {phase.n}: {phase.title}</h2>
           <ul className="plain">{phase.bullets.map((b) => <li key={b}>{b}</li>)}</ul>
@@ -269,10 +298,13 @@ export function PlanHub() {
             <ul className="plain">{ov.slow_puzzle.map((q) => <li key={q}>{q}</li>)}</ul>
           </details>
         </div>
-      </div>
+        </div>
+      )}
 
-      {measures && <Measures m={measures} />}
-      {tracker && <Tracker rows={tracker} current={t.week} onToggle={(w, d) => check(`week-${w}-done`, d)} />}
+      {tab === "progress" && <>
+        {measures && <Measures m={measures} />}
+        {tracker && <Tracker rows={tracker} current={t.week} onToggle={(w, d) => check(`week-${w}-done`, d)} />}
+      </>}
     </section>
   );
 }

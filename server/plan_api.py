@@ -224,3 +224,10 @@ def today_session(con=Depends(db)):
                       "why": "Sunday: fill in the plan's review sheet (most answers are suggested) and pick next week's focus."})
     return {"steps": steps, "total_due": sum(1 for s in steps if s["due"]),
             "minutes": sum(s["minutes"] for s in steps if s["due"])}
+
+
+@router.get("/activity")
+def activity(days: int = 112, con=Depends(db)):
+    """What was trained on each local day (last `days` days), plus the current and best streak of study days."""
+    from analysis import activity as act
+    return act.summary(con, max(7, min(days, 400)))

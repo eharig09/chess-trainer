@@ -289,6 +289,11 @@ export interface PlanWeek {
   targets: Record<string, number>; counts: Record<string, number>; auto?: Record<string, number>; games: PlanGame[];
   review: Record<string, string>; lost_on_time: number; journal_week: Record<string, number>;
 }
+export interface Activity {
+  today: string; since: string; streak: number; best_streak: number; active_today: boolean; study_days: number;
+  labels: Record<string, string>;
+  days: { date: string; total: number; kinds: Record<string, number> }[];
+}
 export interface PlanMeasures {
   games: number; label: string; from?: string; to?: string; score?: number; lost_on_time_pct?: number;
   lost_after_material_lead_pct?: number; endgames_reached_pct?: number; blunders_per_game?: number | null;
@@ -594,6 +599,7 @@ export const api = {
   planQueue: () => get<{ tactics: number; endgames: number; journal: number; repertoire: Record<Side, number>;
     unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[]; history: number }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
+  activity: () => get<Activity>("/api/activity"),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),
   planMeasures: () => get<Record<"baseline" | "since_all" | "since_serious", PlanMeasures>>("/api/plan/measures"),
   planCheck: (key: string, done: boolean, note?: string) => send<{ ok: boolean }>("POST", "/api/plan/check", { key, done, note }),

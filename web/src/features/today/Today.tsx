@@ -1,7 +1,9 @@
 // Today's session: everything due, in order, one button. Each step runs right here and comes back to the list;
 // "Start" walks through the steps that still have work, one after another.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type JournalEntry, type Side, type TacticsOverview } from "../../api";
+import { Flame } from "lucide-react";
+import { api, type Activity, type JournalEntry, type PlanOverview, type PlanWeek, type Side, type TacticsOverview } from "../../api";
+import { ActivityCalendar } from "../../components/ActivityCalendar";
 import { useFilters } from "../../filters";
 import { RepertoireDrill } from "../openings/RepertoireDrill";
 import { Cards } from "../review/Journal";
@@ -28,9 +30,17 @@ export function Today() {
   const [cards, setCards] = useState<JournalEntry[] | null>(null);
   const { filters } = useFilters();
   const lastKey = useRef<Step["key"] | null>(null);
+  const [activity, setActivity] = useState<Activity | null>(null);
+  const [plan, setPlan] = useState<{ ov: PlanOverview; week: PlanWeek } | null>(null);
 
   const load = useCallback(() => fetch("/api/today").then((r) => r.json()).then((d: TodayData) => { setData(d); return d; }), []);
   useEffect(() => { load(); }, [load]);
+  // the side column: streak, calendar and this week's targets (refreshed when you come back from a step)
+  const loadSide = useCallback(() => {
+    api.activity().then(setActivity).catch(() => {});
+    api.plan().then((ov) => api.planWeek(Math.max(1, ov.today.week)).then((week) => setPlan({ ov, week }))).catch(() => {});
+  }, []);
+  useEffect(() => { loadSide(); }, [loadSide]);
   useEffect(() => { if (!started) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [started]);
 
   const open = async (s: Step) => {
@@ -46,8 +56,7 @@ export function Today() {
     if (s.key === "endgames" && s.study_id) { window.location.hash = `#/endgames/study/${encodeURIComponent(s.study_id)}?mode=test`; return; }
     if (s.key === "review" && s.game) { window.location.hash = `#/games/${s.game.id}`; return; }
     if (s.key === "weekly") {
-      window.location.hash = "#/plan";
-      window.setTimeout(() => document.getElementById("weekly-review")?.scrollIntoView({ behavior: "smooth" }), 600);
+      window.location.hash = "#/plan?tab=review";
       return;
     }
     setRunning(s.key);
@@ -60,6 +69,7 @@ export function Today() {
   };
   const back = async () => {
     setRunning(null);
+    loadSide();
     const d = await load();
     setFinished(lastKey.current);
     setUpNext(nextPending(d, lastKey.current) ?? nextPending(d, null));
@@ -94,11 +104,14 @@ export function Today() {
   }
 
   const pending = data.steps.filter((s) => s.due > 0);
-  const inlinePending = pending.filter((s) => INLINE.has(s.key));
   const elapsed = started ? (now - started) / 1000 : 0;
 
+  const tracked = data.steps.filter((s) => s.due > 0 || s.done > 0);
+  const doneCount = tracked.filter((s) => s.due === 0).length;
+  const first = pending[0] ?? null;
+
   return (
-    <section className="page today">
+    <section className="page wide today">
       <header className="page-head">
         <div>
           <h1>Today's session</h1>
@@ -110,54 +123,129 @@ export function Today() {
         </div>
         <div className="today-actions">
           {started && <span className="timer-pill" title="Time in this session">⏱ {mmss(elapsed)}</span>}
-          {inlinePending.length > 0 && !upNext && (
-            <button className="primary" onClick={startAll}>{started ? "Continue" : "Start"} ▶</button>
-          )}
         </div>
       </header>
 
-      {finished && (
-        <div className={`banner ${upNext ? "" : "good"} next-banner`}>
-          <strong>{upNext ? `Next: ${upNext.title}` : "✓ That's everything due today."}</strong>
-          <span className="small">{upNext ? upNext.why : "Well done. A serious game or a review is the best use of any time left."}</span>
-          {upNext && (
-            <div className="row">
-              <button className="primary" onClick={startAll}>Go on ▶</button>
-              <button onClick={() => { setUpNext(null); setFinished(null); }}>Stop here</button>
+      <div className="today-layout">
+        <div className="today-main">
+          {tracked.length > 0 && (
+            <div className="today-progress" aria-label={`${doneCount} of ${tracked.length} done today`}>
+              <div className="progress"><div style={{ width: `${(100 * doneCount) / tracked.length}%` }} /></div>
+              <span className="small muted num">{doneCount} of {tracked.length} done today</span>
             </div>
           )}
-        </div>
-      )}
 
-      <ol className="today-steps">
-        {data.steps.map((s) => {
-          const state = s.due > 0 ? "todo" : s.done > 0 ? "done" : "none";
-          const no = pending.indexOf(s) + 1;
-          return (
-            <li key={s.key} className={`today-step ${state}`}>
-              <span className="step-mark" aria-hidden>{state === "done" ? "✓" : state === "none" ? "–" : no}</span>
-              <div className="step-main">
-                <strong>{s.title}</strong>
-                <span className="small muted">{s.why}</span>
-                <span className="small">
-                  {s.due > 0 ? <>{stepDue(s)}</> : null}
-                  {s.done > 0 && <span className="good-ink">{s.due > 0 ? " · " : ""}{doneText(s)}</span>}
-                  {s.due === 0 && s.done === 0 && <span className="muted">Nothing due</span>}
-                </span>
-              </div>
-              {s.due > 0 && (
-                <button onClick={() => open(s)} title={INLINE.has(s.key) ? undefined : "Opens on its own page"}>
-                  {INLINE.has(s.key) ? "Start" : "Open"}
-                </button>
+          {finished ? (
+            <div className={`banner ${upNext ? "" : "good"} next-banner`}>
+              <strong>{upNext ? `Next: ${upNext.title}` : "✓ That's everything due today."}</strong>
+              <span className="small">{upNext ? upNext.why : "Well done. A serious game or a review is the best use of any time left."}</span>
+              {upNext && (
+                <div className="row">
+                  <button className="primary" onClick={startAll}>Go on ▶</button>
+                  <button onClick={() => { setUpNext(null); setFinished(null); }}>Stop here</button>
+                </div>
               )}
+            </div>
+          ) : first ? (
+            <div className="up-next">
+              <div className="up-next-text">
+                <span className="eyebrow">Up next{pending.length > 1 ? ` · 1 of ${pending.length}` : ""} · about {first.minutes || 5} min</span>
+                <strong className="up-next-title">{first.title}</strong>
+                <span className="small">{first.why} <span className="muted">{stepDue(first)}</span></span>
+              </div>
+              <button className="primary up-next-go" onClick={() => (INLINE.has(first.key) ? startAll() : open(first))}>
+                {started ? "Continue" : "Start"} ▶
+              </button>
+            </div>
+          ) : (
+            <div className="banner good next-banner"><strong>✓ Nothing due.</strong>
+              <span className="small">Good time for a <a href="#/tactics/slow">slow tactics session</a> or a serious game (do the <a href="#/warmup">warm-up</a> first).</span></div>
+          )}
+
+          <ol className="today-steps">
+            {data.steps.map((s) => {
+              const state = s.due > 0 ? "todo" : s.done > 0 ? "done" : "none";
+              const no = pending.indexOf(s) + 1;
+              return (
+                <li key={s.key} className={`today-step ${state}`}>
+                  <span className="step-mark" aria-hidden>{state === "done" ? "✓" : state === "none" ? "–" : no}</span>
+                  <div className="step-main">
+                    <strong>{s.title}</strong>
+                    <span className="small muted">{s.why}</span>
+                    <span className="small">
+                      {s.due > 0 ? <>{stepDue(s)}</> : null}
+                      {s.done > 0 && <span className="good-ink">{s.due > 0 ? " · " : ""}{doneText(s)}</span>}
+                      {s.due === 0 && s.done === 0 && <span className="muted">Nothing due</span>}
+                    </span>
+                  </div>
+                  {s.due > 0 && (
+                    <button onClick={() => open(s)} title={INLINE.has(s.key) ? undefined : "Opens on its own page"}>
+                      {INLINE.has(s.key) ? "Start" : "Open"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="small"><a href="#/warmup">Playing a serious game now? Do the five-minute warm-up first →</a></p>
+          <p className="small muted">Endgame tests and the game review open on their own page; come back here afterwards and the
+            list updates.</p>
+        </div>
+
+        <aside className="today-side">
+          {activity && (
+            <div className="card streak-card">
+              <div className={`streak-big${activity.streak ? " on" : ""}`}>
+                <span className="streak-icon"><Flame size={22} /></span>
+                <span className="streak-n num">{activity.streak}</span>
+                <span className="streak-label">day{activity.streak === 1 ? "" : "s"} in a row</span>
+              </div>
+              <p className="small muted">
+                {activity.active_today ? "You've trained today." : activity.streak ? "Train today to keep it going." : "Any training today starts a streak."}
+                {activity.best_streak > 1 && ` Best: ${activity.best_streak} days.`}
+              </p>
+            </div>
+          )}
+          {activity && (
+            <div className="card">
+              <h2>Study days</h2>
+              <ActivityCalendar data={activity} />
+            </div>
+          )}
+          {plan && <WeekCard ov={plan.ov} week={plan.week} />}
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+/** This week's plan targets, compact. */
+function WeekCard({ ov, week }: { ov: PlanOverview; week: PlanWeek }) {
+  const entries = Object.entries(week.targets);
+  const met = entries.filter(([k, t]) => (k === "blitz_max" ? (week.counts[k] ?? 0) <= t : (week.counts[k] ?? 0) >= t)).length;
+  return (
+    <div className="card week-card">
+      <div className="card-head">
+        <h2>Week {week.week} targets</h2>
+        <a className="small" href="#/plan">Plan →</a>
+      </div>
+      <ul className="mini-targets">
+        {entries.map(([k, t]) => {
+          const n = week.counts[k] ?? 0;
+          const isMax = k === "blitz_max";
+          const ok = isMax ? n <= t : n >= t;
+          const pct = Math.min(100, (100 * n) / Math.max(1, t));
+          return (
+            <li key={k} className={ok && !isMax ? "met" : isMax && n > t ? "over" : ""}>
+              <span className="mt-label">{ov.target_labels[k] ?? k}</span>
+              <span className="num small">{n}{isMax ? ` (max ${t})` : ` / ${t}`}</span>
+              <span className="mini-bar"><span style={{ width: `${pct}%` }} /></span>
             </li>
           );
         })}
-      </ol>
-      <p className="small"><a href="#/warmup">Playing a serious game now? Do the five-minute warm-up first →</a></p>
-      <p className="small muted">Endgame tests and the game review open on their own page; come back here afterwards and the
-        list updates.</p>
-    </section>
+      </ul>
+      <p className="small muted">{met} of {entries.length} on track this week.</p>
+    </div>
   );
 }
 

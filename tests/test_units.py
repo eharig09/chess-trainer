@@ -4,7 +4,7 @@ import sqlite3
 
 import chess
 
-from analysis import backup, endgame_drills, history, teaching
+from analysis import activity, backup, endgame_drills, history, teaching
 from analysis.themes import move_notes
 
 
@@ -76,3 +76,24 @@ def test_pawn_weakness_is_credited_to_the_move_that_makes_it():
         if i + 1 == 5:          # 3.d4
             assert not any("doubled" in x for x in notes), notes
         b.push_uci(u)
+
+
+def test_activity_streaks():
+    from datetime import date
+    t = date(2026, 12, 10)
+    days = {"2026-12-01", "2026-12-02", "2026-12-03", "2026-12-08", "2026-12-09"}
+    assert activity.streaks(days, t) == (2, 3)            # today empty, yesterday counts: still alive
+    assert activity.streaks(days | {"2026-12-10"}, t) == (3, 3)
+    assert activity.streaks({"2026-12-07"}, t) == (0, 1)   # two days ago: broken
+    assert activity.streaks(set(), t) == (0, 0)
+
+
+def test_activity_counts_by_local_day():
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE puzzle_attempts (id INTEGER PRIMARY KEY, ts TEXT)")
+    con.execute("CREATE TABLE journal_attempts (id INTEGER PRIMARY KEY, ts TEXT)")
+    con.executemany("INSERT INTO puzzle_attempts (ts) VALUES (datetime('now', ?))", [("+0 seconds",), ("+0 seconds",)])
+    con.execute("INSERT INTO journal_attempts (ts) VALUES (datetime('now'))")
+    days = activity.by_day(con)
+    today = con.execute("SELECT date('now', 'localtime')").fetchone()[0]
+    assert days[today] == {"puzzles": 2, "journal": 1}

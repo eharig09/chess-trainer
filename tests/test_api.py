@@ -11,7 +11,7 @@ client = TestClient(app)        # not used as a context manager: no startup warm
 
 GETS = [
     "/api/meta", "/api/plan", "/api/plan/week/1", "/api/plan/tracker", "/api/plan/measures", "/api/plan/queue",
-    "/api/today", "/api/games?limit=20", "/api/games/summary", "/api/games/ratings?speed=rapid", "/api/backup",
+    "/api/today", "/api/activity", "/api/games?limit=20", "/api/games/summary", "/api/games/ratings?speed=rapid", "/api/backup",
     "/api/openings/summary", "/api/openings/leaks", "/api/openings/tree?color=black&path=e2e4",
     "/api/openings/suggestions?color=black&path=e2e4", "/api/repertoire", "/api/repertoire/games?limit=5",
     "/api/repertoire/notes?color=black", "/api/tactics/overview", "/api/journal", "/api/drills/summary",

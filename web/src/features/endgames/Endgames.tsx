@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type DrillTopic, type EndgameBook, type LibSet, type StudySummary } from "../../api";
 import { Drill } from "./Drill";
+import { Tutorial } from "./Tutorial";
+import { MasteryBar } from "../../components/Mastery";
 import { LibrarySession } from "../practice/LibrarySession";
 import { LibrarySets, SetCard } from "../practice/SetCards";
 import { Quiz } from "./Quiz";
@@ -8,14 +10,16 @@ import { StudyPlayer } from "./StudyPlayer";
 
 // URL: #/endgames | #/endgames/book/<id> | #/endgames/study/<id>?mode=train|test
 type View = { kind: "shelf" } | { kind: "book"; id: string } | { kind: "study"; id: string; mode: "train" | "test" }
-  | { kind: "quiz"; id: string } | { kind: "drill"; id: string } | { kind: "puzzles"; id: string };
+  | { kind: "quiz"; id: string } | { kind: "drill"; id: string; mode: "train" | "test" } | { kind: "puzzles"; id: string }
+  | { kind: "learn"; id: string };
 
 function parseHash(): View {
   const [path, query = ""] = window.location.hash.replace(/^#\/endgames\/?/, "").split("?");
   const [kind, id] = path.split("/");
   if (kind === "book" && id) return { kind: "book", id: decodeURIComponent(id) };
   if (kind === "quiz") return { kind: "quiz", id: id || "any" };
-  if (kind === "drill" && id) return { kind: "drill", id };
+  if (kind === "drill" && id) return { kind: "drill", id, mode: new URLSearchParams(query).get("mode") === "train" ? "train" : "test" };
+  if (kind === "learn" && id) return { kind: "learn", id };
   if (kind === "puzzles" && id) return { kind: "puzzles", id };
   if (kind === "study" && id)
     return { kind: "study", id: decodeURIComponent(id), mode: new URLSearchParams(query).get("mode") === "test" ? "test" : "train" };
@@ -67,11 +71,15 @@ export function Endgames() {
 
   if (view.kind === "study") return <StudyPlayer key={`${view.id}-${view.mode}`} studyId={view.id} mode={view.mode} />;
   if (view.kind === "quiz") return <Quiz key={view.id} family={view.id} />;
-  if (view.kind === "drill") return <Drill key={view.id} topic={view.id} />;
+  if (view.kind === "drill") return <Drill key={`${view.id}-${view.mode}`} topic={view.id} mode={view.mode} />;
+  if (view.kind === "learn") return <Tutorial key={view.id} topic={view.id} />;
   if (view.kind === "puzzles") return <LibrarySession key={view.id} theme={view.id} back="#/endgames" backLabel="Endgames" />;
 
   const all = (books ?? []).flatMap((b) => b.studies);
   const due = all.filter((s) => s.due);
+  const dueTopics = practice?.topics.filter((t) => t.status.review_due) ?? [];
+  const duePuzzles = practice?.puzzles.filter((x) => x.status.review_due) ?? [];
+  const nDue = due.length + dueTopics.length + duePuzzles.length;
 
   return (
     <section className="page wide">
@@ -90,10 +98,16 @@ export function Endgames() {
 
       {view.kind === "shelf" && books && (
         <>
-          {due.length > 0 && (
+          {nDue > 0 && (
             <section className="due-box">
-              <h2>Due for review ({due.length})</h2>
-              <div className="study-list">{due.map((s) => <StudyRow key={s.id} s={s} />)}</div>
+              <h2>Due for review ({nDue})</h2>
+              {(dueTopics.length > 0 || duePuzzles.length > 0) && (
+                <div className="set-grid due-sets">
+                  {dueTopics.map((t) => <SetCard key={t.id} title={t.title} about="Endgame path: 3 test positions keep it mastered" s={t.status} href={`#/endgames/drill/${t.id}`} />)}
+                  {duePuzzles.map((x) => <SetCard key={x.id} title={x.title} about="Endgame puzzles: 3 puzzles keep it mastered" s={x.status} href={`#/endgames/puzzles/${x.id}`} />)}
+                </div>
+              )}
+              {due.length > 0 && <div className="study-list">{due.map((s) => <StudyRow key={s.id} s={s} />)}</div>}
             </section>
           )}
           {practice && (
@@ -104,9 +118,7 @@ export function Endgames() {
                   at 8 clean out of the last 10.</span>
               </div>
               <div className="set-grid">
-                {practice.topics.map((t, i) => (
-                  <SetCard key={t.id} n={i + 1} title={t.title} about={t.about} s={t.status} href={`#/endgames/drill/${t.id}`} />
-                ))}
+                {practice.topics.map((t, i) => <TopicCard key={t.id} t={t} n={i + 1} />)}
               </div>
             </section>
           )}
@@ -158,6 +170,24 @@ export function Endgames() {
         );
       })()}
     </section>
+  );
+}
+
+/** A topic on the endgame path: what it is, the mastery bar, and Learn / Train / Test. */
+function TopicCard({ t, n }: { t: DrillTopic; n: number }) {
+  return (
+    <div className={`set-card topic-card state-${t.status.state}`}>
+      <span className="set-title"><span className="set-no">{n}</span>{t.title}</span>
+      <span className="small muted set-about">{t.about}</span>
+      <MasteryBar s={t.status} compact />
+      <div className="topic-actions">
+        <a className={`button small-btn${t.tutorial_done ? "" : " primary"}`} href={`#/endgames/learn/${t.id}`}
+          title={`${t.tutorial_steps} short steps`}>{t.tutorial_done ? "✓ Learn" : "Learn"}</a>
+        <a className="button small-btn" href={`#/endgames/drill/${t.id}?mode=train`} title="Hints and take-backs; not counted">Train</a>
+        <a className={`button small-btn${t.tutorial_done ? " primary" : ""}`} href={`#/endgames/drill/${t.id}`} title="Counts toward mastery">
+          {t.status.review_due ? "Review" : "Test"}</a>
+      </div>
+    </div>
   );
 }
 

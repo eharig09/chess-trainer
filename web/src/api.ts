@@ -305,7 +305,17 @@ export interface MasteryStatus {
   state: "new" | "practising" | "mastered" | "review"; streak: number; recent_list: number[];
   event?: "mastered" | "kept" | "lost" | null;
 }
-export interface DrillTopic { id: string; family: string; title: string; judge: boolean; about: string; status: MasteryStatus }
+export interface DrillTopic {
+  id: string; family: string; title: string; judge: boolean; about: string; status: MasteryStatus;
+  tutorial_done: boolean; tutorial_steps: number;
+}
+export interface TutorialStep {
+  title: string; text: string; fen: string; orientation: "white" | "black"; claim?: "win" | "draw" | "loss";
+  marks?: Partial<Record<"zone" | "good" | "bad", string[]>>;
+  task?: { move: string; san: string; accept: string[]; right: string; mate?: boolean };
+  line?: string[]; line_san?: string[];
+}
+export interface Tutorial { topic: string; title: string; about: string; steps: TutorialStep[]; done: boolean; status: MasteryStatus }
 export interface LibSet { id: string; title: string; count: number; status: MasteryStatus }
 export interface DrillItem {
   topic: string; kind: "judge" | "play"; status: MasteryStatus;
@@ -630,11 +640,13 @@ export const api = {
     first_uci: string | null; seconds: number; line_text: string | null; motif_guess: string | null; hints: number }) =>
     send<PuzzleAttemptResult>("POST", `/api/tactics/puzzle/${id}/attempt`, a),
   plan: () => get<PlanOverview>("/api/plan"),
-  planQueue: () => get<{ tactics: number; endgames: number; journal: number; repertoire: Record<Side, number>;
+  planQueue: () => get<{ tactics: number; library?: number; endgames: number; journal: number; repertoire: Record<Side, number>;
     unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[]; history: number }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   activity: () => get<Activity>("/api/activity"),
   practiceEndgames: () => get<{ topics: DrillTopic[]; puzzles: LibSet[]; rating: { rating: number; games: number }; rule: { window: number; need: number } }>("/api/practice/endgames"),
+  practiceTutorial: (topic: string) => get<Tutorial>(`/api/practice/endgames/${topic}/tutorial`),
+  practiceTutorialDone: (topic: string) => send<{ ok: boolean }>("POST", `/api/practice/endgames/${topic}/tutorial/done`, {}),
   practiceEndgameNext: (topic: string) => get<DrillItem>(`/api/practice/endgames/${topic}/next`),
   practiceEndgameResult: (topic: string, b: { item_id: string | null; judged: boolean | null; played: boolean | null; seconds: number }) =>
     send<MasteryStatus>("POST", `/api/practice/endgames/${topic}/result`, b),

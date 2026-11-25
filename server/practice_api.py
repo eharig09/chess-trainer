@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from analysis import endgame_drills as drills
+from analysis import endgame_tutorials as tutorials
 from analysis import plan, practice
 from analysis import puzzle_library as lib
 from server.deps import db
@@ -29,12 +30,36 @@ def _start_rating(con) -> int:
 @router.get("/endgames")
 def endgame_topics(con=Depends(db)):
     _ensure(con)
-    topics = [{**t, "status": practice.status(con, f"eg:{t['id']}")} for t in drills.TOPICS]
+    done = {r[0] for r in con.execute("SELECT topic FROM practice_tutorial")}
+    tut = tutorials.load()
+    topics = [{**t, "status": practice.status(con, f"eg:{t['id']}"), "tutorial_done": t["id"] in done,
+               "tutorial_steps": len(tut.get(t["id"], []))} for t in drills.TOPICS]
     counts = lib.counts(con)
     puzzles = [{"id": k, "title": title, "count": counts.get(k, 0), "status": practice.status(con, f"lib:{k}")}
                for k, title in lib.ENDGAME_SETS]
     return {"topics": topics, "puzzles": puzzles, "rating": lib.rating(con, _start_rating(con)),
             "rule": {"window": practice.WINDOW, "need": practice.NEED}}
+
+
+@router.get("/endgames/{topic}/tutorial")
+def endgame_tutorial(topic: str, con=Depends(db)):
+    _ensure(con)
+    if topic not in drills.TOPIC:
+        raise HTTPException(404, "unknown topic")
+    steps = tutorials.load().get(topic, [])
+    done = con.execute("SELECT completed_at FROM practice_tutorial WHERE topic=?", (topic,)).fetchone()
+    return {"topic": topic, "title": drills.TOPIC[topic]["title"], "about": drills.TOPIC[topic]["about"], "steps": steps,
+            "done": bool(done), "status": practice.status(con, f"eg:{topic}")}
+
+
+@router.post("/endgames/{topic}/tutorial/done")
+def endgame_tutorial_done(topic: str, con=Depends(db)):
+    _ensure(con)
+    if topic not in drills.TOPIC:
+        raise HTTPException(404, "unknown topic")
+    con.execute("INSERT OR IGNORE INTO practice_tutorial (topic) VALUES (?)", (topic,))
+    con.commit()
+    return {"ok": True}
 
 
 @router.get("/endgames/{topic}/next")

@@ -12,7 +12,7 @@ client = TestClient(app)        # not used as a context manager: no startup warm
 GETS = [
     "/api/meta", "/api/plan", "/api/plan/week/1", "/api/plan/tracker", "/api/plan/measures", "/api/plan/queue",
     "/api/today", "/api/activity", "/api/practice/endgames", "/api/practice/library", "/api/practice/library?group=endgame",
-    "/api/practice/library/fork/next", "/api/games?limit=20", "/api/games/summary", "/api/games/ratings?speed=rapid", "/api/backup",
+    "/api/practice/library/fork/next", "/api/practice/endgames/kp/tutorial", "/api/games?limit=20", "/api/games/summary", "/api/games/ratings?speed=rapid", "/api/backup",
     "/api/openings/summary", "/api/openings/leaks", "/api/openings/tree?color=black&path=e2e4",
     "/api/openings/suggestions?color=black&path=e2e4", "/api/repertoire", "/api/repertoire/games?limit=5",
     "/api/repertoire/notes?color=black", "/api/tactics/overview", "/api/journal", "/api/drills/summary",
@@ -31,7 +31,7 @@ def test_get_endpoints_answer(path):
 
 def test_today_lists_the_steps_in_order():
     d = client.get("/api/today").json()
-    assert [s["key"] for s in d["steps"]] == ["puzzles", "journal", "repertoire", "endgames", "slow", "review"]
+    assert [s["key"] for s in d["steps"]] == ["puzzles", "journal", "repertoire", "endgames", "themes", "slow", "review"]
 
 
 def test_history_game_loads_with_side_and_key_moments():

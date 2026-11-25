@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS practice_log (
     ts        TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS practice_log_set ON practice_log(set_key, id);
+CREATE TABLE IF NOT EXISTS practice_tutorial (
+    topic        TEXT PRIMARY KEY,
+    completed_at TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS practice_mastery (
     set_key      TEXT PRIMARY KEY,
     mastered_at  TEXT,

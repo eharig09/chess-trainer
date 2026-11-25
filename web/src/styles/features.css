@@ -709,14 +709,14 @@ button.q-count:hover:not(:disabled) { background: var(--surface-2); text-decorat
 .section-head-row { display: flex; align-items: baseline; gap: 0.4rem 0.9rem; flex-wrap: wrap; margin: 0.4rem 0 0.75rem; }
 .section-head-row h2 { margin: 0; }
 .set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; }
-a.set-card {
+.set-card {
   display: flex; flex-direction: column; gap: 0.45rem; padding: 0.85rem 0.95rem; text-decoration: none; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s var(--ease);
 }
 a.set-card:hover { border-color: var(--accent-line); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
-a.set-card.state-mastered { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
-a.set-card.state-review { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.set-card.state-mastered { border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
+.set-card.state-review { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .set-title { display: flex; align-items: center; gap: 0.5rem; font-weight: 650; }
 .set-no { width: 1.45rem; height: 1.45rem; border-radius: 99px; display: grid; place-items: center; flex: none;
   font-size: 0.75rem; font-weight: 700; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
@@ -749,3 +749,26 @@ a.set-card.state-review { border-color: color-mix(in srgb, var(--warn) 45%, var(
 .mastered-note { font-weight: 650; color: var(--good); }
 .lib-rating { font-size: 0.85rem; font-weight: 650; padding: 0.15rem 0.6rem; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; }
 .library-card { margin-top: 1rem; }
+
+/* ---------- endgame path: topic cards, tutorial, training */
+div.topic-card { cursor: default; }
+div.topic-card:hover { transform: none; }
+.topic-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.15rem; }
+.topic-actions .button { flex: 1; text-align: center; }
+.due-sets { margin-bottom: 0.75rem; }
+.tut-progress { display: flex; align-items: center; gap: 6px; }
+.tut-text { font-size: 1.02rem; line-height: 1.6; margin: 0; }
+.tut-task { font-weight: 650; color: var(--accent-text); margin: 0; }
+.tut-nav { margin-top: 0.4rem; justify-content: space-between; }
+.tut-line { display: flex; flex-direction: column; gap: 0.35rem; }
+.tut-line-moves { margin: 0; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tut-line-moves .played { color: var(--ink); font-weight: 600; }
+.tut-finish { max-width: 720px; }
+.tut-finish .row { align-items: center; }
+.readout { margin: 0; color: var(--ink-2); }
+.drill-mastery > .badge { align-self: flex-start; margin-bottom: 0.4rem; }
+.drill-mastery { display: flex; flex-direction: column; }
+.step-items { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+a.step-chip { font-size: 0.78rem; padding: 0.1rem 0.55rem; border-radius: 99px; border: 1px solid var(--accent-line); background: var(--accent-soft);
+  color: var(--accent-text); text-decoration: none; }
+a.step-chip:hover { border-color: var(--accent); }

@@ -3,7 +3,7 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type DrillItem, type EndgameQuizResult, type MasteryStatus, type StudyDetail } from "../../api";
-import { PieceBoard, type SquareMark } from "../../components/PieceBoard";
+import { PieceBoard, type BoardArrow, type SquareMark } from "../../components/PieceBoard";
 import { AutoNextBar, MasteryBar, useAutoNext } from "../../components/Mastery";
 import { InlineLoading } from "../../components/Loading";
 import { useResultFlash } from "../../lib/feedback";
@@ -30,7 +30,9 @@ function judgeOrientation(item: DrillItem): "white" | "black" {
   return pawnSide;
 }
 
-export function Drill({ topic, title }: { topic: string; title?: string }) {
+/** mode "test" counts toward mastery; "train" gives hints and take-backs and records nothing. */
+export function Drill({ topic, title, mode = "test" }: { topic: string; title?: string; mode?: "train" | "test" }) {
+  const train = mode === "train";
   const [item, setItem] = useState<DrillItem | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [quiz, setQuiz] = useState<EndgameQuizResult | null>(null);
@@ -44,11 +46,15 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
   const [event, setEvent] = useState<MasteryStatus["event"]>(null);
   const [session, setSession] = useState({ n: 0, clean: 0 });
   const [error, setError] = useState<string | null>(null);
+  const [offTrack, setOffTrack] = useState<string | null>(null);      // train: a move that gave the result away
+  const [hint, setHint] = useState<{ level: number; from: string; uci: string; san: string; text: string } | null>(null);
+  const [readout, setReadout] = useState<string | null>(null);
   const started = useRef(Date.now());
   const flashCls = useResultFlash(phase === "judged" && quiz ? quiz.correct : phase === "done" ? played : null, `${phase}-${item?.id ?? item?.study_id}`);
 
   const load = useCallback(async () => {
     setPhase("loading"); setQuiz(null); setStudy(null); setMoves([]); setLog([]); setStatusText(""); setPlayed(null); setEvent(null); setError(null);
+    setOffTrack(null); setHint(null); setReadout(null);
     try {
       const it = await api.practiceEndgameNext(topic);
       setItem(it);
@@ -82,6 +88,11 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
     setStatusText(text);
     setPhase("done");
     const judged = quiz ? quiz.correct : null;
+    if (train) {
+      setSession((s) => ({ n: s.n + 1, clean: s.clean + (judged !== false && ok ? 1 : 0) }));
+      auto.start(judged !== false && ok ? 3 : 6);
+      return;
+    }
     const r = await api.practiceEndgameResult(topic, {
       item_id: item?.id ?? item?.study_id ?? null, judged, played: ok, seconds: (Date.now() - started.current) / 1000,
     }).catch(() => null);
@@ -95,14 +106,17 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
   const myTurn = !!study && !!fen && fen.split(" ")[1] === (study.color === "white" ? "w" : "b");
 
   const onMove = async (uci: string) => {
-    if (!study || !fen || phase !== "play" || busy || !myTurn) return;
+    if (!study || !fen || phase !== "play" || busy || !myTurn || offTrack) return;
+    setHint(null);
     const next = [...moves, uci];
     setMoves(next);
     setLog((l) => [...l, { san: sanOf(fen, uci), mine: true }]);
     setBusy(true);
     try {
-      const r = await api.endgamePlay(study.id, next, "test");
+      const r = await api.endgamePlay(study.id, next, mode);
       if (r.verdict.kind === "mistake") setLog((l) => l.map((x, i) => (i === l.length - 1 ? { ...x, bad: true } : x)));
+      if (r.status === "off_track") { setOffTrack(r.status_text || r.verdict.text); return; }
+      setReadout(r.position?.text ?? null);
       if (r.reply) {
         setMoves([...next, r.reply.uci]);
         setLog((l) => [...l, { san: r.reply!.san, mine: false }]);
@@ -118,8 +132,22 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
     }
   };
 
+  const takeBack = () => {
+    setMoves(moves.slice(0, -1));
+    setLog((l) => l.slice(0, -1));
+    setOffTrack(null);
+  };
+  const askHint = async () => {
+    if (!study) return;
+    if (hint && hint.level === 1) { setHint({ ...hint, level: 2 }); return; }
+    const h = await api.endgameHint(study.id, moves).catch(() => null);
+    if (h?.best_uci) setHint({ level: 1, from: h.best_uci.slice(0, 2), uci: h.best_uci, san: h.best_san ?? "", text: h.text ?? "" });
+  };
+
   const marks: Record<string, SquareMark> = {};
   if (quiz && (phase === "judged")) for (const sq of quiz.zone) marks[sq] = "zone";
+  if (hint && phase === "play") marks[hint.from] = "pick";
+  const hintArrows: BoardArrow[] = hint && hint.level >= 2 && phase === "play" ? [{ from: hint.uci.slice(0, 2), to: hint.uci.slice(2, 4), kind: "info" }] : [];
   const orientation = study ? study.color : item ? judgeOrientation(item) : "white";
   const lastMove = moves.length ? moves[moves.length - 1] : null;
   const name = title ?? item?.title ?? "Endgame drill";
@@ -130,10 +158,12 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
         <div>
           <button className="back-btn" onClick={goTo.shelf}>← Endgames</button>
           <h1>{name}</h1>
-          <p className="small muted">Judge it, then prove it against perfect defence. Positions are checked with the tablebase.
+          <p className="small muted">{train ? <><strong>Training:</strong> hints and take-backs, nothing recorded.{" "}
+            <a href={`#/endgames/drill/${topic}`}>Switch to the test</a>.</> : <>Judge it, then prove it against perfect defence; this counts toward mastery.{" "}
+            <a href={`#/endgames/drill/${topic}?mode=train`}>Train with hints</a> · <a href={`#/endgames/learn/${topic}`}>Lesson</a>.</>}
             {session.n > 0 && ` This session: ${session.clean} of ${session.n} clean.`}</p>
         </div>
-        {mastery && <div className="drill-mastery"><MasteryBar s={mastery} /></div>}
+        {mastery && <div className="drill-mastery">{train && <span className="badge">Training: not counted</span>}<MasteryBar s={mastery} /></div>}
       </header>
 
       {phase === "error" && <div className="callout">{error} <button className="link" onClick={load}>Try again</button></div>}
@@ -143,7 +173,7 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
         <div className="study">
           <div className={`study-board ${flashCls}`}>
             <PieceBoard id={`drill-${topic}`} fen={phase === "judge" || phase === "judged" ? item!.fen! : fen} orientation={orientation}
-              marks={marks} lastMove={phase === "play" || phase === "done" ? lastMove : null} drawable
+              marks={marks} arrows={hintArrows} lastMove={phase === "play" || phase === "done" ? lastMove : null} drawable
               onMove={phase === "play" && myTurn && !busy ? onMove : undefined} movableColor={study?.color} askPromotion />
           </div>
           <aside className="study-side">
@@ -175,16 +205,30 @@ export function Drill({ topic, title }: { topic: string; title?: string }) {
               <>
                 <h2>{goalText(study, study.goal === "mate" ? study.max_moves : undefined)}</h2>
                 <p className="small muted">{study.goal === "draw" ? `Hold for ${study.hold_moves} moves, or until a draw is certain.`
-                  : study.goal === "mate" ? "The defence is perfect: no stalemates." : "Perfect defence: one move that throws the result away ends the attempt."}
+                  : study.goal === "mate" ? "The defence is perfect: no stalemates." : train ? "Perfect defence; a move that gives the result away can be taken back."
+                  : "Perfect defence: one move that throws the result away ends the attempt."}
                   {quiz ? ` You judged it ${quiz.correct ? "right" : "wrong"}.` : ""}</p>
                 {log.length > 0 && (
                   <ol className="drill-log">
                     {log.map((x, i) => <li key={i} className={`${x.mine ? "mine" : "theirs"}${x.bad ? " bad" : ""}`}>{x.san}</li>)}
                   </ol>
                 )}
-                {phase === "play" && (
+                {train && readout && phase === "play" && !offTrack && <p className="small readout">Position: {readout}</p>}
+                {offTrack && (
+                  <div className="banner bad">
+                    <strong>✗ That gives it away</strong>
+                    <span className="small">{offTrack}</span>
+                    <div className="row"><button className="primary" onClick={takeBack} autoFocus>Take it back</button></div>
+                  </div>
+                )}
+                {hint && phase === "play" && !offTrack && (
+                  <p className="hint small">{hint.level === 1 ? `Move the piece on ${hint.from}.` : `Play ${hint.san}.`}{hint.text ? ` With best play: ${hint.text}.` : ""}
+                    {hint.level === 1 && <> <button className="link small" onClick={askHint}>Show the move</button></>}</p>
+                )}
+                {phase === "play" && !offTrack && (
                   <div className="row">
                     {busy ? <InlineLoading label="Opponent thinking…" /> : <span className="small muted">{myTurn ? "Your move." : ""}</span>}
+                    {train && myTurn && !busy && <button className="small-btn" onClick={askHint}>Hint</button>}
                     <button className="link small" disabled={busy} onClick={() => finish(false, "You stopped this one.")}>Give up</button>
                   </div>
                 )}

@@ -224,7 +224,8 @@ def plan_queue(con=Depends(db)):
     eg_due = [k for k in due_sets if k.startswith("eg:") or k in eg_lib]
     tac_due = [k for k in due_sets if k.startswith("lib:") and k not in eg_lib]
     return {
-        "tactics": one("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", today) + len(tac_due),
+        "tactics": one("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", today),
+        "library": len(tac_due),
         "endgames": one("SELECT COUNT(*) FROM endgame_review WHERE due <= ?", today) + len(eg_due),
         "practice_due": due_sets,
         "journal": one("SELECT COUNT(*) FROM journal WHERE due IS NOT NULL AND due <= ?", today),
@@ -232,6 +233,40 @@ def plan_queue(con=Depends(db)):
         "unreviewed": unreviewed,
         "history": _history_due(con, today),
     }
+
+
+def _practice_items(con, due_studies: list[str], due_sets: list[str]) -> tuple[list[dict], list[dict], dict | None]:
+    """What's due for the endgame step (path topics, endgame puzzle sets, study tests) and the puzzle-theme step,
+    each with a link; plus the next topic on the endgame path."""
+    from analysis import endgame_drills as drills, practice
+    from analysis import puzzle_library as lib
+    from server.endgames_api import get_study
+    eg_sets = dict(lib.ENDGAME_SETS)
+    endgame, themes = [], []
+    for k in due_sets:
+        kind, sid = k.split(":", 1)
+        if kind == "eg" and sid in drills.TOPIC:
+            endgame.append({"title": drills.TOPIC[sid]["title"], "href": f"#/endgames/drill/{sid}", "kind": "path"})
+        elif kind == "lib" and sid in eg_sets:
+            endgame.append({"title": eg_sets[sid], "href": f"#/endgames/puzzles/{sid}", "kind": "puzzles"})
+        elif kind == "lib" and sid in lib.SETS:
+            themes.append({"title": lib.SETS[sid], "href": f"#/tactics/library/{sid}", "kind": "puzzles"})
+    for sid in due_studies:
+        try:
+            title = get_study(con, sid).title
+        except Exception:   # a study that no longer exists
+            continue
+        endgame.append({"title": title, "href": f"#/endgames/study/{sid}?mode=test", "kind": "study"})
+    next_topic = None
+    done_tut = {r[0] for r in con.execute("SELECT topic FROM practice_tutorial")}
+    for t in drills.TOPICS:
+        st = practice.status(con, f"eg:{t['id']}")
+        if not st["mastered"]:
+            learn = t["id"] not in done_tut
+            next_topic = {"title": t["title"], "href": f"#/endgames/{'learn' if learn else 'drill'}/{t['id']}",
+                          "action": "Learn" if learn else "Practise", "clean": st["clean"], "need": st["need"]}
+            break
+    return endgame, themes, next_topic
 
 
 def _history_due(con, today: str) -> int:
@@ -258,9 +293,12 @@ def today_session(con=Depends(db)):
         (SESSION_MIN_SECONDS, SESSION_MIN_PUZZLES)).fetchone()
     cards_today = done(f"SELECT COUNT(*) FROM journal_attempts WHERE {local_today}")
     drills_today = done(f"SELECT COUNT(*) FROM repertoire_activity WHERE kind = 'drill' AND {local_today}")
-    endgames_today = done(f"SELECT COUNT(*) FROM endgame_attempts WHERE mode = 'test' AND {local_today}")
+    endgames_today = done(f"SELECT COUNT(*) FROM endgame_attempts WHERE mode = 'test' AND {local_today}") + done(
+        f"SELECT COUNT(*) FROM practice_log WHERE set_key LIKE 'eg:%' AND {local_today}")
+    themes_today = done(f"SELECT COUNT(*) FROM practice_log WHERE set_key LIKE 'lib:%' AND {local_today}")
     due_studies = [r[0] for r in con.execute(
         "SELECT study_id FROM endgame_review WHERE due <= ? ORDER BY due", (date.today().isoformat(),))]
+    endgame_items, theme_items, next_topic = _practice_items(con, due_studies, q.get("practice_due", []))
     rep_color = "black" if q["repertoire"]["black"] else "white" if q["repertoire"]["white"] else None
     g = q["unreviewed"][0] if q["unreviewed"] else None
     steps = [
@@ -271,8 +309,13 @@ def today_session(con=Depends(db)):
         {"key": "repertoire", "title": "Repertoire lines", "due": q["repertoire"]["black"] + q["repertoire"]["white"],
          "done": drills_today, "minutes": min(10, q["repertoire"]["black"] + q["repertoire"]["white"]), "color": rep_color,
          "why": "Play your lines from memory."},
-        {"key": "endgames", "title": "Endgame and winning-position tests", "due": q["endgames"], "done": endgames_today, "minutes": 5 * q["endgames"],
-         "study_id": due_studies[0] if due_studies else None, "why": "Studies you passed, tested again at growing intervals."},
+        {"key": "endgames", "title": "Endgame reviews", "due": len(endgame_items), "done": endgames_today,
+         "minutes": 4 * len(endgame_items), "study_id": due_studies[0] if due_studies else None,
+         "items": endgame_items, "href": endgame_items[0]["href"] if endgame_items else None, "next": next_topic,
+         "why": "Topics and studies you've mastered come back for a short check at growing intervals."},
+        {"key": "themes", "title": "Puzzle theme reviews", "due": len(theme_items), "done": themes_today,
+         "minutes": 3 * len(theme_items), "items": theme_items, "href": theme_items[0]["href"] if theme_items else None,
+         "why": "Puzzle themes you've mastered: three puzzles to keep them."},
         {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today[0] else 1, "done": slow_today[2],
          "minutes": 15, "why": "The plan's main tactics work: 15 minutes or 10 puzzles, no hints."},
         {"key": "review", "title": "Review your serious game", "due": len(q["unreviewed"]), "done": 0, "minutes": 30,

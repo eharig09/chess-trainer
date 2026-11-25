@@ -183,3 +183,29 @@ def test_library_rating_moves_with_results():
     assert up["rating"] > start and up["change"] > 0
     down = lib.update_rating(con, 1200, False, 1500)
     assert down["change"] < 0
+
+
+def test_endgame_tutorials_are_consistent():
+    """Every tutorial position is legal; every task's textbook move is accepted, and every accepted move is legal
+    (claims and accepted moves were checked with the tablebase when tutorials.json was built)."""
+    import chess
+    from analysis import endgame_drills, endgame_tutorials
+    data = endgame_tutorials.load()
+    assert set(data) == {t["id"] for t in endgame_drills.TOPICS}
+    for topic, steps in data.items():
+        assert steps, topic
+        for st in steps:
+            b = chess.Board(st["fen"])
+            assert b.is_valid(), (topic, st["title"])
+            task = st.get("task")
+            if task:
+                assert task["move"] in task["accept"], (topic, st["title"])
+                for u in task["accept"]:
+                    assert chess.Move.from_uci(u) in b.legal_moves, (topic, st["title"], u)
+                if task.get("mate"):
+                    b.push_uci(task["move"])
+                    assert b.is_checkmate()
+            for u in st.get("line", []):
+                m = chess.Move.from_uci(u)
+                assert m in b.legal_moves, (topic, st["title"], u)
+                b.push(m)

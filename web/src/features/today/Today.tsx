@@ -11,8 +11,12 @@ import { Trainer } from "../tactics/Trainer";
 import { PageLoading } from "../../components/Loading";
 
 interface Step {
-  key: "puzzles" | "journal" | "repertoire" | "endgames" | "slow" | "review" | "weekly";
+  key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "weekly";
   title: string; due: number; done: number; minutes: number; why: string;
+  /** What's due in this step, each with its own page (endgame path topics, puzzle sets, study tests). */
+  items?: { title: string; href: string; kind: string }[];
+  href?: string | null;
+  next?: { title: string; href: string; action: string; clean: number; need: number } | null;
   color?: Side | null; study_id?: string | null; game?: { id: string; opponent: string; date: string } | null;
 }
 interface TodayData { steps: Step[]; total_due: number; minutes: number }
@@ -54,8 +58,8 @@ export function Today() {
       const j = await api.journal();
       setCards(j.entries.filter((e) => e.is_due));
     }
-    if (s.key === "endgames") {
-      window.location.hash = s.study_id ? `#/endgames/study/${encodeURIComponent(s.study_id)}?mode=test` : "#/endgames";
+    if (s.key === "endgames" || s.key === "themes") {
+      window.location.hash = s.href ?? (s.key === "themes" ? "#/tactics" : "#/endgames");
       return;
     }
     if (s.key === "review" && s.game) { window.location.hash = `#/games/${s.game.id}`; return; }
@@ -181,6 +185,15 @@ export function Today() {
                       {s.done > 0 && <span className="good-ink">{s.due > 0 ? " · " : ""}{doneText(s)}</span>}
                       {s.due === 0 && s.done === 0 && <span className="muted">Nothing due</span>}
                     </span>
+                    {s.items && s.items.length > 0 && (
+                      <span className="step-items">
+                        {s.items.map((it) => <a key={it.href} className="step-chip" href={it.href}>{it.title}</a>)}
+                      </span>
+                    )}
+                    {s.due === 0 && s.next && (
+                      <span className="small">Next on the endgame path: <a href={s.next.href}>{s.next.action}: {s.next.title}</a>
+                        {s.next.clean > 0 && <span className="muted"> ({s.next.clean} of {s.next.need} clean)</span>}</span>
+                    )}
                   </div>
                   {s.due > 0 && (
                     <button onClick={() => open(s)} title={INLINE.has(s.key) ? undefined : "Opens on its own page"}>
@@ -258,7 +271,8 @@ function stepDue(s: Step): string {
     case "puzzles": return `${s.due} due`;
     case "journal": return `${s.due} card${s.due === 1 ? "" : "s"} due`;
     case "repertoire": return `${s.due} line${s.due === 1 ? "" : "s"} due (${s.color})`;
-    case "endgames": return `${s.due} test${s.due === 1 ? "" : "s"} due`;
+    case "endgames": return `${s.due} to review`;
+    case "themes": return `${s.due} theme${s.due === 1 ? "" : "s"} to review`;
     case "slow": return "15 minutes or 10 puzzles";
     case "review": return s.game ? `vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
     case "weekly": return "most answers are suggested";
@@ -271,7 +285,8 @@ function doneText(s: Step): string {
     case "puzzles": return `${s.done} puzzles done today`;
     case "journal": return `${s.done} cards done today`;
     case "repertoire": return `${s.done} lines drilled today`;
-    case "endgames": return `${s.done} tests done today`;
+    case "endgames": return `${s.done} endgame positions today`;
+    case "themes": return `${s.done} library puzzles today`;
     case "weekly": return "✓ next week's focus is set";
     default: return "";
   }

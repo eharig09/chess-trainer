@@ -20,6 +20,7 @@ SOURCES = [
     ("squares", "Square drills", "square_attempts", "ts"),
     ("reviews", "Game reviews", "game_reviews", "created_at"),
     ("teaching", "Teaching", "teaching_log", "ts"),
+    ("practice", "Drills and library puzzles", "practice_log", "ts"),
 ]
 LABELS = {k: label for k, label, _, _ in SOURCES}
 

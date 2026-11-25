@@ -16,12 +16,13 @@ const AUTO_NOTE: Record<string, string> = {
 };
 // Plan's Phase 1 endgame topics → matching studies in the app
 const TOPIC_LINKS: Record<string, string> = {
-  "King and pawn versus king": "#/endgames/book/pawns",
-  "Opposition and key squares": "#/endgames/study/kp-opposition?mode=train",
-  "Basic pawn races": "#/teach/game/race",
-  "Queen versus king": "#/endgames/study/mate-kq?mode=train",
-  "Rook versus king": "#/endgames/study/mate-kr?mode=train",
+  "King and pawn versus king": "#/endgames/learn/kp",
+  "Opposition and key squares": "#/endgames/learn/kp",
+  "Basic pawn races": "#/endgames/learn/race",
+  "Queen versus king": "#/endgames/learn/mate_kq",
+  "Rook versus king": "#/endgames/learn/mate_kr",
   "Active king and rook principles": "#/endgames/book/rooks",
+  "Converting a simple extra pawn": "#/convert",
 };
 
 type PlanTab = "week" | "review" | "phase" | "progress" | "settings";
@@ -492,8 +493,9 @@ function DueToday() {
   const items = [
     { n: q.unreviewed.length, label: "serious games to review", href: q.unreviewed[0] ? `#/games/${q.unreviewed[0].id}` : "#/games" },
     { n: q.tactics, label: "puzzles due", href: "#/tactics/due" },
+    { n: q.library ?? 0, label: "puzzle themes to review", href: "#/tactics" },
     { n: q.journal, label: "journal cards due", href: "#/journal" },
-    { n: q.endgames, label: "endgame tests due", href: "#/endgames" },
+    { n: q.endgames, label: "endgame reviews due", href: "#/endgames" },
     { n: q.repertoire.black + q.repertoire.white, label: "repertoire lines to drill", href: "#/openings/repertoire" },
     { n: q.history, label: "history session (every other week)", href: "#/history" },
   ];

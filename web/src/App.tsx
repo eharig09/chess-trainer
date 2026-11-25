@@ -60,8 +60,8 @@ function useBadges(route: Route) {
       setB({
         games: q.unreviewed.length ? { n: q.unreviewed.length, title: "Serious games to review" } : undefined,
         journal: q.journal ? { n: q.journal, title: "Journal cards due" } : undefined,
-        tactics: q.tactics ? { n: q.tactics, title: "Puzzles due" } : undefined,
-        endgames: q.endgames ? { n: q.endgames, title: "Endgame tests due" } : undefined,
+        tactics: q.tactics + (q.library ?? 0) ? { n: q.tactics + (q.library ?? 0), title: "Puzzles and puzzle themes due" } : undefined,
+        endgames: q.endgames ? { n: q.endgames, title: "Endgame reviews due" } : undefined,
         openings: rep ? { n: rep, title: "Repertoire lines to drill" } : undefined,
         history: q.history ? { n: "•", title: "A history session is due" } : undefined,
       });

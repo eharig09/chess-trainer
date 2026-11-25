@@ -36,6 +36,9 @@ export function Explorer({ color, path, onNavigate }: Props) {
   const [node, setNode] = useState<TreeNode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hoverUci, setHoverUci] = useState<string | null>(null);
+  // clicking a row plays the move and replaces the table under the mouse, so no "mouse leave" ever fires:
+  // forget the hovered move whenever the position changes, or its arrow stays on the new position
+  useEffect(() => { setHoverUci(null); }, [color, path.join(",")]);
   // every line I explore is kept (one tree per colour); going back keeps the moves ahead until I try a new one
   const lines = useLines({ key: `openings-${color}`, startFen: START_FEN, navigate: (p) => onNavigate(color, p) });
   const pathKey = path.join(",");

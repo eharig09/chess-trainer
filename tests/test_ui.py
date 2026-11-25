@@ -115,3 +115,46 @@ def test_explorer_hover_draws_an_arrow(browser):
     page.wait_for_timeout(300)
     assert page.evaluate(colors), "hovering a move should draw the amber arrow"
     page.close()
+
+
+_ARROWS = "() => Array.from(document.querySelectorAll('.piece-board svg path[stroke]')).map(p => p.getAttribute('stroke'))"
+
+
+def _rdrag(page, a, b):
+    pa = page.locator(f'[data-square="{a}"]').first.bounding_box()
+    pb = page.locator(f'[data-square="{b}"]').first.bounding_box()
+    page.mouse.move(pa["x"] + pa["width"] / 2, pa["y"] + pa["height"] / 2)
+    page.mouse.down(button="right")
+    page.mouse.move(pb["x"] + pb["width"] / 2, pb["y"] + pb["height"] / 2, steps=8)
+    page.mouse.up(button="right")
+    page.wait_for_timeout(200)
+
+
+def test_hover_arrow_does_not_stick_after_clicking_a_row(browser):
+    # explorer drawings are kept per position in the saved lines; this test only draws temporary arrows
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.goto(URL + "#/openings/explorer?color=black&path=e2e4")
+    page.wait_for_selector(".table.moves tbody tr")
+    page.wait_for_timeout(1000)
+    row = page.locator(".table.moves tbody tr").nth(1)
+    row.hover()
+    row.click()
+    page.wait_for_timeout(1500)
+    assert not [c for c in page.evaluate(_ARROWS) if c.startswith("rgba(230")], "the hovered move's arrow stayed on the new position"
+    page.close()
+
+
+def test_arrows_on_the_same_squares_never_pile_up_and_can_be_cleared(browser):
+    page = browser.new_page(viewport={"width": 1366, "height": 768})
+    page.goto(URL + "#/openings/explorer?color=black&path=e2e4,e7e5")
+    page.wait_for_selector(".table.moves tbody tr")
+    page.wait_for_timeout(1000)
+    for _ in range(3):
+        _rdrag(page, "g1", "f3")          # on top of the engine's arrow
+        assert len(page.evaluate(_ARROWS)) == 1
+        _rdrag(page, "g1", "f3")          # erase it by drawing it again
+        assert len(page.evaluate(_ARROWS)) == 1
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    assert page.evaluate(_ARROWS) == [], "Esc should clear every arrow"
+    page.close()

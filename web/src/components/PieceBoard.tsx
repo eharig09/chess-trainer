@@ -1,6 +1,6 @@
 // Board with pieces (react-chessboard), styled to match the square trainer board.
 import { Chess } from "chess.js";
-import { useEffect, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { useFlip } from "../lib/flip";
 import { Chessboard } from "react-chessboard";
 import type { Side } from "../api";
@@ -90,7 +90,26 @@ export function PieceBoard({
   const canDraw = !!onShapesChange || !!drawable;
   const drawn = onShapesChange ? shapes ?? [] : local;
   const commit = (list: Shape[]) => (onShapesChange ? onShapesChange(list) : setLocal(list));
+  const drawnRef = useRef(drawn);
+  drawnRef.current = drawn;
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
   useEffect(() => { setLocal([]); setDraw(null); }, [fen]);
+  // suggestion arrows (engine, hover, mistakes) can be clicked away; they come back when the position or the
+  // arrows themselves change
+  const arrowSig = arrows.map((a) => `${a.from}${a.to}${a.kind}`).join(",");
+  const [arrowsHidden, setArrowsHidden] = useState(false);
+  useEffect(() => { setArrowsHidden(false); }, [fen, arrowSig]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || (e.target as HTMLElement).closest("input, textarea, select")) return;
+      setDraw(null);
+      setArrowsHidden(true);
+      if (drawnRef.current.length) commitRef.current([]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!draw) return;                       // a right-drag released off the board draws nothing
     const up = (e: MouseEvent) => { if (e.button === 2) setDraw(null); };
@@ -98,6 +117,7 @@ export function PieceBoard({
     return () => window.removeEventListener("mouseup", up);
   }, [draw]);
   const onDown = (e: ReactMouseEvent) => {
+    if (e.button === 0 && !(canDraw && drawn.length) && arrows.length) setArrowsHidden(true);   // click away the suggestions
     if (!canDraw) return;
     if (e.button === 2) {
       const sq = squareOf(e);
@@ -142,7 +162,7 @@ export function PieceBoard({
           allowDrawingArrows: false,
           animationDurationInMs: 150,
           squareStyles,
-          arrows: [...arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: ARROW_COLORS[a.kind] })), ...drawnArrows],
+          arrows: uniqueArrows([...(arrowsHidden ? [] : arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: ARROW_COLORS[a.kind] }))), ...drawnArrows]),
           lightSquareStyle: { backgroundColor: "var(--sq-light)" },
           darkSquareStyle: { backgroundColor: "var(--sq-dark)" },
           lightSquareNotationStyle: { color: "var(--coord-on-light)" },
@@ -181,6 +201,19 @@ export function PieceBoard({
       )}
     </div>
   );
+}
+
+/** One arrow per pair of squares, the last one winning (a drawing over a suggestion, the drag preview over an existing
+ *  drawing). react-chessboard keys arrows by their squares only, so two arrows on the same squares share a React key
+ *  and one of them can be left behind on the board after an update: a "stuck" arrow nothing can remove. */
+export function uniqueArrows<T extends { startSquare: string; endSquare: string }>(list: T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const a of list) {
+    const k = `${a.startSquare}-${a.endSquare}`;
+    byKey.delete(k);
+    byKey.set(k, a);
+  }
+  return [...byKey.values()];
 }
 
 /** UCI for a from/to pair if legal (promotions default to queen), else null. */

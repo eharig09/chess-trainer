@@ -135,7 +135,8 @@ const HELP: [string, string][] = [
   ["Drag", "play any move: a new move becomes a variation, every line is kept"],
   ["Right-click", "mark a square; right-drag draws an arrow"],
   ["Shift / Alt", "red / blue drawings (both: yellow)"],
-  ["Left-click", "clears the drawings; save them with Save drawings"],
+  ["Left-click", "clears your drawings; a second click hides the engine's suggestion arrows until the position changes"],
+  ["Esc", "clears drawings and suggestion arrows at once"],
 ];
 
 export function HelpButton() {

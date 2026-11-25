@@ -440,6 +440,7 @@ def connect(path: Path = DB_PATH, *, schema: bool = True, check_same_thread: boo
     if schema:
         con.executescript(SCHEMA)
         _migrate(con)
+        _migrate_reviews(con)
     return con
 
 
@@ -453,6 +454,14 @@ def _migrate(con: sqlite3.Connection) -> None:
             m = re.search(rf'\[{"White" if color == "white" else "Black"}RatingDiff "([+-]?\d+)"\]', pgn or "")
             if m:
                 con.execute("UPDATE games SET my_rating_diff=? WHERE id=?", (int(m.group(1)), gid))
+        con.commit()
+
+
+def _migrate_reviews(con: sqlite3.Connection) -> None:
+    # review mode: "full" (engine hidden until my own first pass) or "quick" (engine whenever I want)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(game_reviews)")}
+    if cols and "mode" not in cols:
+        con.execute("ALTER TABLE game_reviews ADD COLUMN mode TEXT NOT NULL DEFAULT 'full'")
         con.commit()
 
 

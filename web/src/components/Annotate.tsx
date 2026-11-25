@@ -77,6 +77,20 @@ export function engineArrows(lines: AnalysisLine[] | null, hover: { line: number
   return [...firsts.slice(1).filter((u) => u !== firsts[0]).map((u) => arrowOf(u, "faint")), arrowOf(firsts[0], "info")];
 }
 
+const SHOWN = 6;   // moves of each line shown before "+N more"
+
+/** "+0.8", "−1.2", "#3", from White's side (the usual convention). */
+function evalText(l: AnalysisLine): string {
+  if (l.mate !== null) return `${l.mate > 0 ? "" : "−"}#${Math.abs(l.mate)}`;
+  const cp = (l.cp ?? 0) / 100;
+  return `${cp > 0 ? "+" : cp < 0 ? "−" : ""}${Math.abs(cp).toFixed(1)}`;
+}
+/** "12." / "12..." and the move, so move numbers can be quieter than the moves. */
+function splitLabel(label: string): [string, string] {
+  const m = label.match(/^(\d+\.(?:\.\.)?)(.*)$/);
+  return m ? [m[1], m[2]] : ["", label];
+}
+
 /** Engine lines for a position; clicking a move plays the line up to it on the board. With `onArrows`, the board
  *  shows the suggested moves and whatever move is hovered. */
 export function EnginePanel({ fen, myColor, onPlay, onArrows }: {
@@ -86,7 +100,8 @@ export function EnginePanel({ fen, myColor, onPlay, onArrows }: {
   const [busy, setBusy] = useState(false);
   const [hover, setHover] = useState<{ line: number; k: number } | null>(null);
   const [show, setShow] = useState(true);
-  useEffect(() => { setHover(null); }, [fen]);
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  useEffect(() => { setHover(null); setOpen(new Set()); }, [fen]);
   useEffect(() => { onArrows?.(show && lines ? engineArrows(lines, hover) : []); }, [lines, hover, show]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onArrows?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -96,33 +111,69 @@ export function EnginePanel({ fen, myColor, onPlay, onArrows }: {
     api.analyse(fen).then((r) => alive && setLines(r.lines)).catch(() => alive && setLines([])).finally(() => alive && setBusy(false));
     return () => { alive = false; };
   }, [fen]);
-  const fmt = (l: AnalysisLine) => {
-    if (l.mate !== null) return `#${l.mate}`;
-    const cp = (l.cp ?? 0) / 100;
-    return `${cp > 0 ? "+" : ""}${cp.toFixed(1)}`;
-  };
+
+  const best = lines?.[0];
+  const forMe = (l: AnalysisLine) => (myColor === "white" ? l.win_white : 100 - l.win_white);
+
   return (
     <div className="engine-panel" onMouseLeave={() => setHover(null)}>
-      {onArrows && (
-        <label className="check small engine-arrows-toggle">
-          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Arrows on the board
-          <span className="muted"> · blue: engine's move, amber: the move under your mouse</span>
-        </label>
-      )}
-      {busy && !lines && <p className="small muted">Engine thinking…</p>}
+      <div className="ep-head">
+        <span className="small muted">{busy && !lines ? "Engine thinking…" : lines?.length ? `${lines.length} best line${lines.length === 1 ? "" : "s"} · score from White's side` : ""}</span>
+        {onArrows && (
+          <label className="switch small" title="Blue: the engine's move. Faint: the other candidates. Amber: the move under your mouse.">
+            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+            <span className="switch-track" aria-hidden /> Arrows
+          </label>
+        )}
+      </div>
+
+      {busy && !lines && [0, 1, 2].map((i) => (
+        <div key={i} className="eline eline-skel"><span className="sk eval-pill" /><span className="sk sk-line" /></div>
+      ))}
+
       {lines?.map((l, i) => {
-        const mine = myColor === "white" ? l.win_white : 100 - l.win_white;
+        const white = l.mate !== null ? l.mate > 0 : (l.cp ?? 0) > 0;
+        const even = l.mate === null && Math.abs(l.cp ?? 0) < 25;
+        const drop = best && i > 0 ? forMe(best) - forMe(l) : 0;
+        const expanded = open.has(i);
+        const shown = expanded ? l.labels : l.labels.slice(0, SHOWN);
+        const [num0, san0] = splitLabel(l.labels[0] ?? "");
         return (
-          <div key={i} className="engine-line">
-            <span className="eval num" title={`${Math.round(mine)}% for you`}>{fmt(l)}</span>
-            <span className="pv">
-              {l.pv_san.map((_, k) => (
-                <button key={k} className={`link pv-move${hover && hover.line === i && hover.k === k ? " hovered" : ""}`}
-                  onClick={() => onPlay(l.pv.slice(0, k + 1))}
-                  onMouseEnter={() => setHover({ line: i, k })} onFocus={() => setHover({ line: i, k })}
-                  title={k ? "Shows the line up to this move; click to play it" : "Click to play"}>{l.labels[k]}</button>
-              ))}
+          <div key={i} className={`eline${i === 0 ? " best" : ""}`}>
+            <span className={`eval-pill ${even ? "even" : white ? "white" : "black"}`} title={`${Math.round(forMe(l))}% win chance for you`}>
+              {evalText(l)}
             </span>
+            <div className="eline-body">
+              <div className="eline-top">
+                <button className={`pv-first${hover && hover.line === i && hover.k === 0 ? " hovered" : ""}`}
+                  onClick={() => onPlay(l.pv.slice(0, 1))} onMouseEnter={() => setHover({ line: i, k: 0 })} onFocus={() => setHover({ line: i, k: 0 })}
+                  title="Click to play this move">
+                  <span className="mv-num">{num0}</span>{san0}
+                </button>
+                <span className="eline-win small">{Math.round(forMe(l))}% for you{drop >= 1 ? <span className="muted"> · −{Math.round(drop)}</span> : null}</span>
+              </div>
+              {l.labels.length > 1 && (
+                <div className="eline-pv">
+                  {shown.slice(1).map((lab, j) => {
+                    const k = j + 1;
+                    const [num, san] = splitLabel(lab);
+                    return (
+                      <button key={k} className={`pv-move${hover && hover.line === i && hover.k === k ? " hovered" : ""}`}
+                        onClick={() => onPlay(l.pv.slice(0, k + 1))}
+                        onMouseEnter={() => setHover({ line: i, k })} onFocus={() => setHover({ line: i, k })}
+                        title="Shows the line up to this move; click to play it">
+                        {num && <span className="mv-num">{num}</span>}{san}
+                      </button>
+                    );
+                  })}
+                  {l.labels.length > SHOWN && (
+                    <button className="pv-more" onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(i)) n.delete(i); else n.add(i); return n; })}>
+                      {expanded ? "less" : `+${l.labels.length - SHOWN} more`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         );
       })}

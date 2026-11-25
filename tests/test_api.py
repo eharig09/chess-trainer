@@ -71,3 +71,9 @@ def test_journal_cards_and_puzzles_carry_the_previous_move():
 def test_bad_plan_settings_are_rejected(key, value):
     # every case fails validation before anything is written
     assert client.post("/api/plan/settings", json={"key": key, "value": value}).status_code == 422
+
+
+def test_review_mode_must_be_full_or_quick():
+    gid = client.get("/api/games?limit=1").json()[0]["id"] if isinstance(client.get("/api/games?limit=1").json(), list) \
+        else client.get("/api/games?limit=1").json()["games"][0]["id"]
+    assert client.put(f"/api/review/{gid}", json={"mode": "engine-first"}).status_code == 422

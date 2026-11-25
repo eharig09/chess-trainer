@@ -38,7 +38,7 @@ def games(limit: int = Query(60, le=500), serious: bool = False, unreviewed: boo
 # ---------------------------------------------------------------- review
 def _review_row(con, gid: str) -> dict:
     r = con.execute("SELECT * FROM game_reviews WHERE game_id=?", (gid,)).fetchone()
-    return dict(r) if r else {"game_id": gid, "status": "notes"}
+    return dict(r) if r else {"game_id": gid, "status": "notes", "mode": "full"}
 
 
 def _payload(con, gid: str) -> dict:
@@ -80,6 +80,7 @@ class ReviewIn(BaseModel):
     expected: str | None = Field(default=None, max_length=2000)
     deciding_error: str | None = None
     lesson: str | None = Field(default=None, max_length=500)
+    mode: str | None = Field(default=None, pattern="^(full|quick)$")
 
 
 @router.put("/review/{gid}")
@@ -88,6 +89,9 @@ def save_review(gid: str, body: ReviewIn, con=Depends(db)):
     if body.deciding_error and body.deciding_error not in KINDS:
         raise HTTPException(400, "deciding_error must be one of " + ", ".join(KINDS))
     fields = body.model_dump(exclude_unset=True)
+    cur = _review_row(con, gid)
+    if fields.get("mode") == "full" and cur.get("mode") == "quick" and cur["status"] != "notes":
+        raise HTTPException(400, "The engine has been shown: this review can't become a full (engine-last) review any more.")
     con.execute("INSERT OR IGNORE INTO game_reviews (game_id) VALUES (?)", (gid,))
     for k, v in fields.items():
         con.execute(f"UPDATE game_reviews SET {k}=? WHERE game_id=?", (v, gid))
@@ -116,8 +120,10 @@ def save_note(gid: str, n: NoteIn, con=Depends(db)):
 def reveal(gid: str, con=Depends(db)):
     r = _review_row(con, gid)
     has_notes = con.execute("SELECT 1 FROM move_notes WHERE game_id=? LIMIT 1", (gid,)).fetchone()
-    if not r.get("turning_ply") or not (r.get("considered") or r.get("expected") or has_notes):
+    # a full review keeps the engine for last; a quick analysis brings it in whenever I ask
+    if r.get("mode", "full") == "full" and (not r.get("turning_ply") or not (r.get("considered") or r.get("expected") or has_notes)):
         raise HTTPException(400, "Mark the turning point and write at least one note or answer before revealing the engine.")
+    con.execute("INSERT OR IGNORE INTO game_reviews (game_id) VALUES (?)", (gid,))
     g, moves = rv.game_moves(con, gid)
     rv.ensure_game_evals(con, moves)
     con.execute("UPDATE game_reviews SET status='revealed', revealed_at=COALESCE(revealed_at, datetime('now')) "
@@ -137,9 +143,10 @@ def complete(gid: str, c: CompleteIn, con=Depends(db)):
         raise HTTPException(400, "Reveal the engine comparison first.")
     con.execute("UPDATE game_reviews SET status='done', lesson=?, completed_at=datetime('now') WHERE game_id=?",
                 (c.lesson.strip(), gid))
-    # counts as "analyzed before engine" on the plan hub
-    con.execute("INSERT INTO plan_checks (key, done) VALUES (?, 1) ON CONFLICT(key) DO UPDATE SET done=1",
-                (f"analyzed-{gid}",))
+    # a full review counts as "analyzed before engine" on the plan hub; a quick one had the engine from the start
+    if r.get("mode", "full") == "full":
+        con.execute("INSERT INTO plan_checks (key, done) VALUES (?, 1) ON CONFLICT(key) DO UPDATE SET done=1",
+                    (f"analyzed-{gid}",))
     con.commit()
     return _payload(con, gid)
 

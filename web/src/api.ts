@@ -321,6 +321,8 @@ export interface ReviewRecord {
   game_id: string; status: "notes" | "revealed" | "done"; confused_ply?: number | null; distrust_ply?: number | null;
   turning_ply?: number | null; considered?: string | null; expected?: string | null; deciding_error?: string | null;
   lesson?: string | null;
+  /** "full": the engine stays hidden until my own first pass is done; "quick": the engine whenever I want. */
+  mode?: "full" | "quick";
 }
 export interface Mistake {
   ply: number; label: string; san: string; uci: string; fen: string; best_san: string | null; best_uci: string | null;

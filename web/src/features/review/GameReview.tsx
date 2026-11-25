@@ -1,3 +1,4 @@
+import { Cpu, NotebookPen, Zap } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Mistake, type ReviewPayload, type ReviewRecord } from "../../api";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
@@ -31,6 +32,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [lesson, setLesson] = useState("");
+  const [engineOn, setEngineOn] = useState(true);   // after the engine is in: hide it for a moment to think
 
   const load = useCallback(() => {
     api.review(gameId).then((d) => {
@@ -64,11 +66,14 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const r = data.review;
   const revealed = r.status !== "notes";
   const done = r.status === "done";
+  const mode = r.mode ?? "full";
+  const quick = mode === "quick";
+  const showEngine = revealed && engineOn;
   const fen = lines.fen;
   const label = (ply: number) => (ply >= 1 && ply <= moves.length ? moveLabel(ply, moves[ply - 1].san) : "start");
   const mistakeAt = new Map((data.engine?.mistakes ?? []).map((m) => [m.ply, m]));
   const next = mistakeAt.get(cursor + 1);   // showing the position before one of my mistakes?
-  const arrows: BoardArrow[] = revealed && next && onGame
+  const arrows: BoardArrow[] = showEngine && next && onGame
     ? [{ from: next.uci.slice(0, 2), to: next.uci.slice(2, 4), kind: "bad" },
       ...(next.best_uci ? [{ from: next.best_uci.slice(0, 2), to: next.best_uci.slice(2, 4), kind: "good" as const }] : [])]
     : [];
@@ -92,7 +97,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const here = lines.path.length ? (nodeAt(lines.tree, lines.path) as LineNode | null) : null;
   const hereLabel = here ? moveLabel(lines.path.length, here.san) : "Start position";
   const anyNotes = Object.values(data.notes).some((n) => n) || !!draft.considered?.trim() || !!draft.expected?.trim();
-  const canReveal = !!draft.turning_ply && anyNotes;
+  const canReveal = quick || (!!draft.turning_ply && anyNotes);
 
   const doReveal = async () => {
     setBusy("Running the engine on this game…");
@@ -101,7 +106,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
       setData(d);
       setToolTab("engine");
     } catch {
-      setError("Couldn't reveal: mark the turning point and write a note first.");
+      setError(quick ? "Couldn't run the engine. Is the API server running?" : "Couldn't reveal: mark the turning point and write a note first.");
     } finally {
       setBusy(null);
     }
@@ -138,11 +143,20 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
             {g.termination === "Time forfeit" ? " on time" : ""}{g.opening ? ` · ${g.opening}` : ""}
           </p>
         </div>
-        <ol className="steps" aria-label="Review steps">
-          <li className={!revealed ? "on" : "done"}>1 · Your analysis</li>
-          <li className={revealed && !done ? "on" : done ? "done" : ""}>2 · Engine check</li>
-          <li className={done ? "done" : ""}>3 · Lesson</li>
-        </ol>
+        <div className="review-status">
+          {revealed && (
+            <button className="engine-toggle" aria-pressed={engineOn} onClick={() => { setEngineOn(!engineOn); setEngArrows([]); }}
+              title={engineOn ? "Hide the engine for now (marks, arrows and engine tabs)" : "Show the engine again"}>
+              <Cpu size={15} /> Engine {engineOn ? "on" : "off"}
+            </button>
+          )}
+          <ol className="steps" aria-label="Review steps">
+            {quick ? <li className="mode-pill"><Zap size={12} /> Quick analysis</li> : null}
+            <li className={!revealed ? "on" : "done"}>1 · Your analysis</li>
+            <li className={revealed && !done ? "on" : done ? "done" : ""}>2 · Engine{quick ? "" : " check"}</li>
+            <li className={done ? "done" : ""}>3 · Lesson</li>
+          </ol>
+        </div>
       </header>
 
       <Workspace
@@ -152,19 +166,38 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
           shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
         under={<>
           <DrawingBar d={drawings} onSave={lines.saveShapes} />
-          {revealed && next && onGame && (
+          {showEngine && next && onGame && !engArrows.length && (
             <p className="small"><span className="bad-ink">Red</span>: your move {next.label}. <span className="good-ink">Green</span>: engine's {next.best_san}.</p>
           )}
         </>}
         moves={
           <MovesPanel lines={lines} onNav={lines.goTo} head={headLine}>
             <GameTree lines={lines} startFen={startFen} moves={moves} review={r} notes={data.notes}
-              mistakes={revealed ? mistakeAt : new Map()} />
+              mistakes={showEngine ? mistakeAt : new Map()} />
           </MovesPanel>
         }
-        tab={toolTab ?? (revealed ? "engine" : "notes")} onTab={setToolTab}
+        tab={toolTab ?? (showEngine ? "engine" : "notes")} onTab={setToolTab}
         tools={[
           { key: "notes", label: "Your analysis", content: <>
+          {!revealed && (
+            <div className="card mode-card">
+              <div className="mode-choice" role="radiogroup" aria-label="How to review this game">
+                <button role="radio" aria-checked={!quick} className={`mode-opt${!quick ? " on" : ""}`} onClick={() => save({ mode: "full" })}>
+                  <NotebookPen size={18} />
+                  <span><strong>Full review</strong><span className="small">Your own pass first; the engine stays hidden until
+                    you've marked the turning point and noted your thinking. Counts as analyzed on your plan.</span></span>
+                </button>
+                <button role="radio" aria-checked={quick} className={`mode-opt${quick ? " on" : ""}`} onClick={() => save({ mode: "quick" })}>
+                  <Zap size={18} />
+                  <span><strong>Quick analysis</strong><span className="small">Look through the game and bring in the engine
+                    whenever you want. Doesn't count toward "analyzed before engine".</span></span>
+                </button>
+              </div>
+              {quick && (
+                <button className="primary big" disabled={!!busy} onClick={doReveal}><Cpu size={16} /> {busy ?? "Bring in the engine"}</button>
+              )}
+            </div>
+          )}
           <div className="card">
             <MoveAnnotation label={hereLabel} glyph={here?.glyph}
               comment={onGame ? data.notes[String(cursor)] : here?.comment}
@@ -191,7 +224,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
           </div>
             {!revealed && (
             <div className="card">
-              <h2>Before the engine</h2>
+              <h2>Before the engine{quick ? <span className="muted small"> · optional</span> : null}</h2>
               <label className="field-block">
                 <span>{data.questions[1]}</span>
                 <textarea rows={2} value={draft.considered ?? ""} onChange={(e) => setDraft({ ...draft, considered: e.target.value })}
@@ -212,9 +245,11 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                   ))}
                 </div>
               </fieldset>
+              {!quick && (
               <button className="primary big" disabled={!canReveal || !!busy} onClick={doReveal}>
                 {busy ?? "Reveal the engine"}
               </button>
+              )}
               {!canReveal && (
                 <p className="small muted">
                   First {!draft.turning_ply ? "mark where the game became difficult" : ""}{!draft.turning_ply && !anyNotes ? " and " : ""}
@@ -224,7 +259,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
             </div>
             )}
           </> },
-          ...(revealed && data.engine ? [{ key: "engine", label: "Engine check", badge: data.engine.mistakes.length || null, content: <>
+          ...(showEngine && data.engine ? [{ key: "engine", label: quick ? "Engine" : "Engine check", badge: data.engine.mistakes.length || null, content: <>
             <div className="card">
               <h2>Engine check</h2>
               <EvalGraph curve={data.engine.curve} labelFor={label} cursor={cursor} onSelect={setCursor} marks={marks}
@@ -254,11 +289,11 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                   <button className="primary" disabled={lesson.trim().length < 3 || !!busy} onClick={finish}>
                     {done ? "Update lesson" : "Finish review"}
                   </button>
-                  {done && <span className="small good-ink">✓ Reviewed. Counted as analyzed on your plan.</span>}
+                  {done && <span className="small good-ink">✓ Reviewed.{quick ? "" : " Counted as analyzed on your plan."}</span>}
                 </div>
               </div>
           </> }] : []),
-          ...(revealed ? [{ key: "lines", label: "Engine lines", content: (
+          ...(showEngine ? [{ key: "lines", label: "Engine lines", content: (
             <div className="pad">
               <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} onArrows={setEngArrows} />
               <p className="small muted">For whatever position is on the board, including your own lines. Click a move to play the line

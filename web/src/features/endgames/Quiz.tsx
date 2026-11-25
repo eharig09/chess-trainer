@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type EndgameQuiz, type EndgameQuizResult } from "../../api";
 import { PieceBoard, type SquareMark } from "../../components/PieceBoard";
 import { goTo } from "./Endgames";
+import { useResultFlash } from "../../lib/feedback";
 
 /** "Can it be done?" — answer first, then see why (the square / key squares) and prove it on the board. */
 export function Quiz({ family }: { family: string }) {
@@ -10,6 +11,7 @@ export function Quiz({ family }: { family: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [score, setScore] = useState({ n: 0, ok: 0 });
+  const flashCls = useResultFlash(res ? res.correct : null);
 
   const next = useCallback(() => {
     setQ(null); setRes(null); setError(null);
@@ -48,7 +50,7 @@ export function Quiz({ family }: { family: string }) {
       {!q && !error && <p className="muted">Setting up a position and checking it with the tablebase…</p>}
       {q && (
         <div className="study">
-          <div className="study-board">
+          <div className={`study-board ${flashCls}`}>
             <PieceBoard id={`quiz-${q.id}`} fen={q.fen} orientation={orientation} marks={marks} drawable />
           </div>
           <aside className="study-side">

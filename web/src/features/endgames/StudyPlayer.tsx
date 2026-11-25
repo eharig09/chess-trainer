@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type PlayResult, type StudyDetail, type Verdict } from "../../api";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { goalText, goTo } from "./Endgames";
+import { useResultFlash } from "../../lib/feedback";
 
 type Mode = "train" | "test";
 type Status = PlayResult["status"];
@@ -48,6 +49,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
   const [review, setReview] = useState<string | null>(null);
   const [solStep, setSolStep] = useState<number | null>(null);
   const [netError, setNetError] = useState<string | null>(null);
+  const flashCls = useResultFlash(status === "success" ? true : status === "failed" ? false : null);
   const recorded = useRef(false);
 
   useEffect(() => {
@@ -190,7 +192,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
       </header>
 
       <div className="study">
-        <div className="study-board">
+        <div className={`study-board ${flashCls}`}>
           <PieceBoard drawable
             id={`study-${study.id}`}
             fen={solFen ?? fen}

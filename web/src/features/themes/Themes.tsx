@@ -4,6 +4,7 @@ import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 import { GuessGame } from "./GuessGame";
+import { useResultFlash } from "../../lib/feedback";
 
 // #/themes, #/themes/<theme>, #/themes/<theme>/practice/<kind>, #/themes/master/<game id>
 type View = { theme: string | null; practice: string | null; master: string | null };
@@ -143,6 +144,7 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState({ n: 0, ok: 0 });
   const [analysing, setAnalysing] = useState(false);
+  const flashCls = useResultFlash(res ? res.correct : null);
   const next = useCallback(() => {
     setRes(null); setEx(null); setAnalysing(false);
     api.themeExample(theme.id, kind).then(setEx).catch(() => setEx(null));
@@ -186,7 +188,7 @@ function Practice({ theme, kind, onExit }: { theme: ThemeInfo; kind: string | nu
         </AnalysisBoard>
       ) : (
       <div className="study">
-        <div className="study-board">
+        <div className={`study-board ${flashCls}`}>
             <PieceBoard drawable id={`th-${ex.id}`} fen={ex.fen} orientation={ex.color} movableColor={ex.color} askPromotion
               arrows={arrows} lastMove={ex.last_move?.uci ?? null} onMove={!res && !busy ? play : undefined} />
           <p className="small muted">From your game vs {g.opponent}{g.opp_elo ? ` (${g.opp_elo})` : ""} · {g.date} · {formatTc(g.time_control)}.

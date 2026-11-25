@@ -1,9 +1,12 @@
 import { Chess } from "chess.js";
+import { Check, Flame, Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Puzzle, type PuzzleAttemptResult, type TacticsMode } from "../../api";
 import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
+import { SoundToggle } from "../../components/SoundToggle";
+import { playSound, useFlash } from "../../lib/feedback";
 
 type Stage = "loading" | "decide" | "solve" | "motif" | "result" | "empty";
 
@@ -29,6 +32,12 @@ export function numberedLine(fen: string, sans: string[]): string {
       return label;
     })
     .join(" ");
+}
+
+/** One finished puzzle, for the streak and the end-of-session summary. */
+interface LogItem {
+  id: string; correct: boolean; isTactic: boolean; decision: "tactic" | "quiet" | null; motifs: string[];
+  seconds: number; answer: string; gameId: string; ctx: string;
 }
 
 interface Props {
@@ -63,6 +72,9 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   const [analysing, setAnalysing] = useState(false);
   const [paused, setPaused] = useState(false);
   const [sessStats, setSessStats] = useState<{ attempted: number; solved: number; seconds: number; counted: boolean } | null>(null);
+  const [log, setLog] = useState<LogItem[]>([]);
+  const [summary, setSummary] = useState(false);
+  const [flashCls, flash] = useFlash();
   const pausedAt = useRef<number | null>(null);
   const started = useRef(Date.now());
   const stopped = useRef<number | null>(null);
@@ -133,6 +145,11 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
       });
       setResult(r);
       if (r.session) setSessStats(r.session);
+      setLog((l) => [...l, {
+        id: p.id, correct: r.correct, isTactic: p.is_tactic, decision: unannounced ? decision : null, motifs: r.motif_labels,
+        seconds: seconds(), answer: p.is_tactic ? numberedLine(p.fen, p.line_san.slice(0, 1)) : (p.best_moves[0] ?? ""),
+        gameId: p.game_id, ctx: p.game ? `vs ${p.game.opponent} · ${p.game.date}` : "",
+      }]);
       setStage("result");
     } finally {
       setBusy(false);
@@ -143,6 +160,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     stopped.current = Date.now();
     setSolved(ok);
     setFeedback(msg);
+    flash(ok ? "good" : "bad");
     if (p?.is_tactic && ok) setStage("motif");     // naming the motif only makes sense once you've seen it
     else submit(ok, null);
   };
@@ -156,6 +174,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
         const f1 = playUci(fen, expected);
         setFen(f1); setLastMove(expected);
         if (step + 1 >= p.line.length) { finish(true, "Solved."); return; }
+        playSound("tick");
         const reply = p.line[step + 1];
         setBusy(true);
         timers.current.push(window.setTimeout(() => {
@@ -197,11 +216,33 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     });
   };
 
+  function title() {
+    return mode === "slow" ? "Slow tactics session" : mode === "due" ? "Puzzles due" : mode === "missed" ? "Shots I missed"
+      : mode === "allowed" ? "Shots I allowed" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`;
+  }
+
+  const endSession = () => {
+    if (!log.length) { onExit(); return; }
+    pause();
+    setSummary(true);
+    playSound("done");
+  };
+
+  if (summary) {
+    return <SessionSummary title={title()} log={log} stats={sessStats} rule={rule} unannounced={unannounced}
+      onExit={onExit} onContinue={() => { setSummary(false); resume(); }} canContinue={stage !== "empty"} />;
+  }
+
   if (stage === "empty") {
     return (
       <section className="page">
-        <p>No more puzzles in this set{mode === "due" ? " are due today" : ""}.</p>
-        <button className="primary" onClick={onExit}>Back to tactics</button>
+        <div className="card empty-state">
+          <p>No more puzzles in this set{mode === "due" ? " are due today" : ""}.</p>
+          <div className="row">
+            {log.length > 0 && <button className="primary" onClick={endSession}>See the session summary</button>}
+            <button className={log.length ? "" : "primary"} onClick={onExit}>Back to tactics</button>
+          </div>
+        </div>
       </section>
     );
   }
@@ -225,14 +266,15 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     <section className="page wide">
       <header className="page-head">
         <div>
-          <h1>{mode === "slow" ? "Slow tactics session" : mode === "due" ? "Puzzles due" : mode === "missed" ? "Shots I missed" : mode === "allowed" ? "Shots I allowed" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`}</h1>
-          <SessionProgress stats={sessStats} live={stage === "solve" || stage === "decide" ? elapsed : 0} rule={rule} />
+          <h1>{title()}</h1>
+          <SessionProgress stats={sessStats} live={stage === "solve" || stage === "decide" ? elapsed : 0} rule={rule} log={log} />
         </div>
-        <div className="row">
+        <div className="row head-actions">
+          <SoundToggle />
           <button onClick={paused ? resume : pause} aria-pressed={paused} title="Pause (P): hides the board and stops the clock">
-            {paused ? "▶ Resume" : "❚❚ Pause"}
+            {paused ? <><Play size={15} /> Resume</> : <><Pause size={15} /> Pause</>}
           </button>
-          <button onClick={onExit}>End session</button>
+          <button onClick={endSession}>End session</button>
         </div>
       </header>
 
@@ -244,12 +286,12 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
         </AnalysisBoard>
       ) : (
       <div className={`study${paused ? " is-paused" : ""}`}>
-        <div className="study-board">
+        <div className={`study-board ${flashCls}`}>
           {paused && (
             <div className="paused-cover" role="dialog" aria-label="Paused">
               <strong>Paused</strong>
               <span className="small">The clock is stopped and the position is hidden.</span>
-              <button className="primary" onClick={resume} autoFocus>▶ Resume</button>
+              <button className="primary" onClick={resume} autoFocus><Play size={15} /> Resume</button>
               <span className="small muted">or press P</span>
             </div>
           )}
@@ -259,8 +301,8 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
         </div>
 
         <aside className="study-side">
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2 style={{ margin: 0 }}>{sideName(p.solver)} to move</h2>
+          <div className="card-head">
+            <h2>{sideName(p.solver)} to move</h2>
             <span className={`timer${elapsed > 60 ? " slow" : ""}`} title="This puzzle. Slow is the point: take your time">⏱ {mmss(elapsed)}</span>
           </div>
           <p className="prompt">{prompt}</p>
@@ -385,10 +427,17 @@ function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext, onAnal
 }
 
 /** Session progress toward the plan's rule (a session counts at N minutes or N puzzles): time and puzzles. */
-function SessionProgress({ stats, live, rule }: {
+function streaks(log: LogItem[]) {
+  let cur = 0, best = 0;
+  for (const x of log) { cur = x.correct ? cur + 1 : 0; best = Math.max(best, cur); }
+  return { cur, best };
+}
+
+function SessionProgress({ stats, live, rule, log }: {
   stats: { attempted: number; solved: number; seconds: number; counted: boolean } | null; live: number;
-  rule: { minutes: number; puzzles: number };
+  rule: { minutes: number; puzzles: number }; log: LogItem[];
 }) {
+  const { cur } = streaks(log);
   const secs = (stats?.seconds ?? 0) + live;
   const n = stats?.attempted ?? 0;
   const tPct = Math.min(100, (100 * secs) / (rule.minutes * 60));
@@ -406,7 +455,91 @@ function SessionProgress({ stats, live, rule }: {
         <span className="sp-bar"><span style={{ width: `${nPct}%` }} /></span>
         <span className="sp-num num">{n} <span className="muted">/ {rule.puzzles}</span>{stats ? <span className="muted"> · {stats.solved} right</span> : null}</span>
       </div>
+      {cur >= 2 && <span className="streak" title="Correct answers in a row"><Flame size={14} /> {cur} in a row</span>}
       {counted && <span className="badge good">✓ counts for this week's plan</span>}
     </div>
+  );
+}
+
+/** End of session: what you did, what you missed, and every puzzle with a way back to its game. */
+function SessionSummary({ title, log, stats, rule, unannounced, onExit, onContinue, canContinue }: {
+  title: string; log: LogItem[]; stats: { attempted: number; solved: number; seconds: number; counted: boolean } | null;
+  rule: { minutes: number; puzzles: number }; unannounced: boolean; onExit: () => void; onContinue: () => void; canContinue: boolean;
+}) {
+  const right = log.filter((x) => x.correct).length;
+  const secs = stats?.seconds ?? log.reduce((a, x) => a + x.seconds, 0);
+  const { best } = streaks(log);
+  const counted = !!stats?.counted || secs >= rule.minutes * 60 || log.length >= rule.puzzles;
+  const tactics = log.filter((x) => x.isTactic && x.decision);
+  const quiet = log.filter((x) => !x.isTactic && x.decision);
+  const missed = new Map<string, number>();
+  for (const x of log) if (!x.correct) for (const m of x.motifs) missed.set(m, (missed.get(m) ?? 0) + 1);
+  const motifs = [...missed.entries()].sort((a, b) => b[1] - a[1]);
+  const pct = log.length ? Math.round((100 * right) / log.length) : 0;
+  const avg = log.length ? log.reduce((a, x) => a + x.seconds, 0) / log.length : 0;
+
+  return (
+    <section className="page session-summary">
+      <header className="page-head">
+        <div>
+          <p className="eyebrow">Session complete</p>
+          <h1>{title}</h1>
+          <p className="muted">{counted ? "This session counts toward this week's tactics target." : `A session counts for your plan at ${rule.minutes} minutes or ${rule.puzzles} puzzles.`}</p>
+        </div>
+        <div className="row">
+          {canContinue && <button onClick={onContinue}>Keep going</button>}
+          <button className="primary" onClick={onExit} autoFocus>Back to tactics</button>
+        </div>
+      </header>
+
+      <div className="tiles">
+        <div className="tile"><span className="tile-label">Puzzles</span><span className="tile-num">{log.length}</span><span className="small muted">{right} right</span></div>
+        <div className="tile"><span className="tile-label">Accuracy</span><span className={`tile-num${pct >= 70 ? " good-ink" : ""}`}>{pct}%</span><span className="small muted">of this session</span></div>
+        <div className="tile"><span className="tile-label">Time</span><span className="tile-num">{mmss(secs)}</span><span className="small muted">{mmss(avg)} per puzzle</span></div>
+        <div className="tile"><span className="tile-label">Best streak</span><span className="tile-num">{best}</span><span className="small muted">in a row</span></div>
+        {counted && <div className="tile tile-good"><span className="tile-label">Plan</span><span className="tile-num"><Check size={26} /></span><span className="small">counted</span></div>}
+      </div>
+
+      <div className="report-grid">
+        <div className="card">
+          <h2>Puzzles</h2>
+          <ol className="result-list">
+            {log.map((x, i) => (
+              <li key={`${x.id}-${i}`} className={x.correct ? "ok" : "miss"}>
+                <span className="result-icon" aria-label={x.correct ? "right" : "missed"}>{x.correct ? <Check size={15} /> : <X size={15} />}</span>
+                <span className="result-main">
+                  <span><strong>{x.isTactic ? x.answer : "No tactic"}</strong>{x.motifs.length > 0 && <span className="muted"> · {x.motifs.join(", ")}</span>}</span>
+                  <span className="small muted">{x.ctx}</span>
+                </span>
+                <span className="num small muted">{mmss(x.seconds)}</span>
+                <a className="small" href={`#/games/${x.gameId}`}>Game</a>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="report-col">
+          {unannounced && (tactics.length > 0 || quiet.length > 0) && (
+            <div className="card">
+              <h2>Spotting</h2>
+              <p className="small">
+                {tactics.length > 0 && <>You saw there was a tactic in <strong>{tactics.filter((x) => x.decision === "tactic").length} of {tactics.length}</strong> positions that had one. </>}
+                {quiet.length > 0 && <>You recognised <strong>{quiet.filter((x) => x.decision === "quiet").length} of {quiet.length}</strong> quiet positions.</>}
+              </p>
+            </div>
+          )}
+          <div className="card">
+            <h2>To work on</h2>
+            {motifs.length ? (
+              <div className="chips">
+                {motifs.map(([m, n]) => <span key={m} className="badge due">{m}{n > 1 ? ` ×${n}` : ""}</span>)}
+              </div>
+            ) : (
+              <p className="small muted">{right === log.length ? "Nothing missed this session." : "The misses had no named motif: material wins and quiet moves."}</p>
+            )}
+            <p className="small muted">Missed puzzles come back for review after 1, 3, 7, 16, 35 and 80 days.</p>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

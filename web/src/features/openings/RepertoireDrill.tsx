@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type RepertoireItem, type Side } from "../../api";
 import { formatLine, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { addPath, emptyTree, nodeAt, START_FEN, type LineNode, type LineTree } from "../../lib/lines";
+import { useResultFlash } from "../../lib/feedback";
 
 function fenAfter(path: string[]): string {
   const c = new Chess(START_FEN);
@@ -17,9 +18,10 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
   const [due, setDue] = useState(0);
   const [path, setPath] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState(0);
-  const [wrong, setWrong] = useState<{ uci: string; expected: string[] } | null>(null);
+  const [wrong, setWrong] = useState<{ uci: string; expected: string[]; alt?: boolean } | null>(null);
   const [result, setResult] = useState<{ ok: boolean; due: string } | null>(null);
   const [empty, setEmpty] = useState(false);
+  const flashCls = useResultFlash(result ? result.ok : wrong && !wrong.alt ? false : null, result ?? wrong);
   const timer = useRef<number | null>(null);
 
   useEffect(() => { api.repertoire(color).then(setItems); }, [color]);
@@ -68,7 +70,7 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
     if (uci === target[path.length]) { setPath([...path, uci]); return; }
     if (allowed.includes(uci)) {
       // another move from my repertoire: fine, but this drill follows the line being practised
-      setWrong({ uci, expected: [target[path.length]] });
+      setWrong({ uci, expected: [target[path.length]], alt: true });
       return;
     }
     setMistakes(mistakes + 1);
@@ -85,7 +87,7 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
 
   return (
     <div className="study">
-      <div className="study-board">
+      <div className={`study-board ${flashCls}`}>
         <PieceBoard drawable id={`drill-${line.id}`} fen={fen} orientation={color} movableColor={color}
           lastMove={path[path.length - 1] ?? null} arrows={arrows} onMove={myTurn && !done && !wrong ? play : undefined} />
         <p className="small muted">{formatLine(line.san_line.split(" ").slice(0, path.length))}</p>

@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import { useEffect, useRef, useState } from "react";
 import { api, type MasterGame, type MasterGuess, type Side } from "../../api";
 import { PieceBoard } from "../../components/PieceBoard";
+import { useResultFlash } from "../../lib/feedback";
 
 const label = (ply: number, san: string) => `${Math.ceil(ply / 2)}${ply % 2 ? "." : "..."}${san}`;
 const THEME_NAME: Record<string, string> = { activity: "Activity", structure: "Structure", exchanges: "Exchanges", plans: "Plans", history: "Key moment" };
@@ -16,6 +17,7 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
   const [log, setLog] = useState<{ ply: number; points: number; exact: boolean }[]>([]);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<{ counted: boolean } | null>(null);
+  const flashCls = useResultFlash(last ? (last.exact ? true : null) : null, last);
   const timer = useRef<number | null>(null);
   const movesRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -98,7 +100,7 @@ export function GuessGame({ id, onExit }: { id: string; onExit: () => void }) {
       </header>
 
       <div className="study">
-        <div className="study-board">
+        <div className={`study-board ${flashCls}`}>
           <PieceBoard drawable id={`mg-${g.id}`} fen={fen} orientation={side} movableColor={side} askPromotion
             lastMove={cur > 0 ? g.moves[cur - 1].uci : null} onMove={myTurn && !busy ? guess : undefined} />
         </div>

@@ -233,3 +233,39 @@ kbd {
   width: 2rem; height: 2rem; border-radius: var(--r-pill); display: grid; place-items: center; flex: none;
   font-weight: 700; font-size: 0.9rem; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2);
 }
+
+/* ---------- icon buttons */
+button.icon-btn { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; color: var(--ink-2); }
+button.icon-btn[aria-pressed="true"] { color: var(--accent-text); }
+.head-actions { align-items: center; }
+.head-actions button svg { margin-right: 0.15rem; }
+
+/* ---------- training feedback: a ring that flashes around the board */
+.flash-good .piece-board::after, .flash-bad .piece-board::after {
+  content: ""; position: absolute; inset: -3px; z-index: 12; pointer-events: none; border-radius: 9px;
+  animation: board-flash 0.85s var(--ease) forwards;
+}
+.flash-good .piece-board::after { box-shadow: 0 0 0 4px var(--good), 0 0 26px 4px color-mix(in srgb, var(--good) 45%, transparent), inset 0 0 0 999px color-mix(in srgb, var(--good) 12%, transparent); }
+.flash-bad .piece-board::after { box-shadow: 0 0 0 4px var(--bad), 0 0 26px 4px color-mix(in srgb, var(--bad) 40%, transparent), inset 0 0 0 999px color-mix(in srgb, var(--bad) 10%, transparent); }
+@keyframes board-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .flash-good .piece-board::after, .flash-bad .piece-board::after { animation-duration: 1.2s; } }
+.banner { animation: rise-in 0.25s var(--ease); }
+@keyframes rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .banner { animation: none; } }
+
+.streak {
+  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; font-weight: 650; color: var(--warn);
+  padding: 0.05rem 0.55rem; border-radius: var(--r-pill); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
+  animation: rise-in 0.3s var(--ease);
+}
+.tile-good { border-color: color-mix(in srgb, var(--good) 40%, var(--line)); background: var(--good-soft); color: var(--good); }
+.tile-good .tile-label { color: var(--good); }
+
+/* ---------- result list (session summaries) */
+.result-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.result-list li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 0.75rem; align-items: center; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
+.result-list li:last-child { border-bottom: 0; }
+.result-icon { width: 1.6rem; height: 1.6rem; border-radius: var(--r-pill); display: grid; place-items: center; }
+.result-list li.ok .result-icon { background: var(--good-soft); color: var(--good); }
+.result-list li.miss .result-icon { background: var(--bad-soft); color: var(--bad); }
+.result-main { display: flex; flex-direction: column; min-width: 0; }

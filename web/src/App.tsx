@@ -5,6 +5,7 @@ import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
 import { PlanHub } from "./features/plan/PlanHub";
 import { RatingChart, type RatingPoint } from "./components/RatingChart";
+import { useSoundSetting } from "./lib/feedback";
 
 // every page except the home page loads its code on first visit
 const Endgames = lazy(() => import("./features/endgames/Endgames").then((m) => ({ default: m.Endgames })));
@@ -134,6 +135,7 @@ export default function App() {
             ) : meta ? (
               <EngineProgress engine={meta.engine} compact />
             ) : null}
+            <SoundSwitch />
           </div>
         </nav>
         <main>
@@ -158,6 +160,16 @@ export default function App() {
         </main>
       </div>
     </FilterProvider>
+  );
+}
+
+/** Sidebar switch for training sounds (the same setting as the speaker button in drills). */
+function SoundSwitch() {
+  const [on, set] = useSoundSetting();
+  return (
+    <label className="check small sound-switch">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /> Sounds on right / wrong answers
+    </label>
   );
 }
 

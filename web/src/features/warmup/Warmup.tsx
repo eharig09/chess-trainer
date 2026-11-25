@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Puzzle } from "../../api";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
+import { useResultFlash } from "../../lib/feedback";
 
 interface WarmupData {
   motifs: { key: string; label: string; missed: number; n: number; rate: number }[];
@@ -110,6 +111,7 @@ function Notes({ d }: { d: WarmupData }) {
 function Shot({ p, n, of, onNext, children }: { p: Puzzle; n: number; of: number; onNext: (ok: boolean) => void; children: React.ReactNode }) {
   const [res, setRes] = useState<{ ok: boolean; san: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const flashCls = useResultFlash(res ? (res.san ? res.ok : null) : null);
   const side = p.solver === "white" ? "White" : "Black";
   const play = async (uci: string) => {
     if (busy || res) return;
@@ -131,7 +133,7 @@ function Shot({ p, n, of, onNext, children }: { p: Puzzle; n: number; of: number
   const arrows: BoardArrow[] = res ? [{ from: p.line[0].slice(0, 2), to: p.line[0].slice(2, 4), kind: "good" }] : [];
   return (
     <div className="study">
-      <div className="study-board">
+      <div className={`study-board ${flashCls}`}>
         <PieceBoard id={`wu-${p.id}`} fen={p.fen} orientation={p.solver} movableColor={p.solver} askPromotion drawable
           arrows={arrows} onMove={!res && !busy ? play : undefined} />
       </div>

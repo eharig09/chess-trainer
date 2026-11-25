@@ -68,3 +68,4 @@ main { padding: var(--main-py) var(--main-px); min-width: 0; }
   .nav a, .nav-collapsed .nav a { padding: 0.4rem 0.6rem; }
   .nav-collapsed .nav-item + .nav-item:has(> .nav-group) { margin: 0; padding: 0; border: 0; }
 }
+.sound-switch { margin-top: 0.6rem; font-size: 0.78rem; color: var(--muted); }

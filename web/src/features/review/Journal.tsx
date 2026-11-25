@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type JournalEntry } from "../../api";
 import { PieceBoard } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
+import { useResultFlash } from "../../lib/feedback";
 
 type Result = Awaited<ReturnType<typeof api.journalAttempt>>;
 
@@ -97,6 +98,7 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
   const e = entries[i];
+  const flashCls = useResultFlash(result ? result.correct : null);
   if (!e) return <p className="muted">No cards yet. Add mistakes to your journal from a game review.</p>;
 
   const play = async (uci: string) => {
@@ -119,7 +121,7 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
 
   return (
     <div className="study">
-      <div className="study-board">
+      <div className={`study-board ${flashCls}`}>
         <PieceBoard drawable id={`card-${e.id}`} fen={e.fen} orientation={e.color} movableColor={e.color} askPromotion
           arrows={arrows} onMove={!result && !busy ? play : undefined} />
       </div>

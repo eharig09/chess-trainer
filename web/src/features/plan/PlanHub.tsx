@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type TrackerRow } from "../../api";
 import { formatTc } from "../../filters";
+import { PlanSettings } from "./PlanSettings";
 import { PageLoading } from "../../components/Loading";
 
 // Manual counters (things the app can't see yet): stored as w<week>-<item>-<n> checks.
@@ -23,8 +24,8 @@ const TOPIC_LINKS: Record<string, string> = {
   "Active king and rook principles": "#/endgames/book/rooks",
 };
 
-type PlanTab = "week" | "review" | "phase" | "progress";
-const PLAN_TABS: [PlanTab, string][] = [["week", "This week"], ["review", "Weekly review"], ["phase", "Phase & topics"], ["progress", "Progress"]];
+type PlanTab = "week" | "review" | "phase" | "progress" | "settings";
+const PLAN_TABS: [PlanTab, string][] = [["week", "This week"], ["review", "Weekly review"], ["phase", "Phase & topics"], ["progress", "Progress"], ["settings", "Settings"]];
 const tabFromHash = (): PlanTab => {
   const m = window.location.hash.match(/[?&]tab=(\w+)/);
   return (PLAN_TABS.find(([k]) => k === m?.[1])?.[0]) ?? "week";
@@ -301,6 +302,8 @@ export function PlanHub() {
         </div>
         </div>
       )}
+
+      {tab === "settings" && <PlanSettings key={JSON.stringify(ov.settings)} ov={ov} onSaved={load} />}
 
       {tab === "progress" && <>
         {measures && <Measures m={measures} />}

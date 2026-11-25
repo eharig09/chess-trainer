@@ -107,11 +107,11 @@ def test_review_forward_follows_the_game_and_arrows_switch_lines(browser):
 def test_explorer_hover_draws_an_arrow(browser):
     page = browser.new_page(viewport={"width": 1366, "height": 768})
     page.goto(URL + "#/openings/explorer?color=black&path=e2e4,c7c6")
-    page.wait_for_selector(".table.moves tbody tr")
+    page.wait_for_selector(".xp-row[role=row]:not(.xp-headrow)")
     page.wait_for_timeout(800)
     colors = "() => Array.from(document.querySelectorAll('.piece-board svg line, .piece-board svg path'))"              ".map(e => e.getAttribute('stroke') || e.getAttribute('fill')).filter(c => c && c.startsWith('rgba(230'))"
     assert page.evaluate(colors) == []
-    page.locator(".table.moves tbody tr").nth(1).hover()
+    page.locator(".xp-row[role=row]:not(.xp-headrow)").nth(1).hover()
     page.wait_for_timeout(300)
     assert page.evaluate(colors), "hovering a move should draw the amber arrow"
     page.close()
@@ -134,9 +134,9 @@ def test_hover_arrow_does_not_stick_after_clicking_a_row(browser):
     # explorer drawings are kept per position in the saved lines; this test only draws temporary arrows
     page = browser.new_page(viewport={"width": 1366, "height": 768})
     page.goto(URL + "#/openings/explorer?color=black&path=e2e4")
-    page.wait_for_selector(".table.moves tbody tr")
+    page.wait_for_selector(".xp-row[role=row]:not(.xp-headrow)")
     page.wait_for_timeout(1000)
-    row = page.locator(".table.moves tbody tr").nth(1)
+    row = page.locator(".xp-row[role=row]:not(.xp-headrow)").nth(1)
     row.hover()
     row.click()
     page.wait_for_timeout(1500)
@@ -147,7 +147,7 @@ def test_hover_arrow_does_not_stick_after_clicking_a_row(browser):
 def test_arrows_on_the_same_squares_never_pile_up_and_can_be_cleared(browser):
     page = browser.new_page(viewport={"width": 1366, "height": 768})
     page.goto(URL + "#/openings/explorer?color=black&path=e2e4,e7e5")
-    page.wait_for_selector(".table.moves tbody tr")
+    page.wait_for_selector(".xp-row[role=row]:not(.xp-headrow)")
     page.wait_for_timeout(1000)
     for _ in range(3):
         _rdrag(page, "g1", "f3")          # on top of the engine's arrow

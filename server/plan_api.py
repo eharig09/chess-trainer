@@ -135,14 +135,51 @@ def plan_week_suggest(week: int, con=Depends(db)):
 
 
 class SettingIn(BaseModel):
-    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start)$")
+    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start|start_date)$")
     value: object
+
+
+def _clean_setting(con, key: str, value):
+    """Check a plan setting and return the value to store (422 if it doesn't make sense)."""
+    bad = lambda msg: HTTPException(422, msg)
+    if key == "start_date":
+        try:
+            d = date.fromisoformat(str(value))
+        except ValueError:
+            raise bad("start_date must be a date (YYYY-MM-DD)")
+        if not date(2015, 1, 1) <= d <= date.today() + timedelta(days=366):
+            raise bad("start_date is out of range")
+        return d.isoformat()
+    if key == "target_rapid":
+        if not (isinstance(value, list) and len(value) == 2 and all(isinstance(x, int) for x in value)):
+            raise bad("target_rapid must be two whole numbers")
+        lo, hi = value
+        if not 400 <= lo < hi <= 3200:
+            raise bad("target_rapid must be a low and a higher rating between 400 and 3200")
+        return [lo, hi]
+    if key == "puzzle_rating_start":
+        if not isinstance(value, int) or not 400 <= value <= 3500:
+            raise bad("puzzle_rating_start must be a rating between 400 and 3500")
+        return value
+    if key == "repertoire":
+        if not isinstance(value, dict) or not set(value) <= {"white", "black_vs_e4", "black_vs_d4"}:
+            raise bad("repertoire takes white, black_vs_e4 and black_vs_d4")
+        out = dict(plan.get_settings(con)["repertoire"])
+        for k, v in value.items():
+            if v is not None and (not isinstance(v, str) or len(v) > 80):
+                raise bad(f"{k} must be a short name")
+            out[k] = (v or "").strip() or None
+        return out
+    raise bad("unknown setting")
 
 
 @router.post("/plan/settings")
 def plan_setting(si: SettingIn, con=Depends(db)):
-    plan.set_setting(con, si.key, si.value)
-    return {"ok": True}
+    value = _clean_setting(con, si.key, si.value)
+    plan.set_setting(con, si.key, value)
+    if si.key == "start_date":   # the baseline is the rating just before the plan began
+        plan.set_setting(con, "baseline", plan.current_ratings(con, before=value))
+    return {"ok": True, "value": value}
 
 
 @router.post("/sync")

@@ -57,3 +57,15 @@ def test_journal_cards_and_puzzles_carry_the_previous_move():
     if pid:
         pz = client.get(f"/api/tactics/puzzle/{pid[0]}").json()
         assert pz["prev_uci"] and pz["prev_fen"] and pz["prev_san"]
+
+
+@pytest.mark.parametrize("key,value", [
+    ("start_date", "next tuesday"), ("start_date", "1999-01-01"),
+    ("target_rapid", [1650, 1550]), ("target_rapid", [1550]), ("target_rapid", ["a", "b"]),
+    ("puzzle_rating_start", 99999), ("puzzle_rating_start", "1900"),
+    ("repertoire", {"white": "x" * 200}), ("repertoire", {"black": "Sicilian"}),
+    ("baseline", {}),
+])
+def test_bad_plan_settings_are_rejected(key, value):
+    # every case fails validation before anything is written
+    assert client.post("/api/plan/settings", json={"key": key, "value": value}).status_code == 422

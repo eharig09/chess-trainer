@@ -73,6 +73,14 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
         <section className="setting setting-row">
           <div>
+            <h3>Your plan</h3>
+            <p className="small muted">Start date, rating goals and repertoire names.</p>
+          </div>
+          <a className="button" href="#/plan?tab=settings" onClick={onClose}>Plan settings →</a>
+        </section>
+
+        <section className="setting setting-row">
+          <div>
             <h3>Sounds</h3>
             <p className="small muted">A short tone on right and wrong answers in drills.</p>
           </div>

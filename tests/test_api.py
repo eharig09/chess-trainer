@@ -16,7 +16,7 @@ GETS = [
     "/api/openings/suggestions?color=black&path=e2e4", "/api/repertoire", "/api/repertoire/games?limit=5",
     "/api/repertoire/notes?color=black", "/api/tactics/overview", "/api/journal", "/api/drills/summary",
     "/api/endgames/books", "/api/endgames/quiz/families", "/api/endgames/studies/kp-key", "/api/themes",
-    "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats", "/api/timeuse", "/api/timeuse?speed=rapid", "/api/endgames/conversion", "/api/plan/week/1/suggest",
+    "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats", "/api/timeuse", "/api/timeuse?speed=rapid", "/api/endgames/conversion", "/api/plan/week/1/suggest", "/api/tactics/warmup",
 ]
 
 

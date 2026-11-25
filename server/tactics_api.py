@@ -304,3 +304,37 @@ def attempt(pid: str, a: AttemptIn, con=Depends(db)):
             "line_len": len(sol_san), "motif_ok": motif_ok, "motif_labels": [mt.label(t) for t in tags],
             "due": due, "streak": streak, "session": session}
 
+
+
+# ---------------------------------------------------------------- pre-game warm-up
+@router.get("/warmup")
+def warmup(con=Depends(db)):
+    """Five minutes before a serious game: three quick shots on my most-missed motifs, plus my clock benchmarks.
+    Nothing here is recorded: it's a warm-up, not a test."""
+    from analysis import timeuse
+    rep = report(con)
+    named = [m for m in rep["by_motif"] if m["key"] != "other" and m["n"] >= 8]
+    top = sorted(named, key=lambda m: (-m["missed"], -m["rate"]))[:2]
+    keys = [m["key"] for m in top]
+    recent = {r[0] for r in con.execute(
+        "SELECT DISTINCT puzzle_id FROM puzzle_attempts WHERE ts >= datetime('now', '-3 days')")}
+    pool = [p for p in con.execute(
+        """SELECT * FROM puzzles WHERE source IN ('mine', 'opponent') AND dup = 0 AND json_array_length(line) <= 3""")
+        if p["id"] not in recent and set(json.loads(p["motifs"] or "[]")) & set(keys)]
+    random.shuffle(pool)
+    picked, per = [], {k: 0 for k in keys}
+    for p in pool:                                  # alternate the motifs: 2 of the most missed, 1 of the next
+        ms = set(json.loads(p["motifs"] or "[]"))
+        k = next((k for k in keys if k in ms), None)
+        if k and per[k] < (2 if k == keys[0] else 1):
+            per[k] += 1
+            picked.append(_payload(con, p))
+        if len(picked) == 3:
+            break
+    t = timeuse.report(con, "g.speed = 'rapid'", [])
+    return {
+        "motifs": [{"key": m["key"], "label": m["label"], "missed": m["missed"], "n": m["n"], "rate": m["rate"]} for m in top],
+        "puzzles": picked,
+        "clock": {"at20": t["checkpoints"].get(20), "at30": t["checkpoints"].get(30), "rushed": t["rushed_total"],
+                  "lost_on_time": t["lost_on_time"], "games": t["games"]},
+    }

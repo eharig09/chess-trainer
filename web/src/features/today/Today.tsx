@@ -154,6 +154,7 @@ export function Today() {
           );
         })}
       </ol>
+      <p className="small"><a href="#/warmup">Playing a serious game now? Do the five-minute warm-up first →</a></p>
       <p className="small muted">Endgame tests and the game review open on their own page; come back here afterwards and the
         list updates.</p>
     </section>

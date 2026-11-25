@@ -513,7 +513,7 @@ what makes daily training easier.
      gives ≥97% with a 5+ point lead; a move that drops the win is flagged. Each shows where the game slipped.
 4. ~~*Sunday review*~~ Built (`analysis/weekly.py`; the weekly sheet on My plan, and a Sunday step in Today's session): the weekly sheet filled in automatically, with a suggested focus for next week from the
    journal and the plan's measures.
-5. *Pre-game warm-up*: five minutes before a serious game: the thinking routine plus three quick puzzles on my
+5. ~~*Pre-game warm-up*~~ Built (`#/warmup`, linked from Today's session; nothing recorded): five minutes before a serious game: the thinking routine plus three quick puzzles on my
    most-missed motifs.
 
    - First findings (2026-11-24): time losses are a blitz problem (22 of 184 blitz games, 2 of 46 rapid). In rapid
@@ -522,6 +522,12 @@ what makes daily training easier.
      vs Fede2017: 54...Rxa4 in 1 s and 55...Ra2 in 4 s with 2½ minutes left).
    - Deliberately not shown: "found the only move fast vs slow". Fast only-moves are mostly obvious recaptures, so it
      made slow thinking look worse (79% vs 53%), which would teach the wrong lesson.
+
+   - Three short shots (lines of 3 plies or fewer, not tried in 3 days) on the two most-missed named motifs (now
+     hanging pieces and forks), the thinking routine, and the clock plan from the rapid time-use numbers.
+- Also built on request: engine arrows. The engine panel shows the best move (blue) and other candidates (faint);
+  hovering a move in a line shows it in amber with the moves before it. Hovering a move in the explorer table
+  draws it too.
 
 **Step 4: timed to the plan**
 - Week 9 (Jan 19): choosing a White repertoire: pick a first move (the plan suggests 1.e4) and seed starter lines.

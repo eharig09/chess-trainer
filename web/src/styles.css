@@ -823,3 +823,16 @@ button.link.pv-move.hovered { background: color-mix(in srgb, rgb(230, 143, 0) 20
 .week-targets li.missed { color: var(--ink-2); }
 .review-row dd { display: flex; flex-direction: column; gap: 3px; }
 .suggestion { color: var(--ink-2); line-height: 1.4; }
+
+/* pre-game warm-up */
+.warmup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.2rem; }
+.warmup-grid .card { margin: 0; }
+@media (max-width: 950px) { .warmup-grid { grid-template-columns: 1fr; } }
+.warmup h2 { display: flex; align-items: center; gap: 0.5rem; }
+.step-no { width: 1.7rem; height: 1.7rem; border-radius: 99px; display: inline-grid; place-items: center; font-size: 0.9rem;
+  background: var(--accent); color: var(--accent-ink); flex: none; }
+.routine-list { margin: 0.2rem 0 0.6rem; padding-left: 1.3rem; line-height: 1.7; }
+.warmup-step { margin: 0 0 0.6rem; }
+.warmup-done { max-width: 720px; }
+.warmup-card { margin: 0; }
+.warmup-card h3 { margin: 0 0 0.3rem; }

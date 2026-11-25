@@ -13,17 +13,19 @@ const SquareTrainer = lazy(() => import("./features/squares/SquareTrainer").then
 const Tactics = lazy(() => import("./features/tactics/Tactics").then((m) => ({ default: m.Tactics })));
 const Think = lazy(() => import("./features/think/Think").then((m) => ({ default: m.Think })));
 const Today = lazy(() => import("./features/today/Today").then((m) => ({ default: m.Today })));
+const Warmup = lazy(() => import("./features/warmup/Warmup").then((m) => ({ default: m.Warmup })));
 const Convert = lazy(() => import("./features/convert/Convert").then((m) => ({ default: m.Convert })));
 const TimeUse = lazy(() => import("./features/timeuse/TimeUse").then((m) => ({ default: m.TimeUse })));
 const Teach = lazy(() => import("./features/teach/Teach").then((m) => ({ default: m.Teach })));
 const ChessHistory = lazy(() => import("./features/history/History").then((m) => ({ default: m.ChessHistory })));
 const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time" | "convert";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time" | "convert" | "warmup";
 
 const NAV: { id: Route; label: string; group: string }[] = [
   { id: "plan", label: "My plan", group: "" },
   { id: "today", label: "Today's session", group: "" },
+  { id: "warmup", label: "Pre-game warm-up", group: "" },
   { id: "games", label: "Games", group: "Review" },
   { id: "journal", label: "Error journal", group: "Review" },
   { id: "tactics", label: "Tactics", group: "Train" },
@@ -136,6 +138,7 @@ export default function App() {
           {route === "today" && <Today />}
           {route === "time" && <TimeUse meta={meta} />}
           {route === "convert" && <Convert />}
+          {route === "warmup" && <Warmup />}
           {route === "history" && <ChessHistory />}
           </Suspense>
         </main>

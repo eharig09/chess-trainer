@@ -65,6 +65,8 @@ def test_journal_cards_and_puzzles_carry_the_previous_move():
     ("puzzle_rating_start", 99999), ("puzzle_rating_start", "1900"),
     ("repertoire", {"white": "x" * 200}), ("repertoire", {"black": "Sicilian"}),
     ("baseline", {}),
+    ("target_overrides", {"9": {"tactics": 2}}), ("target_overrides", {"1": {"tactics": 99}}),
+    ("target_overrides", {"1": {"nonsense": 2}}), ("target_overrides", {"1": {"tactics": True}}),
 ])
 def test_bad_plan_settings_are_rejected(key, value):
     # every case fails validation before anything is written

@@ -97,3 +97,13 @@ def test_activity_counts_by_local_day():
     days = activity.by_day(con)
     today = con.execute("SELECT date('now', 'localtime')").fetchone()[0]
     assert days[today] == {"puzzles": 2, "journal": 1}
+
+
+def test_target_overrides_replace_or_turn_off_targets():
+    from analysis import plan
+    ph = plan.PHASES[0]
+    base = plan.default_targets(ph)
+    assert base["analyzed"] == base["serious_games"] and base["teaching"] == 1
+    t = plan.phase_targets(ph, {"1": {"tactics": 2, "blitz_max": 0, "made_up": 5}, "2": {"tactics": 9}})
+    assert t["tactics"] == 2 and "blitz_max" not in t and "made_up" not in t
+    assert plan.phase_targets(ph, None) == base

@@ -133,6 +133,26 @@ def get_settings(con) -> dict:
     return s
 
 
+def default_targets(phase: dict) -> dict:
+    """The plan's weekly targets for a phase (every week also has its games analyzed and a short lesson)."""
+    t = dict(phase["targets"])
+    t.setdefault("analyzed", t.get("serious_games", 3))
+    t.setdefault("teaching", 1)
+    return t
+
+
+def phase_targets(phase: dict, overrides: dict | None) -> dict:
+    """Targets after my own adjustments (Settings): a number replaces the plan's, 0 turns a target off."""
+    t = default_targets(phase)
+    for k, v in ((overrides or {}).get(str(phase["n"])) or {}).items():
+        if k in TARGET_LABELS and isinstance(v, int):
+            if v <= 0:
+                t.pop(k, None)
+            else:
+                t[k] = v
+    return t
+
+
 def set_setting(con, key: str, value) -> None:
     con.execute("INSERT INTO plan_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, json.dumps(value)))
@@ -247,9 +267,7 @@ def week_progress(con, start: date, week: int) -> dict:
         "blitz_max": len(blitz_days),
         "teaching": manual("teaching") + auto["teaching"],
     }
-    targets = dict(phase["targets"])
-    targets.setdefault("analyzed", targets.get("serious_games", 3))
-    targets.setdefault("teaching", 1)
+    targets = phase_targets(phase, get_settings(con).get("target_overrides"))
     review = {r["field"]: r["value"] for r in con.execute("SELECT field, value FROM plan_weekly WHERE week=?", (week,))}
     journal_week = {r[0]: r[1] for r in con.execute(
         "SELECT category, COUNT(*) FROM journal WHERE substr(created_at,1,10) BETWEEN ? AND ? GROUP BY category "

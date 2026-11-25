@@ -41,6 +41,8 @@ def plan_overview(con=Depends(db)):
         "review_fields": plan.REVIEW_FIELDS,
         "history_units": plan.HISTORY_UNITS,
         "target_labels": plan.TARGET_LABELS,
+        "phase_targets": {str(p["n"]): {"default": plan.default_targets(p), "current": plan.phase_targets(p, s.get("target_overrides"))}
+                          for p in plan.PHASES},
         "ratings": {"baseline": s.get("baseline", {}), "current": plan.current_ratings(con),
                     "puzzle_start": s.get("puzzle_rating_start")},
         "checks": {k: v["done"] for k, v in plan.checks(con, "").items()},
@@ -135,7 +137,7 @@ def plan_week_suggest(week: int, con=Depends(db)):
 
 
 class SettingIn(BaseModel):
-    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start|start_date)$")
+    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start|start_date|target_overrides)$")
     value: object
 
 
@@ -169,6 +171,21 @@ def _clean_setting(con, key: str, value):
             if v is not None and (not isinstance(v, str) or len(v) > 80):
                 raise bad(f"{k} must be a short name")
             out[k] = (v or "").strip() or None
+        return out
+    if key == "target_overrides":
+        if not isinstance(value, dict):
+            raise bad("target_overrides must map phases to targets")
+        out = {}
+        for ph, targets in value.items():
+            if ph not in {str(p["n"]) for p in plan.PHASES} or not isinstance(targets, dict):
+                raise bad(f"unknown phase {ph}")
+            clean = {}
+            for k, v in targets.items():
+                if k not in plan.TARGET_LABELS or not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 14:
+                    raise bad(f"{k} must be a whole number from 0 to 14")
+                clean[k] = v
+            if clean:
+                out[ph] = clean
         return out
     raise bad("unknown setting")
 

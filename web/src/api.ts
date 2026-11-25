@@ -252,6 +252,7 @@ export interface PlanOverview {
     puzzle_rating_start: number;
     repertoire: { white: string | null; black_vs_e4: string; black_vs_d4: string };
     baseline?: Record<string, { rating: number; date: string }>;
+    target_overrides?: Record<string, Record<string, number>>;
   };
   today: {
     date: string; week: number; day: number; week_start: string; week_end: string; phase: number;
@@ -270,6 +271,8 @@ export interface PlanOverview {
   review_fields: [string, string, boolean][];
   history_units: [string, string][];
   target_labels: Record<string, string>;
+  /** Per phase: the plan's weekly targets and the ones in use after my adjustments. */
+  phase_targets: Record<string, { default: Record<string, number>; current: Record<string, number> }>;
   ratings: {
     baseline: Record<string, { rating: number; date: string }>;
     current: Record<string, { rating: number; date: string }>;

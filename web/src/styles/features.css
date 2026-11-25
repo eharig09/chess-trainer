@@ -591,3 +591,22 @@ button.up-next-go { padding: 0.7rem 1.4rem; font-size: 1rem; border-radius: 10px
 .form-grid { align-items: end; }
 .save-bar { position: static; box-shadow: none; background: var(--surface); }
 .save-bar.dirty { position: sticky; box-shadow: var(--shadow-lg); border-color: var(--accent-line); background: color-mix(in srgb, var(--surface) 92%, transparent); }
+
+/* ---------- repertoire: results from here, games that left the lines */
+.from-here h3, .left-here h3 { margin: 0.4rem 0 0.35rem; font-size: 0.72rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+.left-here { padding: 0.6rem 0.75rem; border-radius: var(--r-md); background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line)); }
+.left-here h3 { margin-top: 0; color: var(--warn); }
+.left-here ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.88rem; }
+.left-here li { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+.mt-move.exit-here { text-decoration: underline wavy color-mix(in srgb, var(--warn) 70%, transparent); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.exit-key { text-decoration: underline wavy color-mix(in srgb, var(--warn) 70%, transparent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.targets-table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+.targets-table th, .targets-table td { padding: 0.35rem 0.4rem; text-align: center; vertical-align: top; }
+.targets-table thead th { font-size: 0.75rem; font-weight: 650; color: var(--ink-2); }
+.targets-table thead th span { display: block; font-weight: 400; }
+.targets-table tbody th { text-align: left; font-weight: 500; color: var(--ink-2); padding-top: 0.55rem; }
+.targets-table tbody tr + tr > * { border-top: 1px solid var(--line); }
+.targets-table .now { background: var(--accent-soft); }
+.targets-table input { width: 3.6rem; text-align: center; padding: 0.3rem 0.25rem; }
+.targets-table input.changed { border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
+.plan-default { display: block; font-size: 0.68rem; color: var(--muted); margin-top: 2px; }

@@ -12,8 +12,16 @@ function fenAfter(path: string[]): string {
   return c.fen();
 }
 
-/** Play my side of one repertoire line from memory; the opponent's moves come from the line. */
-export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => void }) {
+function sanLine(path: string[]): string {
+  const c = new Chess(START_FEN);
+  return path.map((u) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san).join(" ");
+}
+
+/** Play my side of one repertoire line from memory; the opponent's moves come from the line.
+ *  With `practice`, drill that one line (from the explorer) without recording anything. */
+export function RepertoireDrill({ color, onExit, practice }: {
+  color: Side; onExit: () => void; practice?: { path: string[]; name?: string | null };
+}) {
   const [items, setItems] = useState<RepertoireItem[]>([]);
   const [line, setLine] = useState<RepertoireItem | null>(null);
   const [due, setDue] = useState(0);
@@ -34,6 +42,10 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
 
   const next = useCallback(async () => {
     setPath([]); setMistakes(0); setWrong(null); setResult(null);
+    if (practice) {
+      setLine({ id: -1, color, path: practice.path.join(" "), san_line: sanLine(practice.path), name: practice.name ?? null, source: "current" } as RepertoireItem);
+      return;
+    }
     const r = await api.repDrillNext(color);
     setDue(r.due);
     setLine(r.line);
@@ -55,6 +67,7 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
 
   useEffect(() => {
     if (!line || !done || result) return;
+    if (practice) { setResult({ ok: mistakes === 0, due: "" }); return; }
     api.repDrillDone(line.id, mistakes === 0).then((r) => setResult({ ok: mistakes === 0, due: r.due }));
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,7 +111,8 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
           <h2 style={{ margin: 0 }}>{line.name ?? "Repertoire line"}</h2>
           <button onClick={onExit}>Back</button>
         </div>
-        <p className="small muted">{due} line{due === 1 ? "" : "s"} due. Play your moves from memory; your opponent follows the line.</p>
+        <p className="small muted">{practice ? "Practice from the explorer: nothing is recorded." : `${due} line${due === 1 ? "" : "s"} due.`}{" "}
+          Play your moves from memory; your opponent follows the line.</p>
         {!done && !wrong && <p className="prompt">{myTurn ? "Your move." : "Opponent is moving…"}</p>}
         {wrong && (
           <div className={`banner ${allowed.includes(wrong.uci) ? "" : "bad"}`}>
@@ -110,9 +124,9 @@ export function RepertoireDrill({ color, onExit }: { color: Side; onExit: () => 
         {done && result && (
           <div className={`banner ${result.ok ? "good" : "bad"}`}>
             <strong>{result.ok ? "✓ Line played from memory" : `Line finished with ${mistakes} slip${mistakes === 1 ? "" : "s"}`}</strong>
-            <span className="small">Next drill of this line: {result.due}.</span>
+            {result.due && <span className="small">Next drill of this line: {result.due}.</span>}
             <div className="row">
-              <button className="primary" onClick={next} autoFocus>Next line</button>
+              <button className="primary" onClick={next} autoFocus>{practice ? "Again" : "Next line"}</button>
               <button onClick={onExit}>Done</button>
             </div>
           </div>

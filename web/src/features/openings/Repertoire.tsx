@@ -8,6 +8,7 @@ import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { shortDate } from "../../lib/format";
 import { useLines } from "../../lib/useLines";
 import { RepertoireDrill } from "./RepertoireDrill";
+import { moveArrows, MoveStatsTable, PositionHeader, repMovesAt, useMoveRows, useOpeningNode } from "./MoveStats";
 import { InlineLoading } from "../../components/Loading";
 
 const epd3 = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
@@ -59,6 +60,18 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const exactLines = mine.filter((i) => i.path === path.join(" "));
   const throughLines = mine.filter((i) => isPrefix(path, i.path.split(" ")));
   const fenNow = lines.fen;
+
+  // results from here: my games, the engine, club players; my repertoire moves tagged
+  const { node: stats } = useOpeningNode(color, path);
+  const [hoverUci, setHoverUci] = useState<string | null>(null);
+  useEffect(() => { setHoverUci(null); }, [color, path.join(",")]);
+  const repMoves = useMemo(() => repMovesAt(mine, stats?.path ?? []), [mine, stats]);
+  const rows = useMoveRows(stats, color, repMoves);
+  const fresh = stats && stats.fen === fenNow ? stats : null;
+  // games that left my lines exactly here
+  const leftHere = games.filter((g) => g.my_color === color && g.exit.rep_path && g.exit.rep_path.join(" ") === path.join(" ")
+    && ["mine", "theirs", "line_end"].includes(g.exit.kind));
+  const exitPaths = useMemo(() => new Set(games.filter((g) => g.my_color === color && g.exit.rep_path).map((g) => g.exit.rep_path!.join(" "))), [games, color]);
 
   // notes on the way to this position, plus notes on the same position reached by another move order
   const here = notes.filter((n) => {
@@ -131,23 +144,31 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
       <Workspace
         nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
         board={<PieceBoard drawable id={`rep-${color}`} fen={fenNow} orientation={color} askPromotion
-          lastMove={path[path.length - 1] ?? null} onMove={(u) => lines.goTo([...path, u])} />}
+          lastMove={path[path.length - 1] ?? null} onMove={(u) => lines.goTo([...path, u])}
+          arrows={fresh ? moveArrows(fresh, rows, hoverUci) : []} />}
         moves={
           <MovesPanel lines={lines} onNav={lines.goTo} allowClear={false}
-            head={<span className="small muted">Your lines · <span title="A dot marks a position with notes">• has notes</span></span>}>
+            head={<span className="small muted">Your lines · <span title="A dot marks a position with notes">• notes</span>
+              {exitPaths.size > 0 && <> · <span className="exit-key" title="Underlined: recent games left your lines here">left here</span></>}</span>}>
             <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} onSelect={lines.goTo}
-              marked={notedPaths} cellClass={(_, n) => (n.locked ? "" : "var-move")}
+              marked={notedPaths} cellClass={(p, n) => `${n.locked ? "" : "var-move"}${exitPaths.has(p.join(" ")) ? " exit-here" : ""}`}
               empty="No lines yet: play moves on the board and add them." />
           </MovesPanel>
         }
         tab={tab} onTab={setTab}
         tools={[
           { key: "position", label: "This position", content: <div className="pad">
-          <h2 className="opening-name">{throughLines[0]?.name ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire")}</h2>
-          <p className="small">
-            {path.length ? formatLine(path.map((_, i) => lines.tree && sanAt(lines.tree, path.slice(0, i + 1))), 1) : "Start position"}
-            {" · "}{inRep ? `${throughLines.length} line${throughLines.length === 1 ? "" : "s"} through here` : "not in your repertoire (try moves freely; nothing is saved until you add the line)"}
-          </p>
+          {(() => {
+            const title = throughLines[0]?.name ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire");
+            const sub = (
+              <p className="small">
+                {path.length ? formatLine(path.map((_, i) => lines.tree && sanAt(lines.tree, path.slice(0, i + 1))), 1) : "Start position"}
+                {" · "}{inRep ? `${throughLines.length} line${throughLines.length === 1 ? "" : "s"} through here` : "not in your repertoire (try moves freely; nothing is saved until you add the line)"}
+              </p>
+            );
+            return fresh ? <PositionHeader node={fresh} color={color} title={title} sub={sub} />
+              : <><h2 className="opening-name">{title}</h2>{sub}</>;
+          })()}
           <div className="row wrap">
             {!inRep && endsWithMine && <button className="primary" onClick={addLine}>Add this line to my repertoire</button>}
             {!inRep && !endsWithMine && path.length > 0 && <span className="small muted">End the line on your own move to add it.</span>}
@@ -155,6 +176,30 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
             <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
           </div>
           {msg && <p className="small good-ink">{msg}</p>}
+
+          {leftHere.length > 0 && (
+            <div className="left-here">
+              <h3>Your games left your lines here</h3>
+              <ul>
+                {leftHere.map((g) => (
+                  <li key={g.id}>
+                    <span><a href={`#/games/${g.id}`}>{shortDate(g.date)} vs {g.opponent}</a>{" "}
+                      <span className="small muted">{EXIT_TEXT[g.exit.kind]?.(g)}</span></span>
+                    {g.exit.noted ? <span className="badge good">✓ noted</span>
+                      : <button className="link small" onClick={() => noteFromGame(g)}>Add a note</button>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {fresh && (
+            <div className="from-here">
+              <h3>From here</h3>
+              <MoveStatsTable node={fresh} rows={rows} repMoves={repMoves} hoverUci={hoverUci} onHover={setHoverUci}
+                onPlay={(u) => lines.goTo([...path, u])} legend={false} />
+            </div>
+          )}
 
           <div className="card">
             <h3>Notes for this position</h3>

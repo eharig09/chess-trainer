@@ -26,6 +26,20 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
   const [hi, setHi] = useState(String(s.target_rapid[1]));
   const [puzzle, setPuzzle] = useState(String(s.puzzle_rating_start));
   const [rep, setRep] = useState<Rep>(s.repertoire);
+  // weekly targets per phase: what's in use now (0 = off); the plan's numbers are shown beside them
+  const phases = Object.keys(ov.phase_targets).sort();
+  const keys = Object.keys(ov.target_labels).filter((k) => phases.some((ph) => k in ov.phase_targets[ph].default) || k in (s.target_overrides ? Object.assign({}, ...Object.values(s.target_overrides)) : {}));
+  const initialTargets = () => Object.fromEntries(phases.map((ph) => [ph,
+    Object.fromEntries(keys.map((k) => [k, String(ov.phase_targets[ph].current[k] ?? 0)]))])) as Record<string, Record<string, string>>;
+  const [targets, setTargets] = useState(initialTargets);
+  const overrides = useMemo(() => {
+    const out: Record<string, Record<string, number>> = {};
+    for (const ph of phases) for (const k of keys) {
+      const v = Number(targets[ph][k]);
+      if (v !== (ov.phase_targets[ph].default[k] ?? 0)) (out[ph] ??= {})[k] = v;
+    }
+    return out;
+  }, [targets]); // eslint-disable-line react-hooks/exhaustive-deps
   const [state, setState] = useState<{ kind: "idle" | "saving" | "saved" | "error"; msg?: string }>(
     () => ({ kind: Date.now() - savedAt < 4000 ? "saved" : "idle" }));
 
@@ -37,14 +51,17 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
     const r = (x: string | null) => (x ?? "").trim() || null;
     if (r(rep.white) !== r(s.repertoire.white) || r(rep.black_vs_e4) !== r(s.repertoire.black_vs_e4) || r(rep.black_vs_d4) !== r(s.repertoire.black_vs_d4))
       out.push({ key: "repertoire", value: rep });
+    if (JSON.stringify(overrides) !== JSON.stringify(s.target_overrides ?? {})) out.push({ key: "target_overrides", value: overrides });
     return out;
-  }, [start, lo, hi, puzzle, rep, s]);
+  }, [start, lo, hi, puzzle, rep, s, overrides]);
 
   const problem =
     !/^\d{4}-\d{2}-\d{2}$/.test(start) ? "Pick a start date."
       : !(Number.isInteger(Number(lo)) && Number.isInteger(Number(hi)) && 400 <= Number(lo) && Number(lo) < Number(hi) && Number(hi) <= 3200)
         ? "The rapid target needs a low and a higher rating (400–3200)."
-        : !(Number.isInteger(Number(puzzle)) && Number(puzzle) >= 400 && Number(puzzle) <= 3500) ? "The puzzle rating should be 400–3500." : null;
+        : !(Number.isInteger(Number(puzzle)) && Number(puzzle) >= 400 && Number(puzzle) <= 3500) ? "The puzzle rating should be 400–3500."
+          : phases.some((ph) => keys.some((k) => { const v = Number(targets[ph][k]); return targets[ph][k] === "" || !Number.isInteger(v) || v < 0 || v > 14; }))
+            ? "Weekly targets are whole numbers from 0 to 14." : null;
 
   const save = async () => {
     if (problem || !changes.length) return;
@@ -65,7 +82,7 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
   };
   const reset = () => {
     setStart(s.start_date); setLo(String(s.target_rapid[0])); setHi(String(s.target_rapid[1]));
-    setPuzzle(String(s.puzzle_rating_start)); setRep(s.repertoire); setState({ kind: "idle" });
+    setPuzzle(String(s.puzzle_rating_start)); setRep(s.repertoire); setTargets(initialTargets()); setState({ kind: "idle" });
   };
 
   const end = /^\d{4}-\d{2}-\d{2}$/.test(start) ? addDays(start, 16 * 7 - 1) : null;
@@ -111,6 +128,44 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
         </div>
         <p className="small muted">The target band shows on the rating chart and the plan page. Puzzle ratings aren't in your Lichess
           game data, so the starting one is entered here.</p>
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Weekly targets</h2>
+          <button className="small-btn" onClick={() => setTargets(Object.fromEntries(phases.map((ph) => [ph,
+            Object.fromEntries(keys.map((k) => [k, String(ov.phase_targets[ph].default[k] ?? 0)]))])))}>Use the plan's numbers</button>
+        </div>
+        <p className="small muted">For a busy week or a lighter phase. 0 turns a target off (for the blitz limit: not tracked). The plan&apos;s number is shown under each box.</p>
+        <div className="table-scroll">
+          <table className="targets-table">
+            <thead>
+              <tr><th />{phases.map((ph) => (
+                <th key={ph} className={Number(ph) === ov.today.phase ? "now" : ""}>
+                  Phase {ph}<span className="small muted">weeks {ov.phases.find((x) => String(x.n) === ph)?.weeks.join("–")}</span>
+                </th>))}</tr>
+            </thead>
+            <tbody>
+              {keys.map((k) => (
+                <tr key={k}>
+                  <th scope="row">{ov.target_labels[k]}</th>
+                  {phases.map((ph) => {
+                    const def = ov.phase_targets[ph].default[k] ?? 0;
+                    const changed = Number(targets[ph][k]) !== def;
+                    return (
+                      <td key={ph} className={Number(ph) === ov.today.phase ? "now" : ""}>
+                        <input type="number" min={0} max={14} inputMode="numeric" className={changed ? "changed" : ""}
+                          aria-label={`${ov.target_labels[k]}, phase ${ph}`} value={targets[ph][k]}
+                          onChange={(e) => setTargets({ ...targets, [ph]: { ...targets[ph], [k]: e.target.value } })} />
+                        <span className="plan-default">{def ? `plan ${def}` : "plan –"}</span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="card">

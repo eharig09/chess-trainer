@@ -1,0 +1,166 @@
+/* ======================================================================
+   Boards
+   ====================================================================== */
+.board { width: 100%; height: auto; display: block; border-radius: var(--r-md); user-select: none; }
+.board.clickable { cursor: pointer; }
+.sq.light { fill: var(--sq-light); }
+.sq.dark { fill: var(--sq-dark); }
+.board.clickable g:hover .sq { filter: brightness(1.08); }
+.coord { font-size: 20px; font-weight: 600; pointer-events: none; }
+.coord.on-light { fill: var(--coord-on-light); }
+.coord.on-dark { fill: var(--coord-on-dark); }
+.mark { fill: none; stroke-width: 8; pointer-events: none; }
+.mark-icon { font-size: 44px; font-weight: 700; text-anchor: middle; fill: #fff; pointer-events: none; paint-order: stroke; stroke: rgba(0, 0, 0, 0.35); stroke-width: 3; }
+.heat-label { font-size: 22px; font-weight: 600; text-anchor: middle; pointer-events: none; }
+.sq.heat { stroke: var(--surface); stroke-width: 2; }
+.no-board { aspect-ratio: 1; display: grid; place-items: center; border: 2px dashed var(--line-strong); border-radius: var(--radius); }
+
+.piece-board { position: relative; width: 100%; aspect-ratio: 1 / 1; }
+.piece-board > div:first-child { border-radius: var(--r-sm); box-shadow: var(--shadow); }
+.promo {
+  position: absolute; inset: 30% 15%; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+}
+.promo-row { display: flex; gap: 0.5rem; }
+.promo-row button { font-size: 2.2rem; line-height: 1; padding: 0.3rem 0.6rem; }
+
+/* ======================================================================
+   Analysis workspace: board, move list and tools on one screen
+     1280+       board | moves | tools   (three full-height columns)
+     900–1279    board | moves over tools
+     narrow      stacked
+   ====================================================================== */
+.ws {
+  --ws-top: 150px;
+  --wsh: max(430px, calc(100vh - var(--ws-top) - var(--main-py)));
+  --under: 2.1rem;
+  --side-min: 360px;
+  --bsz: max(300px, min(calc(var(--wsh) - var(--under)), calc(100vw - var(--nav-w) - 2 * var(--main-px) - 1.25rem - var(--side-min)), 860px));
+  display: grid;
+  grid-template-columns: var(--bsz) minmax(var(--side-min), 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.ws-board { width: var(--bsz); display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.ws-under { display: flex; flex-direction: column; gap: 0.25rem; }
+.ws-under p { margin: 0; }
+.ws-side { display: flex; flex-direction: column; gap: 0.75rem; height: var(--wsh); min-width: 0; }
+.ws-moves { flex: 1 1 55%; min-height: 220px; display: flex; flex-direction: column; min-width: 0; }
+.ws.no-tools .ws-moves { flex: 1 1 100%; }
+.ws-tools {
+  flex: 1 1 45%; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem;
+  padding-right: 4px; scrollbar-gutter: stable;
+}
+.ws-tools > * { flex: none; }
+.ws-tools > p, .ws-tools > h2 { margin: 0; }
+.ws-tools .card { margin: 0; }
+.ws-tools .opening-name { margin-top: 0; }
+
+@media (min-width: 1280px) {
+  .ws { --side-min: calc(270px + 1.25rem + 330px); grid-template-columns: var(--bsz) minmax(230px, 270px) minmax(330px, 1fr); }
+  .ws.no-tools { --side-min: 320px; grid-template-columns: var(--bsz) minmax(260px, 380px); }
+  .ws-side { display: contents; }
+  .ws-moves, .ws-tools { height: var(--wsh); min-height: 0; }
+}
+@media (min-width: 1700px) {
+  .ws { --side-min: calc(320px + 1.25rem + 380px); grid-template-columns: var(--bsz) minmax(260px, 320px) minmax(380px, 1fr); }
+}
+@media (max-width: 900px) {
+  .ws { grid-template-columns: 1fr; --bsz: min(calc(100vw - 2rem), calc(100vh - 120px)); }
+  .ws-side { height: auto; }
+  .ws-tools { overflow: visible; padding: 0; }
+  .moves-panel .move-tree { max-height: 40vh; }
+}
+
+/* ---------- panels (move list and tabbed tools share one look) */
+.moves-panel, .ws-tools.panel {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.moves-panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.mp-head {
+  position: relative; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; min-height: 2.6rem;
+  padding: 0.4rem 0.5rem 0.4rem 0.8rem; border-bottom: 1px solid var(--line); font-size: 0.88rem; font-weight: 500;
+}
+.mp-title { min-width: 0; }
+
+.ws-tools.panel { padding: 0; gap: 0; overflow: hidden; display: flex; flex-direction: column; scrollbar-gutter: auto; }
+.tool-tabs { display: flex; gap: 2px; padding: 0.3rem 0.5rem 0; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; }
+.tool-tabs button {
+  border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: none; padding: 0.5rem 0.7rem 0.45rem;
+  font-size: 0.88rem; color: var(--muted); white-space: nowrap; margin-bottom: -1px;
+}
+.tool-tabs button:hover:not([aria-selected="true"]) { background: none; color: var(--ink); }
+.tool-tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); background: none; }
+.tab-badge {
+  margin-left: 0.35rem; font-size: 0.68rem; font-weight: 700; padding: 0 0.38rem; border-radius: var(--r-pill);
+  background: var(--accent-soft); color: var(--accent-text);
+}
+.tool-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0.2rem 0; }
+.tool-body > .card, .tool-body > * > .card {
+  border: 0; box-shadow: none; border-radius: 0; margin: 0; padding: 0.9rem 1.05rem; border-bottom: 1px solid var(--line); background: none;
+}
+.tool-body > .card:last-child { border-bottom: 0; }
+.tool-body > .pad { padding: 0.9rem 1.05rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.tool-body .pad > .card { padding: 0.7rem 0; }
+.tool-body h2 { font-size: 1rem; }
+@media (max-width: 900px) { .ws-tools.panel, .tool-body { overflow: visible; } }
+
+/* ---------- move tree */
+.move-tree { max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px; background: var(--surface); }
+.moves-panel .move-tree { flex: 1 1 auto; min-height: 60px; max-height: none; border: 0; border-radius: 0; padding: 2px 0; }
+.mt-row { display: grid; grid-template-columns: 2.4rem 1fr 1fr; gap: 2px; align-items: center; }
+.moves-panel .mt-row { grid-template-columns: 2.6rem 1fr 1fr; gap: 0; }
+.mt-no { color: var(--muted); font-size: 0.8rem; text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; }
+.moves-panel .mt-no {
+  align-self: stretch; display: flex; align-items: center; justify-content: flex-end; padding-right: 8px;
+  background: var(--surface-2); border-right: 1px solid var(--line);
+}
+.mt-dots { color: var(--muted); padding: 0.2rem 0.4rem; font-size: 0.9rem; }
+.mt-move {
+  text-align: left; padding: 0.2rem 0.4rem; border: 0; background: none; border-radius: 4px; font-size: 0.9rem; font-weight: 500;
+  color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.moves-panel .mt-row > .mt-move, .moves-panel .mt-row > .mt-dots { border-radius: 0; padding: 0.3rem 0.65rem; font-size: 0.92rem; }
+.mt-move:hover:not(:disabled) { background: var(--surface-2); }
+.mt-move.ahead { color: var(--muted); font-weight: 400; }
+.mt-move.mine { font-weight: 650; }
+.mt-move.var-move { font-style: italic; color: var(--ink-2); font-weight: 400; }
+.mt-move.on, .mt-move.on:hover:not(:disabled) {
+  background: var(--accent-soft); color: var(--ink); font-weight: 650; box-shadow: inset 3px 0 0 var(--accent);
+}
+.mt-move .flags { font-size: 0.75rem; color: var(--accent-text); }
+.mt-move.sev-blunder .sev { color: var(--bad); }
+.mt-move.sev-mistake .sev { color: var(--warn); }
+.mt-move.sev-inaccuracy .sev { color: var(--muted); }
+.mt-move .mt-mark { color: var(--good); font-weight: 700; }
+.mt-glyph { font-weight: 700; margin-left: 1px; }
+.mt-vars { margin: 2px 0 4px 1.4rem; padding-left: 0.5rem; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.moves-panel .mt-vars {
+  margin: 0; padding: 0.3rem 0.65rem 0.35rem 1rem; border-left: 0; background: var(--surface-2);
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.mt-var { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1px; font-size: 0.86rem; }
+.mt-var .mt-move { padding: 0.1rem 0.25rem; font-size: 0.86rem; }
+.mt-sub { color: var(--muted); display: inline-flex; flex-wrap: wrap; align-items: baseline; }
+.mt-empty { margin: 0.6rem 0.8rem; }
+.mt-comment { color: var(--ink-2); font-size: 0.84rem; font-style: italic; margin: 0 0.35rem; }
+.mt-comment-row { color: var(--ink-2); font-size: 0.84rem; font-style: italic; padding: 0.15rem 0.6rem 0.3rem 2.8rem; }
+.moves-panel .mt-comment-row { padding-left: 3.2rem; }
+
+/* ---------- line controls under the move list */
+.line-controls { border-top: 1px solid var(--line); padding: 0.45rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.nav-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.nav-row button {
+  display: grid; place-items: center; padding: 0.38rem 0; color: var(--ink-2);
+  background: var(--surface-2); border-color: var(--line); border-radius: 7px;
+}
+.nav-row button:hover:not(:disabled) { color: var(--ink); background: var(--bg-sunken); border-color: var(--line-strong); }
+.nav-row button.fwd { color: var(--accent-text); }
+.branch-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 0 2px; }
+button.branch { padding: 0.1rem 0.55rem; font-size: 0.82rem; border-radius: var(--r-pill); }
+button.branch.main { font-weight: 650; border-color: var(--accent-line); color: var(--accent-text); }
+.edit-row { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.tool-body .table { font-size: 0.86rem; }
+.tool-body .table th, .tool-body .table td { padding: 6px 6px; }
+.tool-body .table th:first-child, .tool-body .table td:first-child { padding-left: 0; }
+.tool-body .table th:last-child, .tool-body .table td:last-child { padding-right: 0; }

@@ -41,7 +41,7 @@ export function LessonEditor({ id }: { id: number }) {
   const updSection = (i: number, fn: (s: Section) => Section) =>
     update((l) => ({ ...l, sections: l.sections.map((s, j) => (j === i ? fn(s) : s)) }));
 
-  if (error) return <section className="page"><p className="callout">{error}</p><a href="#/teach">← Teaching</a></section>;
+  if (error) return <section className="page"><p className="callout">{error}</p><a href="#/teach" className="back">← Teaching</a></section>;
   if (!lesson || !ov) return <section className="page"><p className="muted">Loading the lesson…</p></section>;
 
   const minutes = lesson.sections.reduce((a, s) => a + (s.minutes || 0), 0);

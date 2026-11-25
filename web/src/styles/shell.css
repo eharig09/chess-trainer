@@ -1,0 +1,70 @@
+/* ======================================================================
+   App shell: sidebar (collapsible) and main area
+   ====================================================================== */
+.shell { --nav-w: 204px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-height: 100vh; }
+.shell.nav-collapsed { --nav-w: 64px; }
+main { padding: var(--main-py) var(--main-px); min-width: 0; }
+
+.nav {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 1px; padding: 0.9rem 0.65rem 0.8rem;
+  background: var(--surface); border-right: 1px solid var(--line);
+}
+.brand-row { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; padding: 0.1rem 0.15rem 0.85rem 0.2rem; }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1rem; letter-spacing: -0.015em; white-space: nowrap; }
+.brand-mark {
+  width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; line-height: 1;
+  font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif; font-size: 1.3rem; font-weight: 400; padding-bottom: 2px;
+  color: #fff; background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent) 55%, color-mix(in srgb, var(--accent) 70%, #000));
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.nav-toggle {
+  border: 0; background: none; color: var(--muted); padding: 0.3rem; border-radius: var(--r-sm); line-height: 0;
+}
+.nav-toggle:hover:not(:disabled) { color: var(--ink); background: var(--surface-2); }
+
+.nav-item { display: flex; flex-direction: column; }
+.nav-group {
+  font-size: 0.66rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted);
+  padding: 1rem 0.65rem 0.3rem; white-space: nowrap;
+}
+.nav a {
+  position: relative; display: flex; align-items: center; gap: 0.65rem; padding: 0.42rem 0.6rem; border-radius: var(--r-md);
+  color: var(--ink-2); text-decoration: none; font-size: 0.9rem; font-weight: 500; white-space: nowrap;
+  transition: background-color 0.12s, color 0.12s;
+}
+.nav a:hover { background: var(--surface-2); color: var(--ink); }
+.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.nav-icon { width: 18px; height: 18px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.nav a:hover .nav-icon { color: var(--ink-2); }
+.nav a[aria-current="page"] .nav-icon { color: var(--accent); }
+.nav-text { overflow: hidden; text-overflow: ellipsis; }
+.nav-badge {
+  margin-left: auto; min-width: 1.3rem; height: 1.3rem; padding: 0 0.35rem; border-radius: var(--r-pill); display: inline-grid; place-items: center;
+  font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--accent); color: var(--accent-ink);
+}
+.nav-foot { margin-top: auto; padding: 0.8rem 0.45rem 0; }
+.nav-foot .engine { padding-top: 0.75rem; border-top: 1px solid var(--line); }
+
+/* collapsed: icons only */
+.nav-collapsed .nav { padding: 0.9rem 0.5rem; }
+.nav-collapsed .nav-text, .nav-collapsed .nav-group, .nav-collapsed .nav-foot { display: none; }
+.nav-collapsed .brand-row { flex-direction: column; gap: 0.6rem; padding: 0.1rem 0 0.6rem; }
+.nav-collapsed .nav-item + .nav-item:has(> .nav-group) { margin-top: 0.55rem; padding-top: 0.55rem; border-top: 1px solid var(--line); }
+.nav-collapsed .nav a { justify-content: center; padding: 0.55rem 0; }
+.nav-collapsed .nav a .nav-badge { position: absolute; top: 1px; right: 4px; min-width: 1rem; height: 1rem; font-size: 0.6rem; padding: 0 0.22rem; }
+
+@media (max-width: 900px) {
+  .shell, .shell.nav-collapsed { --nav-w: 0px; grid-template-columns: 1fr; }
+  .nav, .nav-collapsed .nav {
+    flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 2px; overflow-x: auto; height: auto;
+    padding: 0.4rem 0.6rem; border-right: 0; border-bottom: 1px solid var(--line); z-index: 30;
+  }
+  .nav-toggle, .nav-group, .nav-foot { display: none !important; }
+  .brand-row, .nav-collapsed .brand-row { padding: 0 0.4rem 0 0; flex-direction: row; }
+  .brand .nav-text { display: none; }
+  .nav-item { flex-direction: row; }
+  .nav-collapsed .nav-text { display: inline; }
+  .nav a, .nav-collapsed .nav a { padding: 0.4rem 0.6rem; }
+  .nav-collapsed .nav-item + .nav-item:has(> .nav-group) { margin: 0; padding: 0; border: 0; }
+}

@@ -1,6 +1,7 @@
 // Move list with variations: the main line in two columns, alternatives as indented inline lines underneath
 // (nested sidelines in parentheses). Moves ahead of the current position on the line I'm following are
 // shown faded, so it's clear what ▶ will replay.
+import { ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CornerDownRight, CornerLeftUp } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import {
   canPromote, countLines as countLeaves, isPrefix, nodeAt as nodeAtTree, plyOffset, samePath, type LineNode, type LineTree,
@@ -167,13 +168,13 @@ export function LineControls({ lines, onNav, onRemove, allowClear = true }: {
   return (
     <div className="line-controls">
       <div className="nav-row">
-        <button onClick={() => onNav([])} disabled={!here.length} title="Start (Home)" aria-label="Start">⏮</button>
-        <button onClick={() => lines.prev && onNav(lines.prev)} disabled={!lines.prev} title="Back (←)" aria-label="Back">◀</button>
-        <button onClick={() => lines.next && onNav(lines.next)} disabled={!lines.next} title="Forward along this line (→)" aria-label="Forward">▶</button>
-        <button onClick={() => lines.end && onNav(lines.end)} disabled={!lines.end} title="End of this line (End)" aria-label="End">⏭</button>
-        <button onClick={() => lines.up && onNav(lines.up)} disabled={!lines.up} title="Out of the variation / previous line (↑)" aria-label="Previous line">↑</button>
-        <button onClick={() => lines.down && onNav(lines.down)} disabled={!lines.down} title="Into a variation / next line (↓)" aria-label="Next line">↓</button>
-        {toggle && <button onClick={toggle} title="Flip the board (F)" aria-label="Flip the board">⇅</button>}
+        <button onClick={() => onNav([])} disabled={!here.length} title="Start (Home)" aria-label="Start"><ChevronsLeft size={18} /></button>
+        <button onClick={() => lines.prev && onNav(lines.prev)} disabled={!lines.prev} title="Back (←)" aria-label="Back"><ChevronLeft size={18} /></button>
+        <button className="fwd" onClick={() => lines.next && onNav(lines.next)} disabled={!lines.next} title="Forward along this line (→)" aria-label="Forward"><ChevronRight size={18} /></button>
+        <button onClick={() => lines.end && onNav(lines.end)} disabled={!lines.end} title="End of this line (End)" aria-label="End"><ChevronsRight size={18} /></button>
+        <button onClick={() => lines.up && onNav(lines.up)} disabled={!lines.up} title="Out of the variation / previous line (↑)" aria-label="Previous line"><CornerLeftUp size={16} /></button>
+        <button onClick={() => lines.down && onNav(lines.down)} disabled={!lines.down} title="Into a variation / next line (↓)" aria-label="Next line"><CornerDownRight size={16} /></button>
+        {toggle && <button onClick={toggle} title="Flip the board (F)" aria-label="Flip the board"><ArrowUpDown size={16} /></button>}
       </div>
       {choices.length > 1 && (
         <div className="branch-row" role="group" aria-label="Moves from here">

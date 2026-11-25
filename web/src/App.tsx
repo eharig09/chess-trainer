@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { BookOpen, Brain, ChartLine, Compass, Crown, Flame, GraduationCap, Grid3x3, Landmark, ListChecks, Map as MapIcon, NotebookPen,
+  PanelLeftClose, PanelLeftOpen, Swords, Timer, Trophy, Zap, type LucideIcon } from "lucide-react";
 import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
 import { PlanHub } from "./features/plan/PlanHub";
@@ -22,23 +24,23 @@ const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ defa
 
 type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time" | "convert" | "warmup";
 
-const NAV: { id: Route; label: string; group: string; icon: string }[] = [
-  { id: "plan", label: "My plan", group: "", icon: "▦" },
-  { id: "today", label: "Today's session", group: "", icon: "◎" },
-  { id: "warmup", label: "Warm-up", group: "", icon: "↯" },
-  { id: "games", label: "Games", group: "Review", icon: "♟" },
-  { id: "journal", label: "Error journal", group: "Review", icon: "✎" },
-  { id: "tactics", label: "Tactics", group: "Train", icon: "⚔" },
-  { id: "think", label: "Think & calculate", group: "Train", icon: "∴" },
-  { id: "endgames", label: "Endgames", group: "Train", icon: "♔" },
-  { id: "convert", label: "Winning positions", group: "Train", icon: "★" },
-  { id: "squares", label: "Squares", group: "Train", icon: "▣" },
-  { id: "openings", label: "Openings", group: "Study", icon: "♞" },
-  { id: "themes", label: "Positional themes", group: "Study", icon: "◈" },
-  { id: "history", label: "Chess history", group: "Study", icon: "⌛" },
-  { id: "teach", label: "Teaching", group: "Teach", icon: "✍" },
-  { id: "overview", label: "Overview", group: "Stats", icon: "▤" },
-  { id: "time", label: "Time use", group: "Stats", icon: "⏱" },
+const NAV: { id: Route; label: string; group: string; icon: LucideIcon }[] = [
+  { id: "plan", label: "My plan", group: "", icon: MapIcon },
+  { id: "today", label: "Today", group: "", icon: ListChecks },
+  { id: "warmup", label: "Warm-up", group: "", icon: Flame },
+  { id: "games", label: "Games", group: "Review", icon: Swords },
+  { id: "journal", label: "Error journal", group: "Review", icon: NotebookPen },
+  { id: "tactics", label: "Tactics", group: "Train", icon: Zap },
+  { id: "think", label: "Think & calculate", group: "Train", icon: Brain },
+  { id: "endgames", label: "Endgames", group: "Train", icon: Crown },
+  { id: "convert", label: "Winning positions", group: "Train", icon: Trophy },
+  { id: "squares", label: "Squares", group: "Train", icon: Grid3x3 },
+  { id: "openings", label: "Openings", group: "Study", icon: BookOpen },
+  { id: "themes", label: "Positional themes", group: "Study", icon: Compass },
+  { id: "history", label: "Chess history", group: "Study", icon: Landmark },
+  { id: "teach", label: "Teaching", group: "Teach", icon: GraduationCap },
+  { id: "overview", label: "Overview", group: "Stats", icon: ChartLine },
+  { id: "time", label: "Time use", group: "Stats", icon: Timer },
 ];
 const TITLES: Record<Route, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label])) as Record<Route, string>;
 
@@ -107,10 +109,10 @@ export default function App() {
       <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
         <nav className="nav">
           <div className="brand-row">
-            <div className="brand">♞ <span className="nav-text">Trainer</span></div>
+            <div className="brand"><span className="brand-mark" aria-hidden>♞</span><span className="nav-text">Chess Trainer</span></div>
             <button className="nav-toggle" onClick={() => setCollapsed(!collapsed)}
               title={collapsed ? "Show the sidebar" : "Collapse the sidebar (more room for the board)"}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "»" : "«"}</button>
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
           </div>
           {NAV.map((n) => {
             const head = n.group && n.group !== lastGroup ? n.group : null;
@@ -119,7 +121,7 @@ export default function App() {
               <div key={n.id} className="nav-item">
                 {head && <span className="nav-group">{head}</span>}
                 <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined} title={collapsed ? n.label : undefined}>
-                  <span className="nav-icon" aria-hidden>{n.icon}</span>
+                  <span className="nav-icon" aria-hidden><n.icon size={18} strokeWidth={1.9} /></span>
                   <span className="nav-text">{n.label}</span>
                   {badges[n.id] ? <span className="nav-badge" title={badges[n.id]!.title}>{badges[n.id]!.n}</span> : null}
                 </a>
@@ -239,8 +241,8 @@ function RatingCard() {
   }, []);
   return (
     <div className="card">
-      <div className="row spread" style={{ marginBottom: "0.5rem" }}>
-        <h2 style={{ margin: 0 }}>Rating over time</h2>
+      <div className="card-head">
+        <h2>Rating over time</h2>
         <div className="seg compact" role="group" aria-label="Speed">
           <button aria-pressed={speed === "rapid"} onClick={() => setSpeed("rapid")}>Rapid</button>
           <button aria-pressed={speed === "blitz"} onClick={() => setSpeed("blitz")}>Blitz</button>

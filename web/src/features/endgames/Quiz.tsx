@@ -38,7 +38,7 @@ export function Quiz({ family }: { family: string }) {
     <section className="page wide">
       <header className="page-head">
         <div>
-          <button className="link" onClick={goTo.shelf}>← Endgames</button>
+          <button className="back-btn" onClick={goTo.shelf}>← Endgames</button>
           <h1>Can it be done?{q ? ` · ${q.title}` : ""}</h1>
           <p className="muted small">Judge the position first, then prove it on the board.
             {score.n > 0 && ` This session: ${score.ok}/${score.n} right.`}</p>

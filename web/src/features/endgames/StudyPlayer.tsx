@@ -176,7 +176,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
         <div>
           {study.id.startsWith("conv-")
             ? <a className="back" href="#/convert">← Winning positions</a>
-            : <button className="link" onClick={goTo.shelf}>← Endgames</button>}
+            : <button className="back-btn" onClick={goTo.shelf}>← Endgames</button>}
           <h1>{study.title}</h1>
           <p className="muted">{goalText(study, study.goal === "mate" ? study.max_moves : undefined)}{study.source ? ` · ${study.source}` : ""}</p>
         </div>

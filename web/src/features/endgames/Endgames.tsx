@@ -75,7 +75,7 @@ export function Endgames() {
             <strong>Test</strong> yourself without help. Passed tests come back at growing intervals.
           </p>
         </div>
-        {view.kind === "book" && <button onClick={goTo.shelf}>← All books</button>}
+        {view.kind === "book" && <button className="back-btn" onClick={goTo.shelf}>← All books</button>}
       </header>
       {error && <p className="callout">Couldn't load the books. Is the API server running?</p>}
 

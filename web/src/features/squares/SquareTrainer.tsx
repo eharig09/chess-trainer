@@ -291,7 +291,7 @@ export function SquareTrainer() {
                   </div>
                 )}
 
-                <div className="prompt" aria-live="polite">
+                <div className="prompt big-prompt" aria-live="polite">
                   {settings.mode === "name" ? (
                     <span className={`typed${typed ? "" : " placeholder"}`}>{(typed || "_") + "_"}</span>
                   ) : (

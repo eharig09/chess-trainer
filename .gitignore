@@ -9,3 +9,4 @@ web/dist/
 .env
 data/engine.lock
 data/backups/
+.claude/settings.local.json

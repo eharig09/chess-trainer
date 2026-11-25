@@ -506,8 +506,11 @@ what makes daily training easier.
    timer. Removes navigation, so daily training happens.
 2. ~~*Time-use report*~~ Built (`#/time`, Stats → Time use; `analysis/timeuse.py`). From clock data (12,247 moves have clocks): where time goes, moves in time trouble, fast
    moves in critical positions. 7 of the last 50 games were lost on time.
-3. *Converting won positions*: positions from my games where I was ahead and didn't win, replayed against the
+3. ~~*Converting won positions*~~ Built (Train → Winning positions, `analysis/conversion.py`; 27 positions, 10 rapid): positions from my games where I was ahead and didn't win, replayed against the
    engine until converted. 12% of the last 50 games were lost after a lasting material lead.
+   - Same "lasting lead" as the plan measure (3+ points after two opponent replies) plus the engine agreeing (≥80%).
+     Played with the endgame coach under a new "convert" goal: done when the tablebase says win, or the engine
+     gives ≥97% with a 5+ point lead; a move that drops the win is flagged. Each shows where the game slipped.
 4. *Sunday review*: the weekly sheet filled in automatically, with a suggested focus for next week from the
    journal and the plan's measures.
 5. *Pre-game warm-up*: five minutes before a serious game: the thinking routine plus three quick puzzles on my

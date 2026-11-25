@@ -58,7 +58,8 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
   if (loadError) return <section className="page"><p className="callout">Study not found.</p></section>;
   if (!study || !fen) return <section className="page"><p className="muted">Loading…</p></section>;
 
-  const startPly = study.fen.split(" ")[1] === "w" ? 1 : 2;
+  // move numbers continue from the position's own move number (positions from my games start mid-game)
+  const startPly = 2 * (Math.max(1, Number(study.fen.split(" ")[5]) || 1) - 1) + (study.fen.split(" ")[1] === "w" ? 1 : 2);
   const myTurn = fen.split(" ")[1] === (study.color === "white" ? "w" : "b");
   const myMoves = Math.ceil(moves.length / 2);
   const finished = status === "success" || status === "failed";
@@ -173,7 +174,9 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
     <section className="page wide">
       <header className="page-head">
         <div>
-          <button className="link" onClick={goTo.shelf}>← Endgames</button>
+          {study.id.startsWith("conv-")
+            ? <a className="back" href="#/convert">← Winning positions</a>
+            : <button className="link" onClick={goTo.shelf}>← Endgames</button>}
           <h1>{study.title}</h1>
           <p className="muted">{goalText(study, study.goal === "mate" ? study.max_moves : undefined)}{study.source ? ` · ${study.source}` : ""}</p>
         </div>

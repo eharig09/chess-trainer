@@ -15,6 +15,8 @@ from analysis.common import win_pct
 from analysis.engine import ensure_evals
 
 RANK = {"loss": 0, "draw": 1, "win": 2}
+CONVERTED_WIN = 97.0        # "convert" goal: engine win chance ...
+CONVERTED_LEAD = 5          # ... with at least this material lead
 ENGINE_NODES = 500_000
 PIECE_VALUE = {chess.QUEEN: 9, chess.ROOK: 5, chess.BISHOP: 3, chess.KNIGHT: 3, chess.PAWN: 1}
 
@@ -202,6 +204,20 @@ def status(con, board: chess.Board, start: chess.Board, me: chess.Color, goal: s
             a = assess(con, board, me)
             if a.outcome in ("draw", "win"):
                 return "success", f"You held for {hold_moves} moves. The draw is safe."
+        return "ongoing", ""
+
+    if goal == "convert":
+        # converted once the advantage is decisive: a tablebase win, or a big material lead the engine calls won
+        a = assess(con, board, me)
+        lead = material(board, me) - material(board, opp)
+        if a.source == "tablebase" and a.outcome == "win":
+            return "success", "Converted: the tablebase says this is a win."
+        if a.source == "engine" and (a.win or 0) >= CONVERTED_WIN and lead >= CONVERTED_LEAD:
+            return "success", f"Converted: you're {lead} points up and the engine gives you {round(a.win)}%."
+        if material(board, opp) == 0:
+            return "success", "Converted: only a bare king is left."
+        if my_moves >= max_moves:
+            return "failed", f"Move limit reached ({max_moves} moves) before the win was secure."
         return "ongoing", ""
 
     if my_moves >= max_moves:

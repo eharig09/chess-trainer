@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 import json
 import random
 
-from analysis import coach
+from analysis import coach, conversion
 from analysis import endgame_drills as drills
 from analysis.endgame_books import BOOKS, STUDIES, Study, solution_moves
 from server.deps import db
@@ -77,9 +77,28 @@ def _gen_study(row) -> Study:
     )
 
 
+def _conversions(con) -> dict[str, dict]:
+    from server.cache import cached
+    return {p["id"]: p for p in cached(con, "conversion.find", None, lambda: conversion.find(con))}
+
+
+def _conv_study(p: dict) -> Study:
+    return Study(
+        id=p["id"], title=f"vs {p['opponent']}, {p['date']} (move {p['move_no']})", fen=p["fen"], goal="convert",
+        summary=conversion.summary_text(p), ideas=conversion.IDEAS,
+        hints=("What is your opponent threatening right now?", "Which trade makes your extra material count?"),
+        difficulty=2, max_moves=conversion.MAX_MOVES, hold_moves=15,
+        source=f"Your game ({p['speed']}) · engine",
+    )
+
+
 def get_study(con, study_id: str) -> Study:
     if study_id in STUDIES:
         return STUDIES[study_id]
+    if study_id.startswith("conv-"):
+        p = _conversions(con).get(study_id)
+        if p:
+            return _conv_study(p)
     if study_id.startswith("gen-"):
         row = con.execute("SELECT * FROM endgame_generated WHERE id=? AND kind='play'", (study_id,)).fetchone()
         if row:
@@ -293,6 +312,17 @@ def _family_of(con, study_id: str) -> str | None:
         r = con.execute("SELECT family FROM endgame_generated WHERE id=?", (study_id,)).fetchone()
         return r["family"] if r else None
     return None
+
+
+@router.get("/conversion")
+def conversion_list(con=Depends(db)):
+    """Winning positions from my games that I didn't win, with my practice progress on each."""
+    prog = _progress(con)
+    out = []
+    for p in _conversions(con).values():
+        s = _summary(_conv_study(p), prog)
+        out.append({**p, "progress": s["progress"], "mastered": s["mastered"], "due": s["due"], "summary": s["summary"]})
+    return out
 
 
 @router.get("/quiz/families")

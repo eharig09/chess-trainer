@@ -169,7 +169,7 @@ export interface RepertoireItem {
 }
 
 // ---------------------------------------------------------------- endgames
-export type EndgameGoal = "mate" | "win" | "draw";
+export type EndgameGoal = "mate" | "win" | "draw" | "convert";
 export interface StudyProgress {
   train_attempts?: number;
   train_wins?: number;

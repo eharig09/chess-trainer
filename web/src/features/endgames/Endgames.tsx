@@ -28,6 +28,7 @@ export const goTo = {
 export function goalText(s: { goal: string; color: string }, maxMoves?: number) {
   const side = s.color === "white" ? "White" : "Black";
   if (s.goal === "mate") return `${side} to play and mate${maxMoves ? ` within ${maxMoves} moves` : ""}`;
+  if (s.goal === "convert") return `${side} to play and convert the advantage`;
   return `${side} to play and ${s.goal}`;
 }
 

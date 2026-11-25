@@ -199,7 +199,7 @@ def today_session(con=Depends(db)):
         {"key": "repertoire", "title": "Repertoire lines", "due": q["repertoire"]["black"] + q["repertoire"]["white"],
          "done": drills_today, "minutes": min(10, q["repertoire"]["black"] + q["repertoire"]["white"]), "color": rep_color,
          "why": "Play your lines from memory."},
-        {"key": "endgames", "title": "Endgame tests", "due": q["endgames"], "done": endgames_today, "minutes": 5 * q["endgames"],
+        {"key": "endgames", "title": "Endgame and winning-position tests", "due": q["endgames"], "done": endgames_today, "minutes": 5 * q["endgames"],
          "study_id": due_studies[0] if due_studies else None, "why": "Studies you passed, tested again at growing intervals."},
         {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today[0] else 1, "done": slow_today[2],
          "minutes": 15, "why": "The plan's main tactics work: 15 minutes or 10 puzzles, no hints."},

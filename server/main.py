@@ -32,7 +32,9 @@ from analysis.teaching import close_play_engine
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     from server.cache import warm
+    from analysis.backup import start_daily
     warm()
+    start_daily()        # today's backup of data/trainer.db if missing, then hourly checks
     yield
     close_play_engine()
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs
@@ -77,6 +79,19 @@ def _meta(con) -> dict:
         "engine": engine_status(con),
         "explorer": explorer.token() is not None,
     }
+
+
+@app.get("/api/backup")
+def backup_status():
+    from analysis import backup
+    return backup.status()
+
+
+@app.post("/api/backup")
+def backup_now():
+    from analysis import backup
+    path = backup.backup()
+    return {"ok": True, "file": path.name, **backup.status()}
 
 
 @app.get("/api/games/ratings")

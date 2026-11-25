@@ -1,0 +1,78 @@
+"""Fast checks of the analysis code (no server, no network, no engine)."""
+import random
+import sqlite3
+
+import chess
+
+from analysis import backup, endgame_drills, history, teaching
+from analysis.themes import move_notes
+
+
+def test_history_games_are_legal_and_notes_sit_on_the_right_moves():
+    assert history.validate() == []
+
+
+def test_history_has_seven_units_with_games():
+    assert [u["n"] for u in history.UNITS] == list(range(1, 8))
+    assert all(u["games"] for u in history.UNITS)
+
+
+def test_backup_and_restore_round_trip(tmp_path):
+    db = tmp_path / "trainer.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE t (x)")
+    con.execute("INSERT INTO t VALUES (1)")
+    con.commit()
+    con.close()
+    out = backup.backup(db, tmp_path / "b", tag="test")
+    assert out.exists()
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO t VALUES (2)")
+    con.commit()
+    con.close()
+    safety = backup.restore(out, db, safety_dir=tmp_path / "safety")
+    assert safety.exists() and safety.parent == tmp_path / "safety"
+    assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM t").fetchone()[0] == 1
+
+
+def test_backup_keeps_only_the_newest(tmp_path):
+    db = tmp_path / "trainer.db"
+    sqlite3.connect(db).close()
+    for i in range(5):
+        backup.backup(db, tmp_path / "b", tag=f"d{i}", keep=3)
+    assert len(list((tmp_path / "b").glob("trainer-*.db"))) == 3
+
+
+def test_generated_endgame_positions_are_legal():
+    rng = random.Random(1)
+    for fam in ["square", "kp", "rookpawn", "qp", "mate_kq", "mate_kr", "lucena", "philidor", "race", "qpawns"]:
+        made = [b for b in (endgame_drills.gen_board(fam, rng) for _ in range(60)) if b is not None]
+        assert made, fam
+        assert all(b.is_valid() for b in made), fam
+
+
+def test_undefended_pieces():
+    # white rook a1 with nothing defending it; black knight c6 defended by the b7 pawn
+    b = chess.Board("4k3/1p6/2n5/8/8/8/8/R3K3 w - - 0 1")
+    loose, hanging = teaching.undefended(b)
+    assert "a1" in loose and "c6" not in loose
+    assert hanging == []
+
+
+def test_pawn_weakness_is_credited_to_the_move_that_makes_it():
+    # Opera game: 3.d4 must not be blamed for the doubled e-pawns that 4.dxe5 creates
+    moves = "e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5".split()
+    b, ucis = chess.Board(), []
+    for s in moves:
+        ucis.append(b.push_san(s).uci())
+    b = chess.Board()
+    for i, u in enumerate(ucis):
+        later, c = [], b.copy()
+        for k, nx in enumerate(ucis[i:i + 5]):
+            c.push_uci(nx)
+            if k in (2, 4):
+                later.append(c.copy())
+        notes = [x for _, x in move_notes(b, chess.Move.from_uci(u), i + 1, None, later or None)]
+        if i + 1 == 5:          # 3.d4
+            assert not any("doubled" in x for x in notes), notes
+        b.push_uci(u)

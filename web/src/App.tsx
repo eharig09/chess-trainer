@@ -12,14 +12,16 @@ const Journal = lazy(() => import("./features/review/Journal").then((m) => ({ de
 const SquareTrainer = lazy(() => import("./features/squares/SquareTrainer").then((m) => ({ default: m.SquareTrainer })));
 const Tactics = lazy(() => import("./features/tactics/Tactics").then((m) => ({ default: m.Tactics })));
 const Think = lazy(() => import("./features/think/Think").then((m) => ({ default: m.Think })));
+const Today = lazy(() => import("./features/today/Today").then((m) => ({ default: m.Today })));
 const Teach = lazy(() => import("./features/teach/Teach").then((m) => ({ default: m.Teach })));
 const ChessHistory = lazy(() => import("./features/history/History").then((m) => ({ default: m.ChessHistory })));
 const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today";
 
 const NAV: { id: Route; label: string; group: string }[] = [
   { id: "plan", label: "My plan", group: "" },
+  { id: "today", label: "Today's session", group: "" },
   { id: "games", label: "Games", group: "Review" },
   { id: "journal", label: "Error journal", group: "Review" },
   { id: "tactics", label: "Tactics", group: "Train" },
@@ -53,6 +55,10 @@ function useBadges(route: Route) {
         openings: rep ? { n: rep, title: "Repertoire lines to drill" } : undefined,
         history: q.history ? { n: "•", title: "A history session is due" } : undefined,
       });
+      fetch("/api/today").then((r) => r.json()).then((t: { total_due: number }) => {
+        const n = t.total_due;
+        setB((cur) => ({ ...cur, today: n ? { n, title: `${n} thing${n === 1 ? "" : "s"} to do today` } : undefined }));
+      }).catch(() => {});
     }).catch(() => {});
   }, [route]);
   return b;
@@ -123,6 +129,7 @@ export default function App() {
           {route === "themes" && <Themes />}
           {route === "endgames" && <Endgames />}
           {route === "teach" && <Teach />}
+          {route === "today" && <Today />}
           {route === "history" && <ChessHistory />}
           </Suspense>
         </main>
@@ -178,7 +185,11 @@ function Overview({ meta }: { meta: Meta | null }) {
         </div>
       )}
       <RatingCard />
-      {meta && <EngineProgress engine={meta.engine} />}
+      <div className="card data-card">
+        <h2>Your data</h2>
+        {meta && <EngineProgress engine={meta.engine} />}
+        <BackupLine />
+      </div>
     </section>
   );
 }
@@ -218,6 +229,29 @@ function RatingCard() {
         <RatingChart key={speed} points={pts} label={speed === "rapid" ? "Rapid" : "Blitz"}
           target={speed === "rapid" ? plan?.target : undefined} planStart={plan?.start} />
       )}
+    </div>
+  );
+}
+
+function BackupLine() {
+  type B = { latest: { name: string; time: string; size_mb: number } | null; count: number; extra_folder: string | null };
+  const [b, setB] = useState<B | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { fetch("/api/backup").then((r) => r.json()).then(setB).catch(() => setB(null)); }, []);
+  const now = async () => {
+    setBusy(true);
+    try { setB(await fetch("/api/backup", { method: "POST" }).then((r) => r.json())); } finally { setBusy(false); }
+  };
+  if (!b) return null;
+  const when = b.latest ? new Date(b.latest.time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+  return (
+    <div className="row spread backup-line">
+      <span className="small">
+        {b.latest ? <>Last backup <strong>{when}</strong> · {b.count} kept · {b.latest.size_mb} MB</> : "No backup yet."}
+        {b.extra_folder ? <span className="muted"> · also copied to {b.extra_folder}</span>
+          : <span className="muted"> · only on this computer (see README to add a OneDrive copy)</span>}
+      </span>
+      <button className="small-btn" onClick={now} disabled={busy}>{busy ? "Backing up…" : "Back up now"}</button>
     </div>
   );
 }

@@ -92,7 +92,7 @@ function EntryCard({ e, onDelete }: { e: JournalEntry; onDelete: () => void }) {
   );
 }
 
-function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; allDone: boolean; onDone: () => void }) {
+export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; allDone: boolean; onDone: () => void }) {
   const [i, setI] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);

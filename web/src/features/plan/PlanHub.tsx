@@ -419,7 +419,10 @@ function DueToday() {
   ];
   return (
     <div className="card">
-      <h2 style={{ marginTop: 0 }}>Due today</h2>
+      <div className="row spread" style={{ marginBottom: "0.6rem" }}>
+        <h2 style={{ margin: 0 }}>Due today</h2>
+        <a className="button primary" href="#/today">Start today's session ▶</a>
+      </div>
       <ul className="due-today">
         {items.map((it) => (
           <li key={it.label}>

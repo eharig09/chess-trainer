@@ -494,15 +494,15 @@ what makes daily training easier.
 - Each week: 3 serious games, 4 slow tactics sessions, one endgame session; the sidebar badges show what's due.
 - Two weeks of real use decide the next features better than guesses.
 
-**Step 2: protect the data (small, first)**
-- Automatic daily backups of `data/trainer.db` (reviews, journal, notes, lessons all live there), keeping the last
+**Step 2: protect the data (small, first)**: done except the git remote (2026-11-24)
+- ~~Automatic daily backups~~ Built: `analysis/backup.py`. Daily backups of `data/trainer.db` (reviews, journal, notes, lessons all live there), keeping the last
   few, with a restore.
 - An off-machine copy of the code: the repo has no git remote yet (needs a decision: private GitHub repo?).
-- The browser and API checks used during development move from a temporary folder into `tests/`, runnable in
-  one command.
+- ~~Saved checks~~ Built: `tests/` (unit, API, browser) run with `python -m pytest`; 57 checks.
+- Also: the Overview page shows the latest backup with a "Back up now" button; `BACKUP_DIR` in `.env` adds an off-machine copy.
 
 **Step 3: build next, ranked by impact on the 1550–1650 rapid target**
-1. *Today's session*: one button that runs due puzzles → journal cards → repertoire drill → endgame test, with a
+1. ~~*Today's session*~~ Built (`#/today`, under My plan, with a badge): one button that runs due puzzles → journal cards → repertoire drill → endgame test, with a
    timer. Removes navigation, so daily training happens.
 2. *Time-use report* from clock data (12,247 moves have clocks): where time goes, moves in time trouble, fast
    moves in critical positions. 7 of the last 50 games were lost on time.

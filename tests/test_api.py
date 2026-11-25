@@ -1,0 +1,44 @@
+"""Every read endpoint answers, against the real database (in-process; no server needed, nothing written
+except history games being stored on first use)."""
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from server.main import app
+
+client = TestClient(app)        # not used as a context manager: no startup warm-up or backup thread
+
+GETS = [
+    "/api/meta", "/api/plan", "/api/plan/week/1", "/api/plan/tracker", "/api/plan/measures", "/api/plan/queue",
+    "/api/today", "/api/games?limit=20", "/api/games/summary", "/api/games/ratings?speed=rapid", "/api/backup",
+    "/api/openings/summary", "/api/openings/leaks", "/api/openings/tree?color=black&path=e2e4",
+    "/api/openings/suggestions?color=black&path=e2e4", "/api/repertoire", "/api/repertoire/games?limit=5",
+    "/api/repertoire/notes?color=black", "/api/tactics/overview", "/api/journal", "/api/drills/summary",
+    "/api/endgames/books", "/api/endgames/quiz/families", "/api/endgames/studies/kp-key", "/api/themes",
+    "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats",
+]
+
+
+@pytest.mark.parametrize("path", GETS)
+def test_get_endpoints_answer(path):
+    t = time.time()
+    r = client.get(path)
+    assert r.status_code == 200, (path, r.text[:200])
+    assert time.time() - t < 5, path
+
+
+def test_today_lists_the_steps_in_order():
+    d = client.get("/api/today").json()
+    assert [s["key"] for s in d["steps"]] == ["puzzles", "journal", "repertoire", "endgames", "slow", "review"]
+
+
+def test_history_game_loads_with_side_and_key_moments():
+    g = client.get("/api/masters/hist-morphy-opera-1858").json()
+    assert g["guess"] == "white" and g["history"]["unit"] == "romantic"
+    assert any(n["theme"] == "history" for m in g["moves"] for n in m["notes"])
+
+
+def test_bad_input_is_rejected():
+    assert client.get("/api/openings/tree?color=green").status_code == 400
+    assert client.put("/api/history/nope/note", json={"text": "x"}).status_code == 404

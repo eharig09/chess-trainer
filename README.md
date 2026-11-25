@@ -63,5 +63,29 @@ Restart the server. The opening explorer and suggestions will then show how 1200
 with each move (blitz + rapid). Responses are cached in the database, so each position is fetched once.
 Without a token, suggestions use the engine and your own games only.
 
+## Backups
+Everything you write in the app (reviews, journal, notes, lessons, attempts) is in `data/trainer.db`. The server
+backs it up once a day to `data/backups/` (the newest 14 are kept); the Overview page shows the latest backup and
+has a "Back up now" button.
+```
+.venv\Scripts\python -m analysis.backup            # back up now
+.venv\Scripts\python -m analysis.backup --list     # list backups
+# restore: stop the server first; the current database is saved before it's replaced
+.venv\Scripts\python -m analysis.backup --restore data\backups\trainer-2026-11-24.db
+```
+To keep a copy off this computer, add a second folder to `.env`, for example a OneDrive folder:
+```
+BACKUP_DIR=C:\Users\<you>\OneDrive\chess-trainer-backups
+```
+
+## Checks
+```
+.venv\Scripts\python -m pip install -r requirements-dev.txt   # once
+.venv\Scripts\python -m pytest                                # unit + API checks; browser checks too if the server is running
+```
+The browser checks use your installed Microsoft Edge (no browser download) against http://127.0.0.1:8000 with
+the built front end, so run `npm run build` in `web` first. They only read data, except the review-navigation
+check, which restores the game's saved lines afterwards.
+
 ## Notes
 - `uvicorn --reload` can hang on Windows when started from a background shell; restart the server manually instead.

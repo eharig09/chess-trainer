@@ -170,3 +170,41 @@ def _history_due(con, today: str) -> int:
         return 1
     from datetime import date as _d
     return int((_d.fromisoformat(today) - _d.fromisoformat(max(days))).days >= history.SESSION_EVERY_DAYS)
+
+
+@router.get("/today")
+def today_session(con=Depends(db)):
+    """Today's session: the due work in a sensible order, with what's already been done today (local time)."""
+    q = plan_queue(con)
+    done = lambda sql: con.execute(sql).fetchone()[0] or 0
+    local_today = "date(ts, 'localtime') = date('now', 'localtime')"
+    puzzles_today = done(f"SELECT COUNT(*) FROM puzzle_attempts WHERE {local_today}")
+    from analysis.tactics import SESSION_MIN_PUZZLES, SESSION_MIN_SECONDS
+    slow_today = con.execute(       # sessions that count for the plan (15 min or 10 puzzles), and puzzles tried
+        """SELECT COALESCE(SUM(seconds >= ? OR attempted >= ?), 0), COALESCE(SUM(seconds), 0), COALESCE(SUM(attempted), 0)
+           FROM puzzle_sessions WHERE mode = 'slow' AND date(started_at, 'localtime') = date('now', 'localtime')""",
+        (SESSION_MIN_SECONDS, SESSION_MIN_PUZZLES)).fetchone()
+    cards_today = done(f"SELECT COUNT(*) FROM journal_attempts WHERE {local_today}")
+    drills_today = done(f"SELECT COUNT(*) FROM repertoire_activity WHERE kind = 'drill' AND {local_today}")
+    endgames_today = done(f"SELECT COUNT(*) FROM endgame_attempts WHERE mode = 'test' AND {local_today}")
+    due_studies = [r[0] for r in con.execute(
+        "SELECT study_id FROM endgame_review WHERE due <= ? ORDER BY due", (date.today().isoformat(),))]
+    rep_color = "black" if q["repertoire"]["black"] else "white" if q["repertoire"]["white"] else None
+    g = q["unreviewed"][0] if q["unreviewed"] else None
+    steps = [
+        {"key": "puzzles", "title": "Puzzles due for review", "due": q["tactics"], "done": puzzles_today, "minutes": 2 * min(q["tactics"], 10),
+         "why": "Positions you got wrong before, spaced out so they stick."},
+        {"key": "journal", "title": "Error journal cards", "due": q["journal"], "done": cards_today, "minutes": 2 * q["journal"],
+         "why": "Your own mistakes: find the right move this time."},
+        {"key": "repertoire", "title": "Repertoire lines", "due": q["repertoire"]["black"] + q["repertoire"]["white"],
+         "done": drills_today, "minutes": min(10, q["repertoire"]["black"] + q["repertoire"]["white"]), "color": rep_color,
+         "why": "Play your lines from memory."},
+        {"key": "endgames", "title": "Endgame tests", "due": q["endgames"], "done": endgames_today, "minutes": 5 * q["endgames"],
+         "study_id": due_studies[0] if due_studies else None, "why": "Studies you passed, tested again at growing intervals."},
+        {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today[0] else 1, "done": slow_today[2],
+         "minutes": 15, "why": "The plan's main tactics work: 15 minutes or 10 puzzles, no hints."},
+        {"key": "review", "title": "Review your serious game", "due": len(q["unreviewed"]), "done": 0, "minutes": 30,
+         "game": g, "why": "Notes before the engine, then one lesson. The heart of the plan."},
+    ]
+    return {"steps": steps, "total_due": sum(1 for s in steps if s["due"]),
+            "minutes": sum(s["minutes"] for s in steps if s["due"])}

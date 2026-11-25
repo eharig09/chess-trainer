@@ -125,6 +125,15 @@ def plan_weekly(w: WeeklyIn, con=Depends(db)):
     return {"ok": True}
 
 
+@router.get("/plan/week/{week}/suggest")
+def plan_week_suggest(week: int, con=Depends(db)):
+    """Suggested answers for the weekly review sheet, the week's targets, and a focus for next week."""
+    from analysis import weekly
+    if not 1 <= week <= plan.WEEKS:
+        raise HTTPException(404, "no such week")
+    return weekly.suggestions(con, week)
+
+
 class SettingIn(BaseModel):
     key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start)$")
     value: object
@@ -206,5 +215,12 @@ def today_session(con=Depends(db)):
         {"key": "review", "title": "Review your serious game", "due": len(q["unreviewed"]), "done": 0, "minutes": 30,
          "game": g, "why": "Notes before the engine, then one lesson. The heart of the plan."},
     ]
+    from analysis import weekly
+    sug = weekly.suggestions(con, plan.current_week(con)) if hasattr(plan, "current_week") else None
+    if sug and sug["review_day"]:
+        filled = con.execute("SELECT value FROM plan_weekly WHERE week=? AND field='next_focus'", (sug["week"],)).fetchone()
+        steps.append({"key": "weekly", "title": "Weekly review", "due": 0 if filled and filled[0].strip() else 1,
+                      "done": 1 if filled and filled[0].strip() else 0, "minutes": 10, "week": sug["week"],
+                      "why": "Sunday: fill in the plan's review sheet (most answers are suggested) and pick next week's focus."})
     return {"steps": steps, "total_due": sum(1 for s in steps if s["due"]),
             "minutes": sum(s["minutes"] for s in steps if s["due"])}

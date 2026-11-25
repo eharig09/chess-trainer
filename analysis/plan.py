@@ -326,3 +326,9 @@ def measures(con, where: str, params: list) -> dict:
         "missed_tactics_per_game": round((tac[1] or 0) / n, 2),    # short tactics I had and didn't play
         "missed_tactics_pct": round(100 * (tac[1] or 0) / tac[0], 1) if tac[0] else None,
     }
+
+
+def current_week(con) -> int:
+    """The plan week that contains today (1..WEEKS)."""
+    start = date.fromisoformat(ensure_initialized(con)["start_date"])
+    return max(1, min(WEEKS, (date.today() - start).days // 7 + 1))

@@ -511,7 +511,7 @@ what makes daily training easier.
    - Same "lasting lead" as the plan measure (3+ points after two opponent replies) plus the engine agreeing (≥80%).
      Played with the endgame coach under a new "convert" goal: done when the tablebase says win, or the engine
      gives ≥97% with a 5+ point lead; a move that drops the win is flagged. Each shows where the game slipped.
-4. *Sunday review*: the weekly sheet filled in automatically, with a suggested focus for next week from the
+4. ~~*Sunday review*~~ Built (`analysis/weekly.py`; the weekly sheet on My plan, and a Sunday step in Today's session): the weekly sheet filled in automatically, with a suggested focus for next week from the
    journal and the plan's measures.
 5. *Pre-game warm-up*: five minutes before a serious game: the thinking routine plus three quick puzzles on my
    most-missed motifs.

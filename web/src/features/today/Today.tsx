@@ -8,7 +8,7 @@ import { Cards } from "../review/Journal";
 import { Trainer } from "../tactics/Trainer";
 
 interface Step {
-  key: "puzzles" | "journal" | "repertoire" | "endgames" | "slow" | "review";
+  key: "puzzles" | "journal" | "repertoire" | "endgames" | "slow" | "review" | "weekly";
   title: string; due: number; done: number; minutes: number; why: string;
   color?: Side | null; study_id?: string | null; game?: { id: string; opponent: string; date: string } | null;
 }
@@ -45,6 +45,11 @@ export function Today() {
     }
     if (s.key === "endgames" && s.study_id) { window.location.hash = `#/endgames/study/${encodeURIComponent(s.study_id)}?mode=test`; return; }
     if (s.key === "review" && s.game) { window.location.hash = `#/games/${s.game.id}`; return; }
+    if (s.key === "weekly") {
+      window.location.hash = "#/plan";
+      window.setTimeout(() => document.getElementById("weekly-review")?.scrollIntoView({ behavior: "smooth" }), 600);
+      return;
+    }
     setRunning(s.key);
     window.scrollTo({ top: 0 });
   };
@@ -163,6 +168,7 @@ function stepDue(s: Step): string {
     case "endgames": return `${s.due} test${s.due === 1 ? "" : "s"} due`;
     case "slow": return "15 minutes or 10 puzzles";
     case "review": return s.game ? `vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
+    case "weekly": return "most answers are suggested";
   }
 }
 
@@ -173,6 +179,7 @@ function doneText(s: Step): string {
     case "journal": return `${s.done} cards done today`;
     case "repertoire": return `${s.done} lines drilled today`;
     case "endgames": return `${s.done} tests done today`;
+    case "weekly": return "✓ next week's focus is set";
     default: return "";
   }
 }

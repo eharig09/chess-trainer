@@ -815,3 +815,11 @@ button.link.pv-move:hover { background: var(--accent-soft); color: var(--accent)
 /* engine arrows */
 .engine-arrows-toggle { margin: 0 0 0.2rem; }
 button.link.pv-move.hovered { background: color-mix(in srgb, rgb(230, 143, 0) 20%, var(--surface)); color: var(--ink); }
+
+/* sunday review */
+.week-targets { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0.2rem 0 0.8rem; padding: 0; }
+.week-targets li { font-size: 0.82rem; padding: 0.2rem 0.6rem; border-radius: 99px; border: 1px solid var(--line); }
+.week-targets li.met { color: var(--good); border-color: color-mix(in srgb, var(--good) 50%, var(--line)); }
+.week-targets li.missed { color: var(--ink-2); }
+.review-row dd { display: flex; flex-direction: column; gap: 3px; }
+.suggestion { color: var(--ink-2); line-height: 1.4; }

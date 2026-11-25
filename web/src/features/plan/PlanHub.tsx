@@ -292,10 +292,33 @@ function RatingTile({ label, base, now, target }: { label: string; base?: number
   );
 }
 
+interface Suggest {
+  suggestions: Record<string, { value: string; why: string }>;
+  targets: { field: string; label: string; count: number; target: number; met: boolean }[];
+  review_day: boolean;
+}
+
 function WeeklyReview({ ov, week, onSaved }: { ov: PlanOverview; week: PlanWeek; onSaved: () => void }) {
   const [draft, setDraft] = useState<Record<string, string>>(week.review);
   const [saved, setSaved] = useState<string | null>(null);
+  const [sug, setSug] = useState<Suggest | null>(null);
   useEffect(() => setDraft(week.review), [week.review]);
+  useEffect(() => {
+    fetch(`/api/plan/week/${week.week}/suggest`).then((r) => r.json()).then(setSug).catch(() => setSug(null));
+  }, [week.week, week.review]);
+  const use = async (field: string, value: string) => {
+    setDraft((d) => ({ ...d, [field]: value }));
+    await api.planWeekly(week.week, field, value);
+    setSaved(field);
+    onSaved();
+  };
+  const fillable = sug ? Object.entries(sug.suggestions).filter(([f]) => !(draft[f] ?? "").trim()) : [];
+  const fillAll = async () => {
+    for (const [f, s] of fillable) await api.planWeekly(week.week, f, s.value);
+    setDraft((d) => ({ ...d, ...Object.fromEntries(fillable.map(([f, s]) => [f, s.value])) }));
+    setSaved("all");
+    onSaved();
+  };
   const save = async (field: string) => {
     if ((draft[field] ?? "") === (week.review[field] ?? "")) return;
     await api.planWeekly(week.week, field, draft[field] ?? "");
@@ -303,9 +326,23 @@ function WeeklyReview({ ov, week, onSaved }: { ov: PlanOverview; week: PlanWeek;
     onSaved();
   };
   return (
-    <div className="card">
-      <h2>Weekly review sheet</h2>
-      <p className="small muted">Counts fill in from your games and logs; write the rest. Saved when you leave a box.</p>
+    <div className="card" id="weekly-review">
+      <div className="row spread">
+        <h2 style={{ margin: 0 }}>Weekly review sheet</h2>
+        {fillable.length > 0 && <button className="small-btn" onClick={fillAll}>Fill in the {fillable.length} suggestion{fillable.length === 1 ? "" : "s"}</button>}
+      </div>
+      {sug?.review_day && <p className="hint small">Review day: check the suggestions, change anything that isn't right, and settle next week's focus.</p>}
+      <p className="small muted">Counts fill in from your games and logs. The written answers are suggested from what you did this
+        week; use them or write your own. Saved when you leave a box.{saved === "all" && <span className="good-ink"> Suggestions saved.</span>}</p>
+      {sug && (
+        <ul className="week-targets" aria-label="This week's targets">
+          {sug.targets.map((t) => (
+            <li key={t.field} className={t.met ? "met" : "missed"} title={t.label}>
+              {t.met ? "✓" : "○"} {t.label.replace(/ \(.*\)$/, "")} <span className="num">{t.field === "blitz_max" ? `${t.count} (max ${t.target})` : `${t.count}/${t.target}`}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <dl className="review">
         {ov.review_fields.map(([field, label, auto]) => (
           <div key={field} className="review-row">
@@ -331,6 +368,13 @@ function WeeklyReview({ ov, week, onSaved }: { ov: PlanOverview; week: PlanWeek;
                   onBlur={() => save(field)} aria-label={label} />
               )}
               {saved === field && <span className="small good-ink"> saved</span>}
+              {!auto && sug?.suggestions[field] && (draft[field] ?? "").trim() !== sug.suggestions[field].value && (
+                <span className="suggestion small">
+                  Suggested: <strong>{sug.suggestions[field].value}</strong>{" "}
+                  <span className="muted">({sug.suggestions[field].why})</span>{" "}
+                  <button className="link small" onClick={() => use(field, sug.suggestions[field].value)}>Use</button>
+                </span>
+              )}
             </dd>
           </div>
         ))}

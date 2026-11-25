@@ -94,6 +94,13 @@ def backup_now():
     return {"ok": True, "file": path.name, **backup.status()}
 
 
+@app.get("/api/timeuse")
+def time_use(f: GameFilter = Depends(game_filter), con=Depends(db)):
+    from analysis import timeuse
+    where, params = f.where()
+    return cached(con, "timeuse", vars(f), lambda: timeuse.report(con, where, params))
+
+
 @app.get("/api/games/ratings")
 def game_ratings(speed: str = "rapid", con=Depends(db)):
     """My rating after each game of a speed, oldest first (for the rating-over-time chart)."""

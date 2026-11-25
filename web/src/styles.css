@@ -806,3 +806,4 @@ button.link.pv-move:hover { background: var(--accent-soft); color: var(--accent)
 .next-banner.good { border-color: var(--good); background: color-mix(in srgb, var(--good) 10%, var(--surface)); }
 .data-card .engine { max-width: none; margin: 0 0 0.6rem; }
 .backup-line { align-items: center; gap: 0.6rem; }
+.table-scroll { overflow-x: auto; }

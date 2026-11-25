@@ -504,7 +504,7 @@ what makes daily training easier.
 **Step 3: build next, ranked by impact on the 1550–1650 rapid target**
 1. ~~*Today's session*~~ Built (`#/today`, under My plan, with a badge): one button that runs due puzzles → journal cards → repertoire drill → endgame test, with a
    timer. Removes navigation, so daily training happens.
-2. *Time-use report* from clock data (12,247 moves have clocks): where time goes, moves in time trouble, fast
+2. ~~*Time-use report*~~ Built (`#/time`, Stats → Time use; `analysis/timeuse.py`). From clock data (12,247 moves have clocks): where time goes, moves in time trouble, fast
    moves in critical positions. 7 of the last 50 games were lost on time.
 3. *Converting won positions*: positions from my games where I was ahead and didn't win, replayed against the
    engine until converted. 12% of the last 50 games were lost after a lasting material lead.
@@ -512,6 +512,13 @@ what makes daily training easier.
    journal and the plan's measures.
 5. *Pre-game warm-up*: five minutes before a serious game: the thinking routine plus three quick puzzles on my
    most-missed motifs.
+
+   - First findings (2026-11-24): time losses are a blitz problem (22 of 184 blitz games, 2 of 46 rapid). In rapid
+     the median player keeps 66% of the clock at move 20 and 36% at move 30. The actionable list is "critical moments
+     rushed": only-move positions played in under 10 s with time left (66 so far, the latest two in the 15+10 game
+     vs Fede2017: 54...Rxa4 in 1 s and 55...Ra2 in 4 s with 2½ minutes left).
+   - Deliberately not shown: "found the only move fast vs slow". Fast only-moves are mostly obvious recaptures, so it
+     made slow thinking look worse (79% vs 53%), which would teach the wrong lesson.
 
 **Step 4: timed to the plan**
 - Week 9 (Jan 19): choosing a White repertoire: pick a first move (the plan suggests 1.e4) and seed starter lines.

@@ -29,7 +29,7 @@ PAGES = {
     "think": ".page-head", "endgames": ".shelf", "endgames/quiz/square": ".study", "squares": ".page-head",
     "openings/report": ".jump-bar", "openings/explorer?color=black&path=e2e4,c7c6": ".move-tree",
     "openings/repertoire": ".move-tree", "themes": ".page-head", "history": ".timeline", "teach": ".teach-grid",
-    "teach/game/checks": ".study", "overview": ".rating-chart svg",
+    "teach/game/checks": ".study", "overview": ".rating-chart svg", "time": ".clock-curve svg",
 }
 
 

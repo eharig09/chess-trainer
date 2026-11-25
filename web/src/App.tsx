@@ -13,11 +13,12 @@ const SquareTrainer = lazy(() => import("./features/squares/SquareTrainer").then
 const Tactics = lazy(() => import("./features/tactics/Tactics").then((m) => ({ default: m.Tactics })));
 const Think = lazy(() => import("./features/think/Think").then((m) => ({ default: m.Think })));
 const Today = lazy(() => import("./features/today/Today").then((m) => ({ default: m.Today })));
+const TimeUse = lazy(() => import("./features/timeuse/TimeUse").then((m) => ({ default: m.TimeUse })));
 const Teach = lazy(() => import("./features/teach/Teach").then((m) => ({ default: m.Teach })));
 const ChessHistory = lazy(() => import("./features/history/History").then((m) => ({ default: m.ChessHistory })));
 const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time";
 
 const NAV: { id: Route; label: string; group: string }[] = [
   { id: "plan", label: "My plan", group: "" },
@@ -33,6 +34,7 @@ const NAV: { id: Route; label: string; group: string }[] = [
   { id: "history", label: "Chess history", group: "Study" },
   { id: "teach", label: "Teaching", group: "Teach" },
   { id: "overview", label: "Overview", group: "Stats" },
+  { id: "time", label: "Time use", group: "Stats" },
 ];
 const TITLES: Record<Route, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label])) as Record<Route, string>;
 
@@ -130,6 +132,7 @@ export default function App() {
           {route === "endgames" && <Endgames />}
           {route === "teach" && <Teach />}
           {route === "today" && <Today />}
+          {route === "time" && <TimeUse meta={meta} />}
           {route === "history" && <ChessHistory />}
           </Suspense>
         </main>

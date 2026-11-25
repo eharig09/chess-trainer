@@ -11,9 +11,10 @@ const Journal = lazy(() => import("./features/review/Journal").then((m) => ({ de
 const SquareTrainer = lazy(() => import("./features/squares/SquareTrainer").then((m) => ({ default: m.SquareTrainer })));
 const Tactics = lazy(() => import("./features/tactics/Tactics").then((m) => ({ default: m.Tactics })));
 const Think = lazy(() => import("./features/think/Think").then((m) => ({ default: m.Think })));
+const Teach = lazy(() => import("./features/teach/Teach").then((m) => ({ default: m.Teach })));
 const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach";
 
 const NAV: { id: Route; label: string; group: string }[] = [
   { id: "plan", label: "My plan", group: "" },
@@ -25,6 +26,7 @@ const NAV: { id: Route; label: string; group: string }[] = [
   { id: "squares", label: "Squares", group: "Train" },
   { id: "openings", label: "Openings", group: "Study" },
   { id: "themes", label: "Positional themes", group: "Study" },
+  { id: "teach", label: "Teaching", group: "Teach" },
   { id: "overview", label: "Overview", group: "Stats" },
 ];
 const TITLES: Record<Route, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label])) as Record<Route, string>;
@@ -94,6 +96,7 @@ export default function App() {
           {route === "think" && <Think />}
           {route === "themes" && <Themes />}
           {route === "endgames" && <Endgames />}
+          {route === "teach" && <Teach />}
           </Suspense>
         </main>
       </div>

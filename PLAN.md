@@ -408,6 +408,28 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
   - game list rows open on click; serious unreviewed games get a "Review" button and results are coloured
   - Due today now sits at the top of My plan, with waiting items highlighted
 
+**Built: teaching toolkit (2026-11-24)** (`analysis/teaching.py`, `server/teaching_api.py`, `web/src/features/teach/`)
+- *Lessons* in the plan's two shapes:
+  - the weekly ten-minute lesson: example, guided question, student explanation, exercise, playful application, recap
+  - the 45-minute lesson: warm-up 5, concept 10, guided exercises 10, game or simplified position 15, recap 5
+- *Build a draft*: pick a concept and the lesson is filled from my library, with notes, coaching questions and a mini-game:
+  - concepts: undefended pieces, checks/captures/threats, forks, pins, skewers, back-rank mate, opposition, the square, opening principles, K+Q mate
+  - sources: puzzles from my games tagged with the right motif, error-journal positions, endgame studies
+- *Editor*:
+  - autosave, per-section minutes, notes, the plan's six coaching questions plus my own
+  - each position has a question and a hidden answer
+  - add positions from my puzzles, journal, studies, a pasted FEN, or a mini-game
+- *Teach mode*:
+  - one step per position, with a countdown per section
+  - the answer stays hidden until I reveal it, then its line is in the move list
+  - a free board (workspace layout) to show other lines
+  - the plan's recap at the end (one success, one takeaway); logging it counts toward the week's teaching target
+- *Mini-games* (the plan's list):
+  - pawn race, opposition and queen against pawns: tablebase-checked positions played with the endgame coach (new generator families `race`, `qpawns`)
+  - find every check, and spot the undefended pieces: positions from my games, self-checking
+  - play from a finished opening (my repertoire lines and the Caro-Kann/Slav master starts) and play without queens: against Stockfish at five strength levels (skill 0–20), or two players on one board
+- *Plan*: "Ten-minute lesson prepared" now counts lessons built (with at least one position) or taught that week; day 7 of the first week links to Teaching.
+
 **Next, in order**
 1. ~~**Game review with the engine hidden until I've written notes.**~~ Built (see above). Answer the plan's five questions, mark the turning point and write a one-sentence lesson before the engine is shown. Then compare my notes with the engine. Ticking a review marks the game "analyzed".
 2. ~~**An error journal that fills itself in, using the plan's 8 categories.**~~ Built (see above). Each mistake gets a suggested category from the data:
@@ -422,5 +444,5 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 4. ~~**Thinking-routine drill and calculation worksheet.**~~ Built (see above). The plan's four in-game questions as an exercise on my positions (includes "find every legal check"). The worksheet takes candidates, a main line typed without moving pieces, the opponent's best defence and an evaluation, and the engine grades each part.
 5. ~~**Positional themes (weeks 5–8).**~~ Built (see above). Find examples of each theme in my games (piece activity, pawn structure, exchanges, plans), plus master games played as "guess the move".
 6. ~~**Repertoire workflow (weeks 9–12).**~~ Built (see above). Notes per line using the plan's fields (piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines). After each game, jump to the move where I left my repertoire and add one note.
-7. **Teaching toolkit.** A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
+7. ~~**Teaching toolkit.**~~ Built (see above). A builder for 45-minute lessons, with positions pulled from my library. The plan's mini-games (pawn races, opposition, capture every undefended piece, queen against pawns, play without queens) as games against the engine.
 8. **History track.** Seven units, each with famous games played as "guess the move".

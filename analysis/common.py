@@ -387,6 +387,24 @@ CREATE TABLE IF NOT EXISTS endgame_quiz_attempts (
     correct     INTEGER NOT NULL,
     ts          TEXT DEFAULT (datetime('now'))
 );
+-- Teaching toolkit: lessons (JSON body: sections with notes, questions and positions) and what I did with them.
+CREATE TABLE IF NOT EXISTS lessons (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    concept     TEXT,
+    format      TEXT NOT NULL,           -- ten | full
+    body        TEXT NOT NULL,
+    n_items     INTEGER DEFAULT 0,
+    created_at  TEXT DEFAULT (datetime('now')),
+    updated_at  TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS teaching_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    lesson_id   INTEGER,                 -- NULL for a mini-game played on its own
+    kind        TEXT NOT NULL,           -- practiced | minigame
+    detail      TEXT,
+    ts          TEXT DEFAULT (datetime('now'))
+);
 -- Analysis boards' variation trees (web/src/lib/lines.ts), e.g. "openings-white", "review-<game id>".
 CREATE TABLE IF NOT EXISTS analysis_lines (
     key        TEXT PRIMARY KEY,

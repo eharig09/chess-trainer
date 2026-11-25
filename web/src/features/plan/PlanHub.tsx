@@ -10,12 +10,13 @@ const AUTO_NOTE: Record<string, string> = {
   endgame: "auto from Endgames + manual",
   tactics: "auto from Tactics sessions + manual",
   blitz_max: "days with blitz/bullet",
+  teaching: "auto from lessons you build or teach + manual",
 };
 // Plan's Phase 1 endgame topics → matching studies in the app
 const TOPIC_LINKS: Record<string, string> = {
   "King and pawn versus king": "#/endgames/book/pawns",
   "Opposition and key squares": "#/endgames/study/kp-opposition?mode=train",
-  "Basic pawn races": "#/endgames/study/kp-square?mode=train",
+  "Basic pawn races": "#/teach/game/race",
   "Queen versus king": "#/endgames/study/mate-kq?mode=train",
   "Rook versus king": "#/endgames/study/mate-kr?mode=train",
   "Active king and rook principles": "#/endgames/book/rooks",

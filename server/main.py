@@ -24,10 +24,13 @@ from server.lines_api import router as lines_router
 from server.drills_api import router as drills_router
 from server.themes_api import router as themes_router
 from server.repertoire_api import router as repertoire_router
+from server.teaching_api import router as teaching_router
+from analysis.teaching import close_play_engine
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     yield
+    close_play_engine()
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs
 
 
@@ -41,6 +44,7 @@ app.include_router(tactics_router)
 app.include_router(lines_router)
 app.include_router(drills_router)
 app.include_router(themes_router)
+app.include_router(teaching_router)
 
 
 # ---------------------------------------------------------------- meta / filters

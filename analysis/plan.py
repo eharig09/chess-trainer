@@ -17,6 +17,7 @@ from analysis.drills import week_calc_sessions
 from analysis.tactics import week_sessions
 from analysis.themes import week_master_games
 from analysis.repertoire import week_repertoire
+from analysis.teaching import week_teaching
 
 WEEKS = 16
 
@@ -87,7 +88,7 @@ FIRST_SEVEN_DAYS = [
     {"text": "Study opposition and king-and-pawn endings.", "link": "#/endgames/book/pawns"},
     {"text": "Play another 15+10 game.", "link": None},
     {"text": "Analyze the game and replay one annotated Morphy game.", "link": None},
-    {"text": "Review both games; identify the main error; prepare a ten-minute lesson on undefended pieces.", "link": None},
+    {"text": "Review both games; identify the main error; prepare a ten-minute lesson on undefended pieces.", "link": "#/teach"},
 ]
 
 THINKING_ROUTINE = [
@@ -234,7 +235,7 @@ def week_progress(con, start: date, week: int) -> dict:
     manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
     auto = {"tactics": week_sessions(con, a, b), "endgame": len(endgame_days),   # counted by the app itself
             "calc": week_calc_sessions(con, a, b), "master_game": week_master_games(con, a, b),
-            "repertoire": week_repertoire(con, a, b)}
+            "repertoire": week_repertoire(con, a, b), "teaching": week_teaching(con, a, b)}
     counts = {
         "serious_games": len(serious),
         "analyzed": sum(1 for g in serious if g["analyzed"]),
@@ -244,7 +245,7 @@ def week_progress(con, start: date, week: int) -> dict:
         "master_game": manual("master_game") + auto["master_game"],
         "repertoire": manual("repertoire") + auto["repertoire"],
         "blitz_max": len(blitz_days),
-        "teaching": manual("teaching"),
+        "teaching": manual("teaching") + auto["teaching"],
     }
     targets = dict(phase["targets"])
     targets.setdefault("analyzed", targets.get("serious_games", 3))

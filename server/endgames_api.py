@@ -52,6 +52,12 @@ GEN_IDEAS = {
     "mate_kr": ("Use the rook to cut the king off rank by rank; bring your king opposite theirs.", "Waiting moves with the rook keep the box."),
     "lucena": ("Get your king out from in front of the pawn, then build a bridge with the rook on the 4th rank.",),
     "philidor": ("Keep your rook on the 6th rank until the pawn advances, then check from behind.",),
+    "race": ("Count: how many moves does each pawn need to queen? Who moves first?",
+             "If both queen, look for the first check: a new queen can often be won with a skewer.",
+             "Can your king step into the square of the enemy pawn and still let your own pawn run?"),
+    "qpawns": ("Stop the most advanced pawn first: put the queen in front of it or pin it.",
+               "Use checks to gain time, then bring your king; the queen alone can't always win against connected pawns.",
+               "Take pawns only when the capture is safe and doesn't leave another pawn free to run."),
 }
 
 

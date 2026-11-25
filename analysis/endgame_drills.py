@@ -30,9 +30,13 @@ FAMILIES = {
     "mate_kr": {"title": "Mate with king and rook", "study": "mate-kr"},
     "lucena": {"title": "Lucena on another file", "study": "rook-lucena"},
     "philidor": {"title": "Philidor on another file", "study": "rook-philidor"},
+    # teaching mini-games (played with the coach like any generated study)
+    "race": {"title": "Pawn race"},
+    "qpawns": {"title": "Queen against pawns"},
 }
 QUIZ_FAMILIES = ["square", "kp", "rookpawn", "qp"]
-STUDY_TO_FAMILY = {v["study"]: k for k, v in FAMILIES.items()}
+STUDY_TO_FAMILY = {v["study"]: k for k, v in FAMILIES.items() if v.get("study")}
+OUTCOME_FAMILIES = ["race"]          # the goal follows from the tablebase, for whichever side has the task
 STUDY_TO_FAMILY.update({"kp-sixth": "kp", "kp-opposition": "kp"})
 
 
@@ -156,6 +160,46 @@ def gen_board(family: str, rng: random.Random) -> chess.Board | None:
         b.set_piece_at(_sq(1 if f > 3 else 6, 5), chess.Piece(chess.ROOK, chess.BLACK))
         b.turn = chess.BLACK
         return b if _legal(b) else None
+    if family == "race":         # pawns on opposite wings, each king near its own pawns: who queens first?
+        b = chess.Board(None)
+        for f in rng.sample(range(0, 3), rng.choice([1, 2])):
+            b.set_piece_at(_sq(f, rng.choice([1, 2, 3])), chess.Piece(chess.PAWN, chess.WHITE))
+        for f in rng.sample(range(5, 8), rng.choice([1, 2])):
+            b.set_piece_at(_sq(f, rng.choice([4, 5, 6])), chess.Piece(chess.PAWN, chess.BLACK))
+        wk, bk = _rand_sq(rng, files=range(0, 4), ranks=range(0, 3)), _rand_sq(rng, files=range(4, 8), ranks=range(5, 8))
+        if b.piece_at(wk) or b.piece_at(bk):
+            return None
+        b.set_piece_at(wk, chess.Piece(chess.KING, chess.WHITE))
+        b.set_piece_at(bk, chess.Piece(chess.KING, chess.BLACK))
+        b.turn = rng.choice([chess.WHITE, chess.BLACK])
+        if not _legal(b):
+            return None
+        if rng.random() < 0.5:
+            b = b.transform(chess.flip_horizontal)
+        return _mirror_colors(b, rng)
+    if family == "qpawns":       # queen and king against two or three advanced pawns
+        b = chess.Board(None)
+        n = rng.choice([2, 3])
+        if rng.random() < 0.6:
+            f0 = rng.choice(range(0, 9 - n))
+            files = list(range(f0, f0 + n))
+        else:
+            files = sorted(rng.sample(range(8), n))
+        for f in files:
+            b.set_piece_at(_sq(f, rng.choice([1, 2, 3])), chess.Piece(chess.PAWN, chess.BLACK))
+        bk = _sq(min(7, max(0, files[0] + rng.choice([-1, 0, 1, 2]))), rng.choice([0, 1, 2, 3, 4]))
+        q, wk = _rand_sq(rng, ranks=range(4, 8)), _rand_sq(rng, ranks=range(5, 8))
+        if len({bk, q, wk}) < 3 or any(b.piece_at(s) for s in (bk, q, wk)):
+            return None
+        b.set_piece_at(bk, chess.Piece(chess.KING, chess.BLACK))
+        b.set_piece_at(q, chess.Piece(chess.QUEEN, chess.WHITE))
+        b.set_piece_at(wk, chess.Piece(chess.KING, chess.WHITE))
+        b.turn = chess.WHITE
+        if not _legal(b) or b.is_check() or _cheb(wk, bk) < 2:
+            return None
+        if b.is_attacked_by(chess.BLACK, q) and not b.is_attacked_by(chess.WHITE, q):
+            return None
+        return _mirror_colors(b, rng)
     return None
 
 
@@ -322,7 +366,7 @@ def quiz(con, family: str, seed: int | None = None) -> dict | None:
 def variant(con, family: str, seed: int | None = None) -> str | None:
     """A new study position of the same kind; the goal follows from the tablebase."""
     rng = random.Random(seed)
-    for _ in range(20):
+    for _ in range(40):
         b = gen_board(family, rng)
         if b is None:
             continue
@@ -330,6 +374,17 @@ def variant(con, family: str, seed: int | None = None) -> str | None:
             return _store(con, family, "play", b.fen(), "mate", {})
         out = _probe_outcome(con, b)
         if out is None:
+            continue
+        if family == "qpawns":        # the queen's side has the task, and it must be a win
+            q_side = chess.WHITE if b.pieces(chess.QUEEN, chess.WHITE) else chess.BLACK
+            if (out == "win") == (b.turn == q_side) and out != "draw":
+                return _store(con, family, "play", b.fen(), "win", {})
+            continue
+        if family in OUTCOME_FAMILIES:
+            task = b.turn if out in ("win", "draw") else (not b.turn)
+            play = _start_for(con, b, task)
+            if play is not None and not play.is_game_over():
+                return _store(con, family, "play", play.fen(), "draw" if out == "draw" else "win", {})
             continue
         if family in QUIZ_FAMILIES:
             d = describe(family, b, out)

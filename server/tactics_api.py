@@ -128,7 +128,7 @@ def overview(f: GameFilter = Depends(game_filter), con=Depends(db)):
 
 # ---------------------------------------------------------------- sessions
 class SessionIn(BaseModel):
-    mode: str = Field(pattern="^(slow|missed|allowed|motif|due)$")
+    mode: str = Field(pattern="^(slow|missed|allowed|motif|due|game)$")
 
 
 @router.post("/session")
@@ -150,8 +150,8 @@ def get_session(sid: int, con=Depends(db)):
 
 # ---------------------------------------------------------------- next puzzle
 @router.get("/next")
-def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|due)$"), motif: str | None = None,
-                session: int | None = None, con=Depends(db)):
+def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|due|game)$"), motif: str | None = None,
+                session: int | None = None, game: str | None = Query(None, max_length=40), con=Depends(db)):
     today = date.today().isoformat()
     done_here = {r[0] for r in con.execute("SELECT puzzle_id FROM puzzle_attempts WHERE session_id=?", (session,))} \
         if session else set()
@@ -178,6 +178,18 @@ def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|d
         p = pick("p.source='mine' AND p.found=0 AND p.dup=0")
     elif p is None and mode == "allowed":
         p = pick("p.source='opponent' AND p.dup=0")
+    elif p is None and mode == "game":
+        # the tactics from one reviewed game, in game order: the ones not yet tried since the review first
+        from analysis.followups import GAME_PUZZLES
+        if not game:
+            raise HTTPException(400, "game required")
+        rows = [r for r in con.execute(f"SELECT p.* FROM puzzles p WHERE {GAME_PUZZLES} ORDER BY p.ply", (game,))
+                if r["id"] not in done_here]
+        since = con.execute("SELECT COALESCE(revealed_at, completed_at, '0000') FROM game_reviews WHERE game_id=?",
+                            (game,)).fetchone()
+        tried = {r[0] for r in con.execute("SELECT DISTINCT puzzle_id FROM puzzle_attempts WHERE ts >= ?",
+                                           (since[0] if since else "0000",))}
+        p = next((r for r in rows if r["id"] not in tried), rows[0] if rows else None)
     elif p is None and mode == "motif":
         if not motif:
             raise HTTPException(400, "motif required")

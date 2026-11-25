@@ -12,6 +12,7 @@ import { nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { useDrawings } from "../../lib/useDrawings";
 import { useLines } from "../../lib/useLines";
 import { RepertoireCard } from "./RepertoireCard";
+import { FollowUpsCard } from "./FollowUps";
 import { formatTc } from "../../filters";
 import { PageLoading } from "../../components/Loading";
 
@@ -297,6 +298,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                   {done && <span className="small good-ink">✓ Reviewed.{quick ? "" : " Counted as analyzed on your plan."}</span>}
                 </div>
               </div>
+              <FollowUpsCard gameId={gameId} refresh={`${r.status}-${data.engine.mistakes.length}`} done={done} />
           </> }] : []),
           ...(showEngine ? [{ key: "lines", label: "Engine lines", content: (
             <div className="pad">

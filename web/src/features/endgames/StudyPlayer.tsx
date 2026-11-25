@@ -54,8 +54,12 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
   const recorded = useRef(false);
 
   useEffect(() => {
-    api.endgameStudy(studyId).then(setStudy).catch(() => setLoadError(true));
-  }, [studyId]);
+    api.endgameStudy(studyId).then((s) => {
+      // classic studies the endgame path now teaches open the path topic instead
+      if (s.retired_to) { window.location.replace(`#/endgames/drill/${s.retired_to}${mode === "train" ? "?mode=train" : ""}`); return; }
+      setStudy(s);
+    }).catch(() => setLoadError(true));
+  }, [studyId, mode]);
 
   const fen = useMemo(() => (study ? fenAfter(study.fen, moves) : null), [study, moves]);
   if (loadError) return <section className="page"><p className="callout">Study not found.</p></section>;

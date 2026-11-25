@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(not _server_up(), reason="app server not running
 
 PAGES = {
     "plan": ".due-today", "today": ".today-steps", "games": "table", "journal": ".page-head", "tactics": ".mode-grid",
-    "think": ".page-head", "endgames": ".shelf", "endgames/quiz/square": ".study", "squares": ".page-head",
+    "think": ".page-head", "endgames": ".topic-card", "endgames/quiz/square": ".study", "squares": ".page-head",
     "openings/report": ".jump-bar", "openings/explorer?color=black&path=e2e4,c7c6": ".move-tree",
     "openings/repertoire": ".move-tree", "themes": ".page-head", "history": ".timeline", "teach": ".teach-grid",
     "teach/game/checks": ".study", "overview": ".rating-chart svg", "time": ".clock-curve svg", "convert": ".conv-row", "warmup": ".study",

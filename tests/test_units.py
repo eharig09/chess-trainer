@@ -185,6 +185,29 @@ def test_library_rating_moves_with_results():
     assert down["change"] < 0
 
 
+def test_followup_endings_map_to_path_lessons():
+    from analysis.followups import move_label, related_topic
+    assert related_topic("8/8/8/4k3/8/4P3/4K3/8 w - - 0 1", "win") == "kp"
+    assert related_topic("8/8/8/4k3/8/P7/4K3/8 w - - 0 1", "win") == "rookpawn"
+    assert related_topic("8/5p2/8/4k3/8/P7/4K3/8 w - - 0 1", "win") == "race"
+    assert related_topic("1r6/8/8/4k3/4P3/8/4K3/R7 w - - 0 1", "win") == "lucena"
+    assert related_topic("1r6/8/8/4k3/4P3/8/4K3/R7 b - - 0 1", "draw") == "philidor"
+    assert related_topic("8/8/8/4k3/8/8/1p2K3/Q7 w - - 0 1", "win") == "qp"
+    assert related_topic("r7/8/8/4k3/8/2B5/4K3/R7 w - - 0 1", "win") is None
+    assert move_label(83, "Nf3") == "42.Nf3" and move_label(108, "Rxa4") == "54...Rxa4" and move_label(55) == "move 28"
+
+
+def test_retired_and_generated_studies_keep_no_review():
+    from server.endgames_api import due_studies, reviewed
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE endgame_review (study_id TEXT, due TEXT)")
+    con.executemany("INSERT INTO endgame_review VALUES (?, ?)", [
+        ("kp-square", "2026-01-01"), ("gen-abc", "2026-01-01"), ("mine-g-40", "2026-01-01"),
+        ("study-reti", "2026-01-02"), ("conv-g-30", "2099-01-01")])
+    assert due_studies(con, "2026-06-01") == ["mine-g-40", "study-reti"]
+    assert reviewed("conv-g-30") and not reviewed("mate-kq") and not reviewed("gen-x")
+
+
 def test_endgame_tutorials_are_consistent():
     """Every tutorial position is legal; every task's textbook move is accepted, and every accepted move is legal
     (claims and accepted moves were checked with the tablebase when tutorials.json was built)."""

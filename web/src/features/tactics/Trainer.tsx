@@ -222,7 +222,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
 
   function title() {
     return mode === "slow" ? "Slow tactics session" : mode === "due" ? "Puzzles due" : mode === "missed" ? "Shots I missed"
-      : mode === "allowed" ? "Shots I allowed" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`;
+      : mode === "allowed" ? "Shots I allowed" : mode === "game" ? "Tactics from your game" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`;
   }
 
   const endSession = () => {

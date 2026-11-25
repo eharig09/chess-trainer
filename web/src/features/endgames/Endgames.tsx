@@ -5,19 +5,26 @@ import { Tutorial } from "./Tutorial";
 import { MasteryBar } from "../../components/Mastery";
 import { LibrarySession } from "../practice/LibrarySession";
 import { LibrarySets, SetCard } from "../practice/SetCards";
-import { Quiz } from "./Quiz";
 import { StudyPlayer } from "./StudyPlayer";
 
-// URL: #/endgames | #/endgames/book/<id> | #/endgames/study/<id>?mode=train|test
-type View = { kind: "shelf" } | { kind: "book"; id: string } | { kind: "study"; id: string; mode: "train" | "test" }
-  | { kind: "quiz"; id: string } | { kind: "drill"; id: string; mode: "train" | "test" } | { kind: "puzzles"; id: string }
+// URL: #/endgames | #/endgames/learn/<topic> | #/endgames/drill/<topic>?mode=train | #/endgames/puzzles/<set|mix>
+//      | #/endgames/study/<id>?mode=train|test (classic positions and endings from my games)
+// Retired: #/endgames/quiz/<family> (now the path's judging step) and #/endgames/book/<id> (one shelf now).
+type View = { kind: "shelf" } | { kind: "study"; id: string; mode: "train" | "test" }
+  | { kind: "drill"; id: string; mode: "train" | "test" } | { kind: "puzzles"; id: string }
   | { kind: "learn"; id: string };
+
+const PATH_TOPICS = ["square", "kp", "rookpawn", "race", "qp", "mate_kq", "mate_kr", "qpawns", "lucena", "philidor"];
 
 function parseHash(): View {
   const [path, query = ""] = window.location.hash.replace(/^#\/endgames\/?/, "").split("?");
   const [kind, id] = path.split("/");
-  if (kind === "book" && id) return { kind: "book", id: decodeURIComponent(id) };
-  if (kind === "quiz") return { kind: "quiz", id: id || "any" };
+  if (kind === "quiz") {             // old quiz links: the same question is the first step of the path topic
+    const topic = PATH_TOPICS.includes(id) ? id : "square";
+    window.history.replaceState(null, "", `#/endgames/drill/${topic}`);
+    return { kind: "drill", id: topic, mode: "test" };
+  }
+  if (kind === "book") { window.history.replaceState(null, "", "#/endgames"); return { kind: "shelf" }; }
   if (kind === "drill" && id) return { kind: "drill", id, mode: new URLSearchParams(query).get("mode") === "train" ? "train" : "test" };
   if (kind === "learn" && id) return { kind: "learn", id };
   if (kind === "puzzles" && id) return { kind: "puzzles", id };
@@ -28,8 +35,6 @@ function parseHash(): View {
 
 export const goTo = {
   shelf: () => (window.location.hash = "#/endgames"),
-  book: (id: string) => (window.location.hash = `#/endgames/book/${encodeURIComponent(id)}`),
-  quiz: (family: string) => (window.location.hash = `#/endgames/quiz/${family}`),
   drill: (topic: string) => (window.location.hash = `#/endgames/drill/${topic}`),
   study: (id: string, mode: "train" | "test") =>
     (window.location.hash = `#/endgames/study/${encodeURIComponent(id)}?mode=${mode}`),
@@ -62,19 +67,21 @@ export function Endgames() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  const [allMine, setAllMine] = useState(false);
   useEffect(() => {
-    if (view.kind === "shelf" || view.kind === "book") {
+    if (view.kind === "shelf") {
       api.endgameBooks().then(setBooks).catch(() => setError(true));
       api.practiceEndgames().then(setPractice).catch(() => setPractice(null));
     }
   }, [view]);
 
   if (view.kind === "study") return <StudyPlayer key={`${view.id}-${view.mode}`} studyId={view.id} mode={view.mode} />;
-  if (view.kind === "quiz") return <Quiz key={view.id} family={view.id} />;
   if (view.kind === "drill") return <Drill key={`${view.id}-${view.mode}`} topic={view.id} mode={view.mode} />;
   if (view.kind === "learn") return <Tutorial key={view.id} topic={view.id} />;
-  if (view.kind === "puzzles") return <LibrarySession key={view.id} theme={view.id} back="#/endgames" backLabel="Endgames" />;
+  if (view.kind === "puzzles") return <LibrarySession key={view.id} theme={view.id} group="endgame" back="#/endgames" backLabel="Endgames" />;
 
+  const classics = (books ?? []).filter((b) => b.id !== "mine");
+  const mine = (books ?? []).find((b) => b.id === "mine")?.studies ?? [];
   const all = (books ?? []).flatMap((b) => b.studies);
   const due = all.filter((s) => s.due);
   const dueTopics = practice?.topics.filter((t) => t.status.review_due) ?? [];
@@ -87,14 +94,13 @@ export function Endgames() {
         <div>
           <h1>Endgames</h1>
           <p className="muted">
-            Work down <strong>the endgame path</strong>: judge each position, then play it out against perfect defence,
-            until each topic is mastered. Then sharpen it with <strong>endgame puzzles</strong>, and use the{" "}
-            <strong>study books</strong> for the classic positions.
+            Work down <strong>the endgame path</strong>: learn each topic, then judge positions and play them out against
+            perfect defence until it's mastered. Replay <strong>the endings from your own games</strong>, sharpen it all
+            with <strong>endgame puzzles</strong>, and try a few <strong>classic positions</strong>.
           </p>
         </div>
-        {view.kind === "book" && <button className="back-btn" onClick={goTo.shelf}>← All books</button>}
       </header>
-      {error && <p className="callout">Couldn't load the books. Is the API server running?</p>}
+      {error && <p className="callout">Couldn't load the endgames. Is the API server running?</p>}
 
       {view.kind === "shelf" && books && (
         <>
@@ -122,53 +128,46 @@ export function Endgames() {
               </div>
             </section>
           )}
+          {mine.length > 0 && (
+            <section className="quiz-box" id="mine">
+              <div className="section-head-row">
+                <h2>From your games ({mine.length})</h2>
+                <span className="small muted">Endings where the result slipped away: play them again with the coach.
+                  New ones arrive after each sync. Also: <a href="#/convert">winning positions you didn't convert</a>.</span>
+              </div>
+              <div className="study-list">{(allMine ? mine : mine.slice(0, 6)).map((s) => <StudyRow key={s.id} s={s} />)}</div>
+              {mine.length > 6 && <button className="link small" onClick={() => setAllMine(!allMine)}>
+                {allMine ? "Show fewer" : `Show all ${mine.length}`}</button>}
+            </section>
+          )}
           {practice && practice.puzzles.some((x) => x.count > 0) && (
             <section className="quiz-box">
               <div className="section-head-row">
                 <h2>Endgame puzzles</h2>
                 <span className="small muted">From the Lichess puzzle database: find the winning (or saving) line.</span>
+                <a className="button small-btn" href="#/endgames/puzzles/mix" title="A random puzzle from any endgame set each time">
+                  🎲 Random mix</a>
               </div>
               <LibrarySets sets={practice.puzzles} hrefFor={(id) => `#/endgames/puzzles/${id}`} />
             </section>
           )}
-          <div className="section-head-row"><h2>Study books</h2><span className="small muted">Classic positions with a coach: train, then test.</span></div>
-          <div className="shelf">
-            {books.map((b) => {
-              const mastered = b.studies.filter((s) => s.mastered).length;
-              const started = b.studies.filter((s) => (s.progress.train_attempts ?? 0) + (s.progress.test_attempts ?? 0) > 0).length;
-              return (
-                <button key={b.id} className="book-card" onClick={() => goTo.book(b.id)}>
-                  <span className="book-title">{b.title}</span>
-                  <span className="small muted">{b.description}</span>
-                  <span className="book-meta">
-                    <span>{b.studies.length} studies</span>
-                    <span>{mastered} mastered · {started} started</span>
-                  </span>
-                  <span className="progress" aria-hidden>
-                    <span style={{ width: `${b.studies.length ? (100 * mastered) / b.studies.length : 0}%` }} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {classics.length > 0 && (
+            <section className="quiz-box" id="classics">
+              <div className="section-head-row">
+                <h2>Classic positions</h2>
+                <span className="small muted">Positions the path doesn't cover, with a coach: train, then test. A passed test
+                  comes back for review at growing intervals.</span>
+              </div>
+              {classics.map((b) => (
+                <div key={b.id} className="classic-group">
+                  <h3>{b.title}</h3>
+                  <div className="study-list">{b.studies.map((s) => <StudyRow key={s.id} s={s} />)}</div>
+                </div>
+              ))}
+            </section>
+          )}
         </>
       )}
-
-      {view.kind === "book" && books && (() => {
-        const b = books.find((x) => x.id === view.id);
-        if (!b) return <p className="muted">Book not found.</p>;
-        return (
-          <section>
-            <h2>{b.title}</h2>
-            <p className="muted">{b.description}</p>
-            {b.studies.length ? (
-              <div className="study-list">{b.studies.map((s) => <StudyRow key={s.id} s={s} />)}</div>
-            ) : (
-              <p className="muted">No studies yet.</p>
-            )}
-          </section>
-        );
-      })()}
     </section>
   );
 }

@@ -1,4 +1,9 @@
-"""Endgame books: list, play a study move by move (coach or test), hints, and spaced-repetition progress."""
+"""Endgame positions played with the coach: classic positions, endings from my games, and the plays behind the
+endgame path's drills. Train or test a position move by move, hints, and spaced-repetition progress.
+
+The endgame path (analysis/endgame_drills.TOPICS, server/practice_api.py) is the main course. Classic studies that it
+covers are retired: their links open the matching path topic, and their old reviews no longer come due. Generated
+positions (gen-*) are the plays behind drills and teaching mini-games; they're never scheduled for review."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -8,7 +13,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import json
-import random
 
 from analysis import coach, conversion
 from analysis import endgame_drills as drills
@@ -18,6 +22,22 @@ from server.deps import db
 router = APIRouter(prefix="/api/endgames")
 
 REVIEW_INTERVALS = [1, 3, 7, 16, 35, 80]   # days after 1st, 2nd, … consecutive test pass
+
+# classic studies the endgame path now teaches (study id -> path topic)
+RETIRED = {"kp-square": "square", "kp-key": "kp", "kp-opposition": "kp", "kp-rookpawn": "rookpawn",
+           "q-vs-dpawn": "qp", "mate-kq": "mate_kq", "mate-kr": "mate_kr", "rook-lucena": "lucena",
+           "rook-philidor": "philidor"}
+
+
+def reviewed(study_id: str) -> bool:
+    """Whether this position keeps its own review schedule (classic positions not on the path, and my games)."""
+    return study_id not in RETIRED and not study_id.startswith("gen-")
+
+
+def due_studies(con, today: str | None = None) -> list[str]:
+    today = today or date.today().isoformat()
+    return [r[0] for r in con.execute("SELECT study_id FROM endgame_review WHERE due <= ? ORDER BY due", (today,))
+            if reviewed(r[0])]
 
 
 # ---------------------------------------------------------------- studies
@@ -130,14 +150,18 @@ def _summary(s: Study, prog: dict) -> dict:
     return {"id": s.id, "title": s.title, "goal": s.goal, "color": s.color, "difficulty": s.difficulty,
             "summary": s.summary, "source": s.source, "progress": p,
             "mastered": (p.get("streak") or 0) >= 2,
-            "due": bool(p.get("due")) and p["due"] <= date.today().isoformat()}
+            "due": reviewed(s.id) and bool(p.get("due")) and p["due"] <= date.today().isoformat()}
 
 
 @router.get("/books")
 def books(con=Depends(db)):
+    """Classic positions the path doesn't cover (by book), then the endings from my games (id "mine")."""
     prog = _progress(con)
-    out = [{"id": b.id, "title": b.title, "description": b.description,
-            "studies": [_summary(s, prog) for s in b.studies]} for b in BOOKS]
+    out = []
+    for b in BOOKS:
+        studies = [_summary(s, prog) for s in b.studies if s.id not in RETIRED]
+        if studies:
+            out.append({"id": b.id, "title": b.title, "description": b.description, "studies": studies})
     mine = [_mine_study(r) for r in con.execute("SELECT * FROM endgame_mine ORDER BY date DESC")]
     out.append({"id": "mine", "title": "From my games",
                 "description": "Endings from your own games where the result slipped away. "
@@ -151,7 +175,8 @@ def study(study_id: str, con=Depends(db)):
     s = get_study(con, study_id)
     d = s.to_dict()
     d["progress"] = _progress(con).get(s.id, {})
-    d["variant_family"] = _family_of(con, s.id)        # "New position like this" when set
+    d["variant_family"] = _family_of(con, s.id) if s.id not in RETIRED else None   # "New position like this"
+    d["retired_to"] = RETIRED.get(s.id)                  # the path topic that replaced this study
     if s.solution:
         board, sans = chess.Board(s.fen), []
         for mv in solution_moves(s):
@@ -287,7 +312,9 @@ def record_attempt(a: AttemptIn, con=Depends(db)):
     today = date.today()
     row = con.execute("SELECT * FROM endgame_review WHERE study_id=?", (a.study_id,)).fetchone()
     review = None
-    if a.mode == "test" and a.result != "abandoned":
+    if not reviewed(a.study_id):
+        pass                                  # path topics and generated positions keep no schedule of their own
+    elif a.mode == "test" and a.result != "abandoned":
         streak = (row["streak"] if row else 0) + 1 if a.result == "success" else 0
         days = REVIEW_INTERVALS[min(streak, len(REVIEW_INTERVALS)) - 1] if streak else 1
         review = {"streak": streak, "interval_days": days, "due": (today + timedelta(days=days)).isoformat()}
@@ -325,31 +352,13 @@ def conversion_list(con=Depends(db)):
     return out
 
 
-@router.get("/quiz/families")
-def quiz_families(con=Depends(db)):
-    stats = {r["family"]: dict(r) for r in con.execute(
-        "SELECT family, COUNT(*) n, SUM(correct) ok FROM endgame_quiz_attempts GROUP BY family")}
-    return [{"id": f, "title": drills.FAMILIES[f]["title"], "question": drills.FAMILIES[f]["question"],
-             "n": stats.get(f, {}).get("n", 0), "ok": stats.get(f, {}).get("ok", 0) or 0} for f in drills.QUIZ_FAMILIES]
-
-
-@router.get("/quiz/next")
-def quiz_next(family: str = "any", con=Depends(db)):
-    fam = random.choice(drills.QUIZ_FAMILIES) if family == "any" else family
-    if fam not in drills.QUIZ_FAMILIES:
-        raise HTTPException(400, "unknown family")
-    q = drills.quiz(con, fam)
-    if not q:
-        raise HTTPException(503, "Couldn't reach the tablebase to check a position; try again in a minute.")
-    return q
-
-
 class QuizAnswer(BaseModel):
     answer: str
 
 
 @router.post("/quiz/{qid}/answer")
 def quiz_answer(qid: str, a: QuizAnswer, con=Depends(db)):
+    """The endgame path's judging step: check the answer (positions come from /api/practice/endgames/{topic}/next)."""
     r = con.execute("SELECT * FROM endgame_generated WHERE id=? AND kind='quiz'", (qid,)).fetchone()
     if not r:
         raise HTTPException(404, "no such quiz")

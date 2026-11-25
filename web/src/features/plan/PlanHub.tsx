@@ -21,7 +21,7 @@ const TOPIC_LINKS: Record<string, string> = {
   "Basic pawn races": "#/endgames/learn/race",
   "Queen versus king": "#/endgames/learn/mate_kq",
   "Rook versus king": "#/endgames/learn/mate_kr",
-  "Active king and rook principles": "#/endgames/book/rooks",
+  "Active king and rook principles": "#/endgames/learn/lucena",
   "Converting a simple extra pawn": "#/convert",
 };
 

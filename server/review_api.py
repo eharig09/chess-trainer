@@ -72,6 +72,25 @@ def get_review(gid: str, con=Depends(db)):
     return _payload(con, gid)
 
 
+def conversions_of(con):
+    """game id -> the game's conversion positions (found across all games, cached)."""
+    from server.endgames_api import _conversions
+    by_game: dict[str, list[dict]] = {}
+    for p in _conversions(con).values():
+        by_game.setdefault(p["game_id"], []).append(p)
+    return lambda gid: by_game.get(gid, [])
+
+
+@router.get("/review/{gid}/followups")
+def review_followups(gid: str, con=Depends(db)):
+    """The training this game showed I need (once the engine has been shown), and what's done since the review."""
+    from analysis import followups
+    r = _review_row(con, gid)
+    if r["status"] == "notes":
+        return {"game": None, "items": [], "journal_cards": 0, "locked": True}
+    return followups.for_game(con, gid, conversions_of(con)(gid), r)
+
+
 class ReviewIn(BaseModel):
     confused_ply: int | None = None
     distrust_ply: int | None = None

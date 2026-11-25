@@ -16,7 +16,8 @@ GETS = [
     "/api/openings/summary", "/api/openings/leaks", "/api/openings/tree?color=black&path=e2e4",
     "/api/openings/suggestions?color=black&path=e2e4", "/api/repertoire", "/api/repertoire/games?limit=5",
     "/api/repertoire/notes?color=black", "/api/tactics/overview", "/api/journal", "/api/drills/summary",
-    "/api/endgames/books", "/api/endgames/quiz/families", "/api/endgames/studies/kp-key", "/api/themes",
+    "/api/endgames/books", "/api/endgames/studies/kp-sixth", "/api/practice/library/mix/next",
+    "/api/practice/library/mix/next?themes=fork,pin", "/api/practice/library/mix/next?group=endgame", "/api/themes",
     "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats", "/api/timeuse", "/api/timeuse?speed=rapid", "/api/endgames/conversion", "/api/plan/week/1/suggest", "/api/tactics/warmup",
 ]
 
@@ -31,7 +32,56 @@ def test_get_endpoints_answer(path):
 
 def test_today_lists_the_steps_in_order():
     d = client.get("/api/today").json()
-    assert [s["key"] for s in d["steps"]] == ["puzzles", "journal", "repertoire", "endgames", "themes", "slow", "review"]
+    keys = [s["key"] for s in d["steps"] if s["key"] != "weekly"]
+    middle = ["puzzles", "journal", "repertoire", "endgames", "themes", "slow"]
+    review = next(s for s in d["steps"] if s["key"] == "review")
+    # a game from the last two days comes first, with what earlier reviews found right after it; otherwise last
+    assert keys == (["review", "followups", *middle] if review["fresh"] else ["followups", *middle, "review"])
+
+
+def test_followups_from_reviewed_games():
+    import sqlite3
+    from analysis.common import DB_PATH
+    con = sqlite3.connect(DB_PATH)
+    revealed = con.execute("SELECT game_id FROM game_reviews WHERE status IN ('revealed', 'done') LIMIT 1").fetchone()
+    fresh = con.execute("""SELECT g.id FROM games g LEFT JOIN game_reviews r ON r.game_id = g.id
+                           WHERE r.game_id IS NULL OR r.status = 'notes' LIMIT 1""").fetchone()
+    if fresh:   # before the engine is shown there is nothing to train yet (and the engine isn't given away)
+        assert client.get(f"/api/review/{fresh[0]}/followups").json()["locked"] is True
+    if revealed:
+        f = client.get(f"/api/review/{revealed[0]}/followups").json()
+        assert f["game"]["id"] == revealed[0]
+        for it in f["items"]:
+            assert it["kind"] in ("puzzles", "repertoire", "endgame", "convert")
+            assert it["href"].startswith(("#/tactics/game/", "#/openings/", "#/endgames/study/"))
+            assert it["source"].startswith("vs ") and 0 <= it["left"] <= it["total"] and it["done"] == (it["left"] == 0)
+        if any(it["kind"] == "puzzles" for it in f["items"]):
+            assert client.get("/api/tactics/next?mode=game").status_code == 400
+            p = client.get(f"/api/tactics/next?mode=game&game={revealed[0]}").json()["puzzle"]
+            assert p and p["id"].startswith(revealed[0] + "-")
+    step = next(s for s in client.get("/api/today").json()["steps"] if s["key"] == "followups")
+    assert step["due"] == len(step["items"]) and all(i["source"] for i in step["items"])
+
+
+def test_random_puzzle_mix():
+    from analysis import puzzle_library as lib
+    if not client.get("/api/practice/library").json()["total"]:
+        pytest.skip("puzzle library not imported")
+    for _ in range(4):
+        p = client.get("/api/practice/library/mix/next?themes=fork,pin").json()
+        assert p["set"] in ("fork", "pin") and p["set"] in p["themes"] and p["mix"] == 2
+    p = client.get("/api/practice/library/mix/next?group=endgame").json()
+    assert p["set"] in dict(lib.ENDGAME_SETS) and p["mix"] == len(lib.ENDGAME_SETS)
+    assert client.get("/api/practice/library/mix/next?themes=fork,nope").status_code == 404
+
+
+def test_old_endgame_pieces_are_retired():
+    from server.endgames_api import RETIRED
+    assert client.get("/api/endgames/quiz/families").status_code == 404
+    assert client.get("/api/endgames/studies/kp-square").json()["retired_to"] == "square"
+    listed = {s["id"] for b in client.get("/api/endgames/books").json() for s in b["studies"]}
+    assert listed and not listed & set(RETIRED)
+    assert client.get("/api/endgames/studies/kp-sixth").json()["retired_to"] is None
 
 
 def test_history_game_loads_with_side_and_key_moments():

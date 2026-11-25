@@ -772,3 +772,28 @@ div.topic-card:hover { transform: none; }
 a.step-chip { font-size: 0.78rem; padding: 0.1rem 0.55rem; border-radius: 99px; border: 1px solid var(--accent-line); background: var(--accent-soft);
   color: var(--accent-text); text-decoration: none; }
 a.step-chip:hover { border-color: var(--accent); }
+
+/* ---------- follow-ups from reviewed games (Today, game review) */
+.followup-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; font-size: 0.9rem; }
+.followup-list li::before { content: "→ "; color: var(--accent); }
+.followup-items { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 6px; }
+.followup-items li { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.55rem 0.7rem; border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 8px); background: var(--surface); }
+.followup-items li.done { opacity: 0.65; }
+.followup-items li.done strong { text-decoration: line-through; text-decoration-color: var(--muted); }
+.fu-kind { font-size: 0.68rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-text); }
+.fu-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.fu-done { color: var(--good, #16a34a); display: inline-flex; }
+.card.followups.ready { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+
+/* ---------- random puzzle mix */
+.mix-picker { margin: 0.2rem 0 0.9rem; padding: 0.65rem 0.8rem; border: 1px dashed var(--accent-line); border-radius: var(--radius-sm, 8px);
+  background: var(--accent-soft); }
+.mix-picker .row { align-items: center; gap: 0.6rem; }
+.mix-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 0.6rem; }
+.mix-chips .chip { text-transform: none; font-size: 0.82rem; padding: 0.25rem 0.65rem; }
+
+/* ---------- endgames shelf: classic positions grouped */
+.classic-group h3 { margin: 0.9rem 0 0.4rem; font-size: 0.95rem; color: var(--muted); }
+.classic-group:first-of-type h3 { margin-top: 0.2rem; }

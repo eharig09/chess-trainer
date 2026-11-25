@@ -27,9 +27,14 @@ export function Tactics({ meta }: { meta: Meta | null }) {
   }, [fkey]);
   useEffect(() => { load(); }, [load]);
 
-  const libTheme = sub === "library" ? window.location.hash.split("/")[3] : null;
+  const libTheme = sub === "library" ? window.location.hash.split("/")[3]?.split("?")[0] : null;
+  const gameId = sub === "game" ? window.location.hash.split("/")[3]?.split("?")[0] : null;
   if (libTheme) return <LibrarySession key={libTheme} theme={libTheme} back="#/tactics" backLabel="Tactics" />;
 
+  if (gameId && ov) {   // the tactics from one reviewed game (a follow-up from the review)
+    return <Trainer key={`game-${gameId}`} mode="game" motif={gameId} guessable={ov.guessable}
+      steps={ov.slow_puzzle} rule={ov.session_rule} onExit={() => window.history.back()} />;
+  }
   if (run && ov) {
     return <Trainer key={`${run.mode}-${run.motif}`} mode={run.mode} motif={run.motif} guessable={ov.guessable}
       steps={ov.slow_puzzle} rule={ov.session_rule} onExit={() => { setRun(null); window.location.hash = "#/tactics"; load(); }} />;
@@ -72,8 +77,43 @@ function Library() {
       </div>
       <p className="small muted">{d.total.toLocaleString()} puzzles from the Lichess puzzle database. Practise one theme at a time;
         a theme is mastered at 8 solved out of the last 10, then comes back for short reviews.</p>
+      <MixPicker sets={d.sets} />
       <LibrarySets sets={byState} hrefFor={(id) => `#/tactics/library/${id}`} />
     </section>
+  );
+}
+
+const MIX_KEY = "trainer.puzzleMix";
+
+/** Random puzzles from any theme, or from a mix you pick (remembered for next time). The theme stays hidden until
+ *  you've answered, as in a game; each puzzle still counts toward its own theme. */
+function MixPicker({ sets }: { sets: LibSet[] }) {
+  const [picked, setPicked] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(MIX_KEY) ?? "[]").filter((x: string) => sets.some((s) => s.id === x)); } catch { return []; }
+  });
+  const [open, setOpen] = useState(false);
+  const save = (next: string[]) => { setPicked(next); localStorage.setItem(MIX_KEY, JSON.stringify(next)); };
+  const toggle = (id: string) => save(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+  const href = (ids: string[]) => `#/tactics/library/mix${ids.length ? `?themes=${ids.join(",")}` : ""}`;
+  return (
+    <div className="mix-picker">
+      <div className="row wrap">
+        <strong>Random puzzles</strong>
+        <a className="button primary small-btn" href={href([])} title="Any theme in the library">🎲 Any theme</a>
+        {picked.length > 0 && <a className="button small-btn" href={href(picked)}>Mix of {picked.length}: start</a>}
+        <button className="link small" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? "Done choosing" : picked.length ? "Change the mix" : "Choose a mix of themes"}</button>
+      </div>
+      {open && (
+        <div className="mix-chips" role="group" aria-label="Themes in the mix">
+          {sets.filter((s) => s.count > 0).map((s) => (
+            <button key={s.id} className={`chip${picked.includes(s.id) ? " on" : ""}`} aria-pressed={picked.includes(s.id)}
+              onClick={() => toggle(s.id)}>{s.title}</button>
+          ))}
+          {picked.length > 0 && <button className="link small" onClick={() => save([])}>Clear</button>}
+        </div>
+      )}
+    </div>
   );
 }
 

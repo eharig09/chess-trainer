@@ -103,6 +103,25 @@ def library_sets(group: str = "tactics", con=Depends(db)):
             "rule": {"window": practice.WINDOW, "need": practice.NEED}}
 
 
+@router.get("/library/mix/next")
+def library_mix_next(themes: str = "", group: str = "tactics", con=Depends(db)):
+    """A random puzzle from a mix of themes (comma-separated ids), or from every theme of the group when empty.
+    The theme stays hidden until it's solved; the result counts toward that theme's mastery."""
+    _ensure(con)
+    pool = [t for t in themes.split(",") if t] or [k for k, _ in (lib.ENDGAME_SETS if group == "endgame" else lib.TACTIC_SETS)]
+    bad = [t for t in pool if t not in lib.SETS]
+    if bad:
+        raise HTTPException(404, f"unknown set {bad[0]}")
+    me = lib.rating(con, _start_rating(con))
+    got = lib.next_mixed(con, pool, me["rating"])
+    if not got:
+        raise HTTPException(404, "No puzzles for these themes yet: import the library first.")
+    theme, p = got
+    return {"id": p["id"], "fen": p["fen"], "moves": p["moves"].split(), "rating": p["rating"], "themes": p["themes"].split(),
+            "game_url": p["game_url"], "opening": p["opening"], "set": theme, "set_title": lib.SETS[theme],
+            "my_rating": me["rating"], "status": practice.status(con, f"lib:{theme}"), "mix": len(pool)}
+
+
 @router.get("/library/{theme}/next")
 def library_next(theme: str, con=Depends(db)):
     _ensure(con)

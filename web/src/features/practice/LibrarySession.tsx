@@ -1,5 +1,6 @@
-// A puzzle-library session for one theme: the opponent's move is played, you find the rest of the line.
-// Every puzzle counts toward the theme's mastery; the next one comes by itself. Puzzles follow your library rating.
+// A puzzle-library session for one theme, or a random mix ("mix": any of the chosen themes, or all of them): the
+// opponent's move is played, you find the rest of the line. Every puzzle counts toward its theme's mastery (in a mix,
+// the theme it was drawn from, shown once you've answered); the next one comes by itself. Puzzles follow your library rating.
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type LibPuzzle, type MasteryStatus } from "../../api";
@@ -22,7 +23,17 @@ const sanOf = (fen: string, uci: string) => {
   try { return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; } catch { return uci; }
 };
 
-export function LibrarySession({ theme, back, backLabel }: { theme: string; back: string; backLabel: string }) {
+/** The themes picked for a mix, from the URL (?themes=fork,pin); empty means every theme of the group. */
+export function mixThemes(): string[] {
+  const q = window.location.hash.split("?")[1] ?? "";
+  return (new URLSearchParams(q).get("themes") ?? "").split(",").filter(Boolean);
+}
+
+export function LibrarySession({ theme, back, backLabel, group = "tactics" }: {
+  theme: string; back: string; backLabel: string; group?: "tactics" | "endgame";
+}) {
+  const mix = theme === "mix";
+  const [themes] = useState(mixThemes);
   const [p, setP] = useState<LibPuzzle | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [fen, setFen] = useState("");
@@ -42,7 +53,7 @@ export function LibrarySession({ theme, back, backLabel }: { theme: string; back
     clear();
     setPhase("loading"); setWrong(null); setLastMove(null); setEvent(null);
     try {
-      const pz = await api.practiceLibraryNext(theme);
+      const pz = mix ? await api.practiceLibraryMix(themes, group) : await api.practiceLibraryNext(theme);
       setP(pz); setMastery(pz.status); setRating((r) => ({ now: pz.my_rating, change: r?.change ?? null }));
       setFen(pz.fen); setIdx(1); setPhase("intro");
       timers.current.push(window.setTimeout(() => {         // the opponent's move that sets the puzzle
@@ -51,14 +62,14 @@ export function LibrarySession({ theme, back, backLabel }: { theme: string; back
     } catch {
       setPhase("error");
     }
-  }, [theme]);
+  }, [theme, mix, themes, group]);
   useEffect(() => { load(); return clear; }, [load]);
   const auto = useAutoNext(load);
 
   const record = async (solved: boolean) => {
     if (!p) return;
     setSession((s) => ({ n: s.n + 1, solved: s.solved + (solved ? 1 : 0) }));
-    const r = await api.practiceLibraryResult(p.id, { theme, solved, seconds: (Date.now() - started.current) / 1000 }).catch(() => null);
+    const r = await api.practiceLibraryResult(p.id, { theme: p.set, solved, seconds: (Date.now() - started.current) / 1000 }).catch(() => null);
     if (r) { setMastery(r); setRating({ now: r.my_rating, change: r.rating_change }); setEvent(r.event ?? null); }
     if (!(r?.event === "mastered" || r?.event === "lost")) auto.start(solved ? 2 : 5);
   };
@@ -118,11 +129,12 @@ export function LibrarySession({ theme, back, backLabel }: { theme: string; back
       <header className="page-head compact">
         <div>
           <a className="back" href={back}>← {backLabel}</a>
-          <h1>{p?.set_title ?? "Puzzles"}</h1>
-          <p className="small muted">From the Lichess puzzle database, picked near your library rating.
+          <h1>{mix ? "Random mix" : p?.set_title ?? "Puzzles"}</h1>
+          <p className="small muted">{mix ? `${themes.length ? `${themes.length} theme${themes.length === 1 ? "" : "s"}` : `Every ${group === "endgame" ? "endgame set" : "theme"}`}, picked at random near your library rating: the theme shows once you've answered.`
+            : "From the Lichess puzzle database, picked near your library rating."}
             {session.n > 0 && ` This session: ${session.solved} of ${session.n} solved.`}</p>
         </div>
-        {mastery && <div className="drill-mastery"><MasteryBar s={mastery} /></div>}
+        {mastery && (!mix || done) && <div className="drill-mastery">{mix && p && <span className="small muted">Counts toward {p.set_title}</span>}<MasteryBar s={mastery} /></div>}
       </header>
 
       {!p || phase === "loading" ? <InlineLoading label="Finding a puzzle…" /> : (

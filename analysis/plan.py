@@ -85,7 +85,7 @@ FIRST_SEVEN_DAYS = [
     {"text": "Play one 15+10 game and analyze it without an engine.", "link": None},
     {"text": "Use the engine to compare with your analysis; begin the error journal.", "link": None},
     {"text": "Solve ten slow puzzles; write the full line for at least three.", "link": "#/tactics/slow"},
-    {"text": "Study opposition and king-and-pawn endings.", "link": "#/endgames/book/pawns"},
+    {"text": "Study opposition and king-and-pawn endings.", "link": "#/endgames/learn/kp"},
     {"text": "Play another 15+10 game.", "link": None},
     {"text": "Analyze the game and replay one annotated Morphy game.", "link": None},
     {"text": "Review both games; identify the main error; prepare a ten-minute lesson on undefended pieces.", "link": "#/teach"},

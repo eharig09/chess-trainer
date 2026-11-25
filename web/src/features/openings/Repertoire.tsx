@@ -28,6 +28,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [fields, setFields] = useState<Record<string, string>>({});
   const [games, setGames] = useState<RepGame[]>([]);
   const [drill, setDrill] = useState(false);
+  // #/openings/repertoire?drill=<id>: drill that one line (a follow-up from a game review), recorded as usual
+  const [only, setOnly] = useState<number | null>(() => Number(new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("drill")) || null);
   const [tab, setTab] = useState("position");
   const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
     { field: "placement", text: "", game_id: null, ply: null });
@@ -83,6 +85,12 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
 
   if (drill) return <RepertoireDrill color={color} onExit={() => { setDrill(false); loadItems(); }} />;
   if (!items) return <InlineLoading label="Loading…" />;
+  const onlyLine = only ? items.find((i) => i.id === only) : undefined;
+  if (onlyLine) {
+    return <RepertoireDrill color={onlyLine.color} only={onlyLine} onExit={() => {
+      setOnly(null); window.history.replaceState(null, "", "#/openings/repertoire"); loadItems();
+    }} />;
+  }
 
   const addLine = async () => {
     await api.addRepertoire({ color, path, source: "current" });

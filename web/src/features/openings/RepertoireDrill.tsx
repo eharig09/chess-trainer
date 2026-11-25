@@ -18,9 +18,10 @@ function sanLine(path: string[]): string {
 }
 
 /** Play my side of one repertoire line from memory; the opponent's moves come from the line.
- *  With `practice`, drill that one line (from the explorer) without recording anything. */
-export function RepertoireDrill({ color, onExit, practice }: {
-  color: Side; onExit: () => void; practice?: { path: string[]; name?: string | null };
+ *  With `practice`, drill that one line (from the explorer) without recording anything.
+ *  With `only`, drill that one line of my repertoire (a follow-up from a game review), recorded as usual. */
+export function RepertoireDrill({ color, onExit, practice, only }: {
+  color: Side; onExit: () => void; practice?: { path: string[]; name?: string | null }; only?: RepertoireItem;
 }) {
   const [items, setItems] = useState<RepertoireItem[]>([]);
   const [line, setLine] = useState<RepertoireItem | null>(null);
@@ -46,6 +47,7 @@ export function RepertoireDrill({ color, onExit, practice }: {
       setLine({ id: -1, color, path: practice.path.join(" "), san_line: sanLine(practice.path), name: practice.name ?? null, source: "current" } as RepertoireItem);
       return;
     }
+    if (only) { setLine(only); return; }
     const r = await api.repDrillNext(color);
     setDue(r.due);
     setLine(r.line);
@@ -111,7 +113,7 @@ export function RepertoireDrill({ color, onExit, practice }: {
           <h2 style={{ margin: 0 }}>{line.name ?? "Repertoire line"}</h2>
           <button onClick={onExit}>Back</button>
         </div>
-        <p className="small muted">{practice ? "Practice from the explorer: nothing is recorded." : `${due} line${due === 1 ? "" : "s"} due.`}{" "}
+        <p className="small muted">{practice ? "Practice from the explorer: nothing is recorded." : only ? "The line you left in your game." : `${due} line${due === 1 ? "" : "s"} due.`}{" "}
           Play your moves from memory; your opponent follows the line.</p>
         {!done && !wrong && <p className="prompt">{myTurn ? "Your move." : "Opponent is moving…"}</p>}
         {wrong && (
@@ -126,7 +128,7 @@ export function RepertoireDrill({ color, onExit, practice }: {
             <strong>{result.ok ? "✓ Line played from memory" : `Line finished with ${mistakes} slip${mistakes === 1 ? "" : "s"}`}</strong>
             {result.due && <span className="small">Next drill of this line: {result.due}.</span>}
             <div className="row">
-              <button className="primary" onClick={next} autoFocus>{practice ? "Again" : "Next line"}</button>
+              <button className="primary" onClick={next} autoFocus>{practice || only ? "Again" : "Next line"}</button>
               <button onClick={onExit}>Done</button>
             </div>
           </div>

@@ -223,10 +223,11 @@ def plan_queue(con=Depends(db)):
     eg_lib = {f"lib:{k}" for k, _ in ENDGAME_SETS}
     eg_due = [k for k in due_sets if k.startswith("eg:") or k in eg_lib]
     tac_due = [k for k in due_sets if k.startswith("lib:") and k not in eg_lib]
+    from server.endgames_api import due_studies
     return {
         "tactics": one("SELECT COUNT(*) FROM puzzle_review WHERE due <= ?", today),
         "library": len(tac_due),
-        "endgames": one("SELECT COUNT(*) FROM endgame_review WHERE due <= ?", today) + len(eg_due),
+        "endgames": len(due_studies(con, today)) + len(eg_due),
         "practice_due": due_sets,
         "journal": one("SELECT COUNT(*) FROM journal WHERE due IS NOT NULL AND due <= ?", today),
         "repertoire": rep_due,
@@ -264,7 +265,8 @@ def _practice_items(con, due_studies: list[str], due_sets: list[str]) -> tuple[l
         if not st["mastered"]:
             learn = t["id"] not in done_tut
             next_topic = {"title": t["title"], "href": f"#/endgames/{'learn' if learn else 'drill'}/{t['id']}",
-                          "action": "Learn" if learn else "Practise", "clean": st["clean"], "need": st["need"]}
+                          "action": "Learn" if learn else "Practise", "clean": st["clean"], "need": st["need"],
+                          "recent": st["recent"], "window": st["window"]}
             break
     return endgame, themes, next_topic
 
@@ -296,12 +298,34 @@ def today_session(con=Depends(db)):
     endgames_today = done(f"SELECT COUNT(*) FROM endgame_attempts WHERE mode = 'test' AND {local_today}") + done(
         f"SELECT COUNT(*) FROM practice_log WHERE set_key LIKE 'eg:%' AND {local_today}")
     themes_today = done(f"SELECT COUNT(*) FROM practice_log WHERE set_key LIKE 'lib:%' AND {local_today}")
-    due_studies = [r[0] for r in con.execute(
-        "SELECT study_id FROM endgame_review WHERE due <= ? ORDER BY due", (date.today().isoformat(),))]
+    from server.endgames_api import due_studies as _due_studies
+    due_studies = _due_studies(con)
     endgame_items, theme_items, next_topic = _practice_items(con, due_studies, q.get("practice_due", []))
+    # the training my reviewed games showed I need, named by where it came from
+    from analysis import followups
+    from server.review_api import conversions_of
+    fups = followups.recent(con, conversions_of(con))
+    fup_items = [{"title": it["title"], "href": it["href"], "kind": it["kind"], "source": it["source"],
+                  "lesson": it.get("lesson")} for f in fups for it in f["items"]]
+    fups_today = done(f"""SELECT COUNT(*) FROM (SELECT ts FROM puzzle_attempts a JOIN puzzle_sessions s ON s.id = a.session_id
+                          WHERE s.mode = 'game' AND {local_today.replace('ts', 'a.ts')})""") + done(
+        f"SELECT COUNT(*) FROM endgame_attempts WHERE (study_id LIKE 'mine-%' OR study_id LIKE 'conv-%') AND {local_today}")
     rep_color = "black" if q["repertoire"]["black"] else "white" if q["repertoire"]["white"] else None
     g = q["unreviewed"][0] if q["unreviewed"] else None
+    fresh = bool(g) and g["date"] >= (date.today() - timedelta(days=2)).isoformat()   # played in the last two days
+    when = None
+    if g:
+        days = (date.today() - date.fromisoformat(g["date"])).days
+        when = "today" if days <= 0 else "yesterday" if days == 1 else g["date"]
+    review_step = {"key": "review", "title": f"Review your game vs {g['opponent']} ({when})" if g else "Review your serious game",
+                   "due": len(q["unreviewed"]), "done": 0, "minutes": 30, "game": g, "fresh": fresh,
+                   "why": "Notes before the engine, then one lesson. The heart of the plan: what it finds becomes "
+                          "your next training."}
+    followup_step = {"key": "followups", "title": "Train on your reviewed games", "due": len(fup_items), "done": fups_today,
+                     "minutes": 3 * len(fup_items), "items": fup_items, "href": fup_items[0]["href"] if fup_items else None,
+                     "why": "What your reviews found: the tactics you missed, the line you left, the ending that slipped."}
     steps = [
+        *([review_step, followup_step] if fresh else [followup_step]),
         {"key": "puzzles", "title": "Puzzles due for review", "due": q["tactics"], "done": puzzles_today, "minutes": 2 * min(q["tactics"], 10),
          "why": "Positions you got wrong before, spaced out so they stick."},
         {"key": "journal", "title": "Error journal cards", "due": q["journal"], "done": cards_today, "minutes": 2 * q["journal"],
@@ -318,8 +342,7 @@ def today_session(con=Depends(db)):
          "why": "Puzzle themes you've mastered: three puzzles to keep them."},
         {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today[0] else 1, "done": slow_today[2],
          "minutes": 15, "why": "The plan's main tactics work: 15 minutes or 10 puzzles, no hints."},
-        {"key": "review", "title": "Review your serious game", "due": len(q["unreviewed"]), "done": 0, "minutes": 30,
-         "game": g, "why": "Notes before the engine, then one lesson. The heart of the plan."},
+        *([] if fresh else [review_step]),
     ]
     from analysis import weekly
     sug = weekly.suggestions(con, plan.current_week(con)) if hasattr(plan, "current_week") else None

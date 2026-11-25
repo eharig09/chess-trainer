@@ -81,6 +81,7 @@ def _exit(kind: str, m, e: dict | None, g, expected: dict | None) -> dict:
     return {"kind": kind, "color": g["my_color"], "ply": m["ply"], "fen": m["fen_before"], "epd": m["epd_before"],
             "played": label(m["ply"], m["san"]), "played_uci": m["uci"],
             "expected": [label(m["ply"], s) for s in (expected or {}).values()],
+            "expected_uci": list((expected or {}).keys()),
             "rep_path": e["path"] if e else None, "names": sorted(e["names"]) if e else []}
 
 

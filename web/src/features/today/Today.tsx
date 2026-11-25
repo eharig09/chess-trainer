@@ -11,12 +11,14 @@ import { Trainer } from "../tactics/Trainer";
 import { PageLoading } from "../../components/Loading";
 
 interface Step {
-  key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "weekly";
+  key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "followups" | "weekly";
   title: string; due: number; done: number; minutes: number; why: string;
   /** What's due in this step, each with its own page (endgame path topics, puzzle sets, study tests). */
-  items?: { title: string; href: string; kind: string }[];
+  items?: { title: string; href: string; kind: string; source?: string; lesson?: { title: string; href: string } | null }[];
+  /** The review step: a game played in the last two days (the step comes first). */
+  fresh?: boolean;
   href?: string | null;
-  next?: { title: string; href: string; action: string; clean: number; need: number } | null;
+  next?: { title: string; href: string; action: string; clean: number; need: number; recent?: number; window?: number } | null;
   color?: Side | null; study_id?: string | null; game?: { id: string; opponent: string; date: string } | null;
 }
 interface TodayData { steps: Step[]; total_due: number; minutes: number }
@@ -58,8 +60,8 @@ export function Today() {
       const j = await api.journal();
       setCards(j.entries.filter((e) => e.is_due));
     }
-    if (s.key === "endgames" || s.key === "themes") {
-      window.location.hash = s.href ?? (s.key === "themes" ? "#/tactics" : "#/endgames");
+    if (s.key === "endgames" || s.key === "themes" || s.key === "followups") {
+      window.location.hash = s.href ?? (s.key === "themes" ? "#/tactics" : s.key === "followups" ? "#/games" : "#/endgames");
       return;
     }
     if (s.key === "review" && s.game) { window.location.hash = `#/games/${s.game.id}`; return; }
@@ -185,14 +187,25 @@ export function Today() {
                       {s.done > 0 && <span className="good-ink">{s.due > 0 ? " · " : ""}{doneText(s)}</span>}
                       {s.due === 0 && s.done === 0 && <span className="muted">Nothing due</span>}
                     </span>
-                    {s.items && s.items.length > 0 && (
+                    {s.key === "followups" && s.items && s.items.length > 0 && (
+                      <ul className="followup-list">
+                        {s.items.map((it) => (
+                          <li key={it.href}>
+                            <a href={it.href}>{it.title}</a> <span className="small muted">from your game {it.source}</span>
+                            {it.lesson && <> · <a className="small" href={it.lesson.href}>lesson: {it.lesson.title}</a></>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {s.key !== "followups" && s.items && s.items.length > 0 && (
                       <span className="step-items">
                         {s.items.map((it) => <a key={it.href} className="step-chip" href={it.href}>{it.title}</a>)}
                       </span>
                     )}
                     {s.due === 0 && s.next && (
                       <span className="small">Next on the endgame path: <a href={s.next.href}>{s.next.action}: {s.next.title}</a>
-                        {s.next.clean > 0 && <span className="muted"> ({s.next.clean} of {s.next.need} clean)</span>}</span>
+                        {s.next.recent ? <span className="muted"> ({s.next.clean} clean in your last {s.next.recent};
+                          mastered at {s.next.need} of {s.next.window ?? 10})</span> : null}</span>
                     )}
                   </div>
                   {s.due > 0 && (
@@ -205,8 +218,8 @@ export function Today() {
             })}
           </ol>
           <p className="small"><a href="#/warmup">Playing a serious game now? Do the five-minute warm-up first →</a></p>
-          <p className="small muted">Endgame tests and the game review open on their own page; come back here afterwards and the
-            list updates.</p>
+          <p className="small muted">Endgame tests, game reviews and the training from them open on their own page; come back here
+            afterwards and the list updates.</p>
         </div>
 
         <aside className="today-side">
@@ -274,7 +287,8 @@ function stepDue(s: Step): string {
     case "endgames": return `${s.due} to review`;
     case "themes": return `${s.due} theme${s.due === 1 ? "" : "s"} to review`;
     case "slow": return "15 minutes or 10 puzzles";
-    case "review": return s.game ? `vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
+    case "review": return s.game ? `${s.due > 1 ? `${s.due} games waiting · ` : ""}first: vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
+    case "followups": return `${s.due} thing${s.due === 1 ? "" : "s"} to train`;
     case "weekly": return "most answers are suggested";
   }
 }
@@ -288,6 +302,7 @@ function doneText(s: Step): string {
     case "endgames": return `${s.done} endgame positions today`;
     case "themes": return `${s.done} library puzzles today`;
     case "weekly": return "✓ next week's focus is set";
+    case "followups": return `${s.done} done today`;
     default: return "";
   }
 }

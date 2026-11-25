@@ -209,12 +209,13 @@ export interface StudyDetail extends StudySummary {
   solution_notes: Record<string, string>;
   solution_moves?: { uci: string; san: string }[];
   variant_family?: string | null;
+  /** The endgame-path topic that replaced this classic study. */
+  retired_to?: string | null;
 }
-export interface EndgameQuiz { id: string; family: string; fen: string; question: string; options: string[]; title: string }
+/** The judging step's answer (the endgame path). */
 export interface EndgameQuizResult {
   correct: boolean; answer: string; explanation: string; zone: string[]; play_id: string; task_goal: string;
 }
-export interface QuizFamily { id: string; title: string; question: string; n: number; ok: number }
 export type Verdict = {
   kind: "best" | "good" | "inaccuracy" | "mistake";
   text: string;
@@ -324,6 +325,17 @@ export interface DrillItem {
 export interface LibPuzzle {
   id: string; fen: string; moves: string[]; rating: number; themes: string[]; game_url: string | null; opening: string | null;
   set: string; set_title: string; my_rating: number; status: MasteryStatus;
+  /** Mixed sessions: how many themes the puzzle was drawn from. */
+  mix?: number;
+}
+/** Training that a reviewed game showed I need: each with a link, where it came from, and whether it's done. */
+export interface FollowUp {
+  kind: "puzzles" | "repertoire" | "endgame" | "convert"; title: string; detail: string; where: string; href: string;
+  total: number; left: number; done: boolean; source: string; lesson?: { title: string; href: string } | null;
+}
+export interface GameFollowUps {
+  game: { id: string; date: string; opponent: string; my_color: Side; result: string; review_status: string; since: string } | null;
+  items: FollowUp[]; journal_cards: number; locked?: boolean;
 }
 export interface PlanMeasures {
   games: number; label: string; from?: string; to?: string; score?: number; lost_on_time_pct?: number;
@@ -387,7 +399,7 @@ export interface JournalEntry {
 }
 
 // ---------------------------------------------------------------- tactics
-export type TacticsMode = "slow" | "missed" | "allowed" | "motif" | "due";
+export type TacticsMode = "slow" | "missed" | "allowed" | "motif" | "due" | "game";
 
 export interface Puzzle {
   id: string;
@@ -630,7 +642,7 @@ export const api = {
   tacticsNext: (mode: TacticsMode, session: number | null, motif?: string | null) => {
     const q = new URLSearchParams({ mode });
     if (session) q.set("session", String(session));
-    if (motif) q.set("motif", motif);
+    if (motif) q.set(mode === "game" ? "game" : "motif", motif);   // game mode: motif carries the game id
     return get<{ puzzle: Puzzle | null }>(`/api/tactics/next?${q}`);
   },
   tacticsCheck: (id: string, fen: string, uci: string) =>
@@ -653,6 +665,10 @@ export const api = {
   practiceLibrary: (group: "tactics" | "endgame") =>
     get<{ sets: LibSet[]; rating: { rating: number; games: number }; total: number; rule: { window: number; need: number } }>(`/api/practice/library?group=${group}`),
   practiceLibraryNext: (theme: string) => get<LibPuzzle>(`/api/practice/library/${theme}/next`),
+  /** A random puzzle from these themes (all of the group's themes when the list is empty). */
+  practiceLibraryMix: (themes: string[], group: "tactics" | "endgame" = "tactics") =>
+    get<LibPuzzle>(`/api/practice/library/mix/next?${new URLSearchParams({ themes: themes.join(","), group })}`),
+  reviewFollowups: (gameId: string) => get<GameFollowUps>(`/api/review/${gameId}/followups`),
   practiceLibraryResult: (pid: string, b: { theme: string; solved: boolean; seconds: number }) =>
     send<MasteryStatus & { my_rating: number; rating_change: number }>("POST", `/api/practice/library/${pid}/result`, b),
   planTracker: () => get<TrackerRow[]>("/api/plan/tracker"),
@@ -663,8 +679,6 @@ export const api = {
   planSetting: (key: string, value: unknown) => send<{ ok: boolean }>("POST", "/api/plan/settings", { key, value }),
   sync: () => send<{ added: number; error: string | null; games: PlanGame[]; engine_started: boolean }>("POST", "/api/sync"),
   endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),
-  quizFamilies: () => get<QuizFamily[]>("/api/endgames/quiz/families"),
-  quizNext: (family: string) => get<EndgameQuiz>(`/api/endgames/quiz/next?family=${family}`),
   quizAnswer: (id: string, answer: string) => send<EndgameQuizResult>("POST", `/api/endgames/quiz/${id}/answer`, { answer }),
   endgameVariant: (studyId: string) => send<{ id: string }>("POST", `/api/endgames/variant/${encodeURIComponent(studyId)}`),
   endgameStudy: (id: string) => get<StudyDetail>(`/api/endgames/studies/${encodeURIComponent(id)}`),

@@ -144,6 +144,19 @@ def next_puzzle(con, theme: str, around: int, exclude: set[str] | None = None, r
     return None
 
 
+def next_mixed(con, themes: list[str], around: int, rng: random.Random | None = None) -> tuple[str, dict] | None:
+    """A random puzzle from any of these themes, near my rating: the theme is drawn first (so a small theme
+    comes up as often as a big one), then a puzzle of it. Returns (theme, puzzle)."""
+    rng = rng or random.Random()
+    pool = [t for t in themes if t in SETS]
+    rng.shuffle(pool)
+    for t in pool:
+        p = next_puzzle(con, t, around, rng=rng)
+        if p:
+            return t, p
+    return None
+
+
 def counts(con) -> dict[str, int]:
     ensure(con)
     return {t: n for t, n in con.execute("SELECT theme, COUNT(*) FROM lib_puzzle_themes GROUP BY theme")}

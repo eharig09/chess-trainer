@@ -26,7 +26,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const [data, setData] = useState<ReviewPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<ReviewRecord>>({});
-  const [engineOn, setEngineOn] = useState(false);
+  const [toolTab, setToolTab] = useState<string | null>(null);
   const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [lesson, setLesson] = useState("");
@@ -98,6 +98,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
     try {
       const d = await api.reveal(gameId);
       setData(d);
+      setToolTab("engine");
     } catch {
       setError("Couldn't reveal: mark the turning point and write a note first.");
     } finally {
@@ -160,7 +161,9 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
               mistakes={revealed ? mistakeAt : new Map()} />
           </MovesPanel>
         }
-        tools={<>
+        tab={toolTab ?? (revealed ? "engine" : "notes")} onTab={setToolTab}
+        tools={[
+          { key: "notes", label: "Your analysis", content: <>
           <div className="card">
             <MoveAnnotation label={hereLabel} glyph={here?.glyph}
               comment={onGame ? data.notes[String(cursor)] : here?.comment}
@@ -185,8 +188,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
               {!draft.turning_ply && <span>No turning point yet: go to the move where the game became difficult and mark it.</span>}
             </p>
           </div>
-
-          {!revealed && (
+            {!revealed && (
             <div className="card">
               <h2>Before the engine</h2>
               <label className="field-block">
@@ -219,9 +221,9 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                 </p>
               )}
             </div>
-          )}
-
-          {revealed && data.engine && (
+            )}
+          </> },
+          ...(revealed && data.engine ? [{ key: "engine", label: "Engine check", badge: data.engine.mistakes.length || null, content: <>
             <div className="card">
               <h2>Engine check</h2>
               <EvalGraph curve={data.engine.curve} labelFor={label} cursor={cursor} onSelect={setCursor} marks={marks}
@@ -234,25 +236,6 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                 ))}
               </ul>
             </div>
-          )}
-
-          {revealed && (
-            <div className="card">
-              <div className="row spread">
-                <h2 style={{ margin: 0 }}>Engine lines</h2>
-                <button className="small-btn" aria-pressed={engineOn} onClick={() => setEngineOn(!engineOn)}>{engineOn ? "Hide" : "Show"}</button>
-              </div>
-              {engineOn ? (
-                <>
-                  <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} onArrows={setEngArrows} />
-                  <p className="small muted">Click a move to play the line up to there; it becomes one of your lines.</p>
-                </>
-              ) : <p className="small muted">Top engine lines for whatever position is on the board, including your own lines.</p>}
-            </div>
-          )}
-
-          {revealed && data.engine && (
-            <>
               <div className="card">
                 <h2>Your mistakes ({data.engine.mistakes.length})</h2>
                 {data.engine.mistakes.length === 0 && <p className="muted">No moves lost 10% or more. Well played.</p>}
@@ -273,11 +256,16 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                   {done && <span className="small good-ink">✓ Reviewed. Counted as analyzed on your plan.</span>}
                 </div>
               </div>
-            </>
-          )}
-
-          <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} />
-        </>}
+          </> }] : []),
+          ...(revealed ? [{ key: "lines", label: "Engine lines", content: (
+            <div className="pad">
+              <EnginePanel fen={fen} myColor={g.my_color} onPlay={(ucis) => lines.goTo([...lines.path, ...ucis])} onArrows={setEngArrows} />
+              <p className="small muted">For whatever position is on the board, including your own lines. Click a move to play the line
+                up to there; it becomes one of your lines.</p>
+            </div>
+          ) }] : []),
+          { key: "rep", label: "Repertoire", content: <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} /> },
+        ]}
       />
     </section>
   );

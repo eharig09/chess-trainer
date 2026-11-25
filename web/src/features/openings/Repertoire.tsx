@@ -26,6 +26,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [fields, setFields] = useState<Record<string, string>>({});
   const [games, setGames] = useState<RepGame[]>([]);
   const [drill, setDrill] = useState(false);
+  const [tab, setTab] = useState("position");
   const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
     { field: "placement", text: "", game_id: null, ply: null });
   const [msg, setMsg] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     lines.goTo(g.exit.rep_path);
     setDraft({ field: g.exit.default_field ?? "placement", text: "", game_id: g.id, ply: g.exit.ply ?? null,
       hint: `${g.date} vs ${g.opponent}: ${EXIT_TEXT[g.exit.kind]?.(g) ?? ""}` });
-    document.querySelector(".ws-tools")?.scrollTo({ top: 0, behavior: "smooth" });
+    setTab("position");
   };
 
   const grouped = Object.keys(fields).map((f) => ({ f, list: here.filter((n) => n.field === f) })).filter((x) => x.list.length);
@@ -138,7 +139,9 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               empty="No lines yet: play moves on the board and add them." />
           </MovesPanel>
         }
-        tools={<>
+        tab={tab} onTab={setTab}
+        tools={[
+          { key: "position", label: "This position", content: <div className="pad">
           <h2 className="opening-name">{throughLines[0]?.name ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire")}</h2>
           <p className="small">
             {path.length ? formatLine(path.map((_, i) => lines.tree && sanAt(lines.tree, path.slice(0, i + 1))), 1) : "Start position"}
@@ -185,6 +188,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
             </div>
           </div>
 
+          </div> },
+          { key: "games", label: "Recent games", badge: games.filter((x) => !x.exit.noted && x.exit.rep_path).length || null, content: <>
           <div className="card">
             <h3>Where your recent games left your lines</h3>
             <p className="small muted">The plan: after each game, review only until the position became unfamiliar and add one
@@ -203,7 +208,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               </tbody>
             </table>
           </div>
-        </>}
+          </> },
+        ]}
       />
     </div>
   );

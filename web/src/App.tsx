@@ -22,23 +22,23 @@ const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ defa
 
 type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time" | "convert" | "warmup";
 
-const NAV: { id: Route; label: string; group: string }[] = [
-  { id: "plan", label: "My plan", group: "" },
-  { id: "today", label: "Today's session", group: "" },
-  { id: "warmup", label: "Pre-game warm-up", group: "" },
-  { id: "games", label: "Games", group: "Review" },
-  { id: "journal", label: "Error journal", group: "Review" },
-  { id: "tactics", label: "Tactics", group: "Train" },
-  { id: "think", label: "Think & calculate", group: "Train" },
-  { id: "endgames", label: "Endgames", group: "Train" },
-  { id: "convert", label: "Winning positions", group: "Train" },
-  { id: "squares", label: "Squares", group: "Train" },
-  { id: "openings", label: "Openings", group: "Study" },
-  { id: "themes", label: "Positional themes", group: "Study" },
-  { id: "history", label: "Chess history", group: "Study" },
-  { id: "teach", label: "Teaching", group: "Teach" },
-  { id: "overview", label: "Overview", group: "Stats" },
-  { id: "time", label: "Time use", group: "Stats" },
+const NAV: { id: Route; label: string; group: string; icon: string }[] = [
+  { id: "plan", label: "My plan", group: "", icon: "▦" },
+  { id: "today", label: "Today's session", group: "", icon: "◎" },
+  { id: "warmup", label: "Warm-up", group: "", icon: "↯" },
+  { id: "games", label: "Games", group: "Review", icon: "♟" },
+  { id: "journal", label: "Error journal", group: "Review", icon: "✎" },
+  { id: "tactics", label: "Tactics", group: "Train", icon: "⚔" },
+  { id: "think", label: "Think & calculate", group: "Train", icon: "∴" },
+  { id: "endgames", label: "Endgames", group: "Train", icon: "♔" },
+  { id: "convert", label: "Winning positions", group: "Train", icon: "★" },
+  { id: "squares", label: "Squares", group: "Train", icon: "▣" },
+  { id: "openings", label: "Openings", group: "Study", icon: "♞" },
+  { id: "themes", label: "Positional themes", group: "Study", icon: "◈" },
+  { id: "history", label: "Chess history", group: "Study", icon: "⌛" },
+  { id: "teach", label: "Teaching", group: "Teach", icon: "✍" },
+  { id: "overview", label: "Overview", group: "Stats", icon: "▤" },
+  { id: "time", label: "Time use", group: "Stats", icon: "⏱" },
 ];
 const TITLES: Record<Route, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label])) as Record<Route, string>;
 
@@ -94,21 +94,33 @@ export default function App() {
   useEffect(() => { document.title = `${TITLES[route]} · Chess Trainer`; }, [route]);
   const { meta, offline } = useMeta();
   const badges = useBadges(route);
+  // remembered; the first time, laptops start collapsed so the board gets the room
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = localStorage.getItem("trainer.navCollapsed");
+    return saved === null ? window.innerWidth < 1500 : saved === "1";
+  });
+  useEffect(() => { localStorage.setItem("trainer.navCollapsed", collapsed ? "1" : "0"); }, [collapsed]);
   let lastGroup = "";
 
   return (
     <FilterProvider>
-      <div className="shell">
+      <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
         <nav className="nav">
-          <div className="brand">♞ Trainer</div>
+          <div className="brand-row">
+            <div className="brand">♞ <span className="nav-text">Trainer</span></div>
+            <button className="nav-toggle" onClick={() => setCollapsed(!collapsed)}
+              title={collapsed ? "Show the sidebar" : "Collapse the sidebar (more room for the board)"}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "»" : "«"}</button>
+          </div>
           {NAV.map((n) => {
             const head = n.group && n.group !== lastGroup ? n.group : null;
             lastGroup = n.group;
             return (
               <div key={n.id} className="nav-item">
                 {head && <span className="nav-group">{head}</span>}
-                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined}>
-                  {n.label}
+                <a href={`#/${n.id}`} aria-current={route === n.id ? "page" : undefined} title={collapsed ? n.label : undefined}>
+                  <span className="nav-icon" aria-hidden>{n.icon}</span>
+                  <span className="nav-text">{n.label}</span>
                   {badges[n.id] ? <span className="nav-badge" title={badges[n.id]!.title}>{badges[n.id]!.n}</span> : null}
                 </a>
               </div>

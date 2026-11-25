@@ -8,16 +8,31 @@ import { useLines } from "../lib/useLines";
 import { EnginePanel } from "./Annotate";
 import { MoveTree } from "./MoveTree";
 import { PieceBoard, type BoardArrow } from "./PieceBoard";
-import { MovesPanel, Workspace } from "./Workspace";
+import { MovesPanel, Workspace, type ToolTab } from "./Workspace";
 
-export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation, engine = true, onClose, children }: {
+export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation, engine = true, onClose, children, mainLabel = "Result" }: {
   id: string; startFen: string; base?: string[]; extra?: string[][]; orientation: Side; engine?: boolean; onClose?: () => void;
   children?: ReactNode;
+  /** Label of the first tab (the children), when there's also an engine tab. */
+  mainLabel?: string;
 }) {
   const lines = useLines({ key: null, startFen, base, locked: extra });
   const drawings = useDrawings([], lines.path.join(" "));
-  const [showEngine, setShowEngine] = useState(engine);
   const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
+  const tabs: ToolTab[] = [
+    ...(children || onClose ? [{ key: "main", label: mainLabel, content: (
+      <div className="pad">
+        {onClose && <button className="back-btn" onClick={onClose}>← Back to the position</button>}
+        {children}
+      </div>
+    ) }] : []),
+    ...(engine ? [{ key: "engine", label: "Engine lines", content: (
+      <div className="pad">
+        <EnginePanel fen={lines.fen} myColor={orientation} onPlay={(u) => lines.goTo([...lines.path, ...u])} onArrows={setEngArrows} />
+        <p className="small muted">Click a move to play the line up to there.</p>
+      </div>
+    ) }] : []),
+  ];
   return (
     <Workspace
       nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
@@ -31,19 +46,7 @@ export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation
             cellClass={(_, n) => (n.locked ? "" : "var-move")} empty="Drag pieces to try a line." />
         </MovesPanel>
       }
-      tools={<>
-        {onClose && <button className="back-btn" onClick={onClose}>← Back to the position</button>}
-        {children}
-        {engine && (
-          <div className="card engine-card">
-            <div className="row spread">
-              <strong>Engine lines</strong>
-              <button className="small-btn" onClick={() => setShowEngine(!showEngine)}>{showEngine ? "Hide" : "Show"}</button>
-            </div>
-            {showEngine && <EnginePanel fen={lines.fen} myColor={orientation} onPlay={(u) => lines.goTo([...lines.path, ...u])} onArrows={setEngArrows} />}
-          </div>
-        )}
-      </>}
+      tools={tabs.length > 1 ? tabs : tabs[0]?.content}
     />
   );
 }

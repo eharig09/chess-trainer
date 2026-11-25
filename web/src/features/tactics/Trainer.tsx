@@ -61,6 +61,9 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   const [guess, setGuess] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [analysing, setAnalysing] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [sessStats, setSessStats] = useState<{ attempted: number; solved: number; seconds: number; counted: boolean } | null>(null);
+  const pausedAt = useRef<number | null>(null);
   const started = useRef(Date.now());
   const stopped = useRef<number | null>(null);
   const timers = useRef<number[]>([]);
@@ -91,12 +94,34 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (stopped.current === null) setElapsed((Date.now() - started.current) / 1000);
+      if (stopped.current === null && pausedAt.current === null) setElapsed((Date.now() - started.current) / 1000);
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
 
   const seconds = () => ((stopped.current ?? Date.now()) - started.current) / 1000;
+
+  const pause = useCallback(() => {
+    if (pausedAt.current !== null) return;
+    pausedAt.current = Date.now();
+    setPaused(true);
+  }, []);
+  const resume = useCallback(() => {
+    if (pausedAt.current === null) return;
+    if (stopped.current === null) started.current += Date.now() - pausedAt.current;   // paused time doesn't count
+    pausedAt.current = null;
+    setPaused(false);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "p" || e.key === "P") { e.preventDefault(); if (pausedAt.current === null) pause(); else resume(); }
+    };
+    const onHide = () => { if (document.hidden) pause(); };      // switching tabs pauses, so the time stays honest
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", onHide);
+    return () => { window.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onHide); };
+  }, [pause, resume]);
 
   const submit = async (solvedNow: boolean, motifGuess: string | null) => {
     if (!p) return;
@@ -107,6 +132,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
         seconds: seconds(), line_text: lineText.trim() || null, motif_guess: motifGuess, hints,
       });
       setResult(r);
+      if (r.session) setSessStats(r.session);
       setStage("result");
     } finally {
       setBusy(false);
@@ -194,20 +220,20 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   else if (p.source === "opponent") prompt = `Your opponent's chance. After your ${p.prev_san}, find what ${sideName(p.solver)} could play.`;
   else prompt = mode === "missed" ? "You missed a tactic here. Find it." : "Find the tactic.";
 
-  const sess = result?.session;
 
   return (
     <section className="page wide">
       <header className="page-head">
         <div>
           <h1>{mode === "slow" ? "Slow tactics session" : mode === "due" ? "Puzzles due" : mode === "missed" ? "Shots I missed" : mode === "allowed" ? "Shots I allowed" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`}</h1>
-          <p className="muted small">
-            {sess ? `${sess.attempted} done · ${sess.solved} right · ${mmss(sess.seconds)} solving` : "Session started"}
-            {" · "}counts toward this week's plan at {rule.minutes} min or {rule.puzzles} puzzles
-            {sess?.counted && <span className="badge good" style={{ marginLeft: 6 }}>✓ counted</span>}
-          </p>
+          <SessionProgress stats={sessStats} live={stage === "solve" || stage === "decide" ? elapsed : 0} rule={rule} />
         </div>
-        <button onClick={onExit}>End session</button>
+        <div className="row">
+          <button onClick={paused ? resume : pause} aria-pressed={paused} title="Pause (P): hides the board and stops the clock">
+            {paused ? "▶ Resume" : "❚❚ Pause"}
+          </button>
+          <button onClick={onExit}>End session</button>
+        </div>
       </header>
 
       {analysing && result ? (
@@ -217,17 +243,25 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
             onReplay={() => { setAnalysing(false); playSolution(); }} onNext={() => next(session)} onAnalyse={() => {}} analysing />
         </AnalysisBoard>
       ) : (
-      <div className="study">
+      <div className={`study${paused ? " is-paused" : ""}`}>
         <div className="study-board">
+          {paused && (
+            <div className="paused-cover" role="dialog" aria-label="Paused">
+              <strong>Paused</strong>
+              <span className="small">The clock is stopped and the position is hidden.</span>
+              <button className="primary" onClick={resume} autoFocus>▶ Resume</button>
+              <span className="small muted">or press P</span>
+            </div>
+          )}
           <PieceBoard drawable id={`pz-${p.id}`} fen={fen} orientation={p.solver} movableColor={p.solver} askPromotion
-            lastMove={lastMove} arrows={arrows} onMove={stage === "solve" && !busy ? onMove : undefined} />
+            lastMove={lastMove} arrows={arrows} onMove={stage === "solve" && !busy && !paused ? onMove : undefined} />
           <p className="small muted">From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</p>
         </div>
 
         <aside className="study-side">
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h2 style={{ margin: 0 }}>{sideName(p.solver)} to move</h2>
-            <span className={`timer${elapsed > 60 ? " slow" : ""}`} title="Slow is the point: take your time">⏱ {mmss(elapsed)}</span>
+            <span className={`timer${elapsed > 60 ? " slow" : ""}`} title="This puzzle. Slow is the point: take your time">⏱ {mmss(elapsed)}</span>
           </div>
           <p className="prompt">{prompt}</p>
 
@@ -346,6 +380,33 @@ function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext, onAnal
         {!analysing && <button onClick={onAnalyse}>Analyse other lines</button>}
         <a className="small" href={`#/games/${p.game_id}`}>Open game review</a>
       </div>
+    </div>
+  );
+}
+
+/** Session progress toward the plan's rule (a session counts at N minutes or N puzzles): time and puzzles. */
+function SessionProgress({ stats, live, rule }: {
+  stats: { attempted: number; solved: number; seconds: number; counted: boolean } | null; live: number;
+  rule: { minutes: number; puzzles: number };
+}) {
+  const secs = (stats?.seconds ?? 0) + live;
+  const n = stats?.attempted ?? 0;
+  const tPct = Math.min(100, (100 * secs) / (rule.minutes * 60));
+  const nPct = Math.min(100, (100 * n) / rule.puzzles);
+  const counted = stats?.counted || tPct >= 100 || nPct >= 100;
+  return (
+    <div className="sess-progress" aria-label="Session progress">
+      <div className="sp-item" title={`Counts for your plan at ${rule.minutes} minutes`}>
+        <span className="sp-label">Time</span>
+        <span className="sp-bar"><span style={{ width: `${tPct}%` }} /></span>
+        <span className="sp-num num">{mmss(secs)} <span className="muted">/ {rule.minutes}:00</span></span>
+      </div>
+      <div className="sp-item" title={`Counts for your plan at ${rule.puzzles} puzzles`}>
+        <span className="sp-label">Puzzles</span>
+        <span className="sp-bar"><span style={{ width: `${nPct}%` }} /></span>
+        <span className="sp-num num">{n} <span className="muted">/ {rule.puzzles}</span>{stats ? <span className="muted"> · {stats.solved} right</span> : null}</span>
+      </div>
+      {counted && <span className="badge good">✓ counts for this week's plan</span>}
     </div>
   );
 }

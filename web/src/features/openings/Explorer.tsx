@@ -35,7 +35,6 @@ export function Explorer({ color, path, onNavigate }: Props) {
   const key = useFilterKey();
   const [node, setNode] = useState<TreeNode | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showSuggest, setShowSuggest] = useState(false);
   const [hoverUci, setHoverUci] = useState<string | null>(null);
   // every line I explore is kept (one tree per colour); going back keeps the moves ahead until I try a new one
   const lines = useLines({ key: `openings-${color}`, startFen: START_FEN, navigate: (p) => onNavigate(color, p) });
@@ -47,7 +46,6 @@ export function Explorer({ color, path, onNavigate }: Props) {
   useEffect(() => {
     let alive = true;
     setError(null);
-    setShowSuggest(false);
     api
       .openingTree(color, path, filters)
       .then((n) => alive && setNode(n))
@@ -111,11 +109,13 @@ export function Explorer({ color, path, onNavigate }: Props) {
             onSelect={(p) => onNavigate(color, p)} empty="Drag a piece or click a move in the table to start a line. Every line you try is kept." />
         </MovesPanel>
       }
-      tools={<>
-        {error && <p className="callout">{error}</p>}
-        {!node && !error && <p className="muted">Loading…</p>}
-        {node && (
-          <>
+      tools={[
+        { key: "position", label: "This position", content: (
+          <div className="pad">
+            {error && <p className="callout">{error}</p>}
+            {!node && !error && <p className="muted">Loading…</p>}
+            {node && (
+              <>
             <h2 className="opening-name">
               {node.opening ? `${node.opening.name}` : path.length ? "Unnamed position" : "Starting position"}
               {node.opening && <span className="muted small"> · {node.opening.eco}</span>}
@@ -164,24 +164,25 @@ export function Explorer({ color, path, onNavigate }: Props) {
               <p className="small muted">Engine line: {formatLine(best.pv, plyNext)}</p>
             )}
 
-            {here && (
-              <div className="card">
-                <MoveAnnotation label={moveLabel(path.length, here.san)} glyph={here.glyph} comment={here.comment}
-                  onGlyph={(g) => lines.annotate(path, { glyph: g })} onComment={(c) => lines.annotate(path, { comment: c })}
-                  placeholder="Comment on this move (saved with your lines)" />
-              </div>
+              </>
             )}
-
-            {node.my_turn &&
-              (showSuggest ? (
-                <SuggestionPanel color={color} path={path} title="Suggested moves here" limit={4}
-                  onExplore={(c, p) => onNavigate(c, p)} />
-              ) : (
-                <button onClick={() => setShowSuggest(true)}>Suggest moves for this position</button>
-              ))}
-          </>
-        )}
-      </>}
+          </div>
+        ) },
+        { key: "notes", label: "Notes", badge: here?.comment || here?.glyph ? "•" : null, content: (
+          <div className="pad">
+            {here ? (
+              <MoveAnnotation label={moveLabel(path.length, here.san)} glyph={here.glyph} comment={here.comment}
+                onGlyph={(g) => lines.annotate(path, { glyph: g })} onComment={(c) => lines.annotate(path, { comment: c })}
+                placeholder="Comment on this move (saved with your lines)" />
+            ) : <p className="muted small">Play or pick a move, then comment on it here. Comments are saved with your lines.</p>}
+          </div>
+        ) },
+        ...(node?.my_turn ? [{ key: "suggest", label: "Suggestions", content: (
+          <div className="pad">
+            <SuggestionPanel color={color} path={path} title="Suggested moves here" limit={4} onExplore={(c, p) => onNavigate(c, p)} />
+          </div>
+        ) }] : []),
+      ]}
     />
   );
 

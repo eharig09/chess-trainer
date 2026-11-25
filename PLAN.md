@@ -529,6 +529,13 @@ what makes daily training easier.
   hovering a move in a line shows it in amber with the moves before it. Hovering a move in the explorer table
   draws it too.
 
+- Also on request (2026-11-24):
+  - Tactics: pause (button or P; switching tabs pauses too) hides the board and stops the clock; a session counter
+    shows time and puzzles against the plan's 15 minutes / 10 puzzles.
+  - Analysis layout: from 1280px wide, board | full-height move list | tools; tools are one tabbed panel instead of a
+    stack of cards (review: Your analysis / Engine check / Engine lines / Repertoire); the sidebar collapses to an
+    icon rail (remembered; starts collapsed on screens under 1500px).
+
 **Step 4: timed to the plan**
 - Week 9 (Jan 19): choosing a White repertoire: pick a first move (the plan suggests 1.e4) and seed starter lines.
 - Week 13 (Feb 16): import over-the-board games from PGN (phase 4 asks for an OTB session).

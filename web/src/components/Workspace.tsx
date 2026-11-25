@@ -1,19 +1,25 @@
 // The analysis workspace: board, move list and tools on one screen.
-//   wide screens     board | moves | tools        (three columns, each the height of the window)
-//   laptop screens   board | moves over tools     (the move list stays on top, tools scroll under it)
-//   narrow screens   everything stacked
+//   1280px and wider   board | moves | tools      (three columns, each the full height: the move list never stops short)
+//   900–1279px         board | moves over tools
+//   narrow screens     everything stacked
+// Tools can be a list of tabs: one panel with a tab bar instead of a stack of cards.
 // The board is sized from the space left below the page header, so the move list is never below the fold.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FlipContext } from "../lib/flip";
 import type { Lines } from "../lib/useLines";
 import { LineControls } from "./MoveTree";
 
-export function Workspace({ board, under, moves, tools, nav, className = "" }: {
+export interface ToolTab { key: string; label: string; content: ReactNode; badge?: string | number | null }
+
+export function Workspace({ board, under, moves, tools, tab, onTab, nav, className = "" }: {
   board: ReactNode;
   /** A line or two under the board (drawing bar, status). */
   under?: ReactNode;
   moves: ReactNode;
-  tools?: ReactNode;
+  tools?: ReactNode | ToolTab[];
+  /** Controlled tab (optional): which tool tab is open. */
+  tab?: string;
+  onTab?: (key: string) => void;
   /** Step through moves with the mouse wheel over the board. */
   nav?: { prev: (() => void) | null; next: (() => void) | null };
   className?: string;
@@ -21,6 +27,10 @@ export function Workspace({ board, under, moves, tools, nav, className = "" }: {
   const ref = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
+  const [ownTab, setOwnTab] = useState<string | null>(null);
+  const tabs = Array.isArray(tools) ? (tools as ToolTab[]) : null;
+  const activeKey = tabs ? ((tab ?? ownTab) && tabs.some((t) => t.key === (tab ?? ownTab)) ? (tab ?? ownTab)! : tabs[0]?.key) : null;
+  const pick = (k: string) => { setOwnTab(k); onTab?.(k); };
 
   // where the workspace starts decides how much height is left for the board
   useLayoutEffect(() => {
@@ -77,7 +87,18 @@ export function Workspace({ board, under, moves, tools, nav, className = "" }: {
         </div>
         <div className="ws-side">
           <div className="ws-moves">{moves}</div>
-          {tools && <div className="ws-tools">{tools}</div>}
+          {tabs ? (
+            <div className="ws-tools panel">
+              <div className="tool-tabs" role="tablist" aria-label="Tools">
+                {tabs.map((t) => (
+                  <button key={t.key} role="tab" aria-selected={t.key === activeKey} onClick={() => pick(t.key)}>
+                    {t.label}{t.badge ? <span className="tab-badge">{t.badge}</span> : null}
+                  </button>
+                ))}
+              </div>
+              <div className="tool-body" role="tabpanel">{tabs.find((t) => t.key === activeKey)?.content}</div>
+            </div>
+          ) : tools ? <div className="ws-tools">{tools as ReactNode}</div> : null}
         </div>
       </div>
     </FlipContext.Provider>

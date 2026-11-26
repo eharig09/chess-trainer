@@ -283,6 +283,18 @@ export interface PlanOverview {
   last_sync: { ts: string; added: number; error: string | null } | null;
   engine_running: boolean;
 }
+/** An annotated opening study: built in (my repertoire) or imported from Lichess / PGN. */
+export interface OpeningStudyInfo {
+  id: string; title: string; about: string | null; source: "built-in" | "lichess" | "pgn"; url: string | null;
+  color: Side | null; chapters: string[];
+}
+export interface StudyChapter { title: string; color: Side | null; start_fen: string; intro: string; tree: LineTree }
+export interface OpeningStudy { id: string; title: string; about: string | null; source: string; url: string | null; chapters: StudyChapter[] }
+/** A study move that reaches the explorer's position, with its comment. */
+export interface StudyNote {
+  study_id: string; study: string; chapter: string; ch: number; path: string[]; comment: string | null; glyph: string | null; next: string[];
+}
+
 export interface SyncResult {
   added: number; error: string | null; games: PlanGame[]; engine_started: boolean;
   /** A full sweep, and how many games Lichess sent (all of them, for a sweep). */
@@ -683,6 +695,17 @@ export const api = {
   planWeekly: (week: number, field: string, value: string) =>
     send<{ ok: boolean }>("POST", "/api/plan/weekly", { week, field, value }),
   planSetting: (key: string, value: unknown) => send<{ ok: boolean }>("POST", "/api/plan/settings", { key, value }),
+  studies: () => get<OpeningStudyInfo[]>("/api/studies"),
+  study: (id: string) => get<OpeningStudy>(`/api/studies/${encodeURIComponent(id)}`),
+  studyNotesAt: (fen: string) => get<StudyNote[]>(`/api/studies/at?fen=${encodeURIComponent(fen)}`),
+  studyDelete: (id: string) => send<{ ok: boolean }>("DELETE", `/api/studies/${encodeURIComponent(id)}`),
+  /** Import a Lichess study (by link) or pasted PGN; the error carries Lichess's or the parser's reason. */
+  studyImport: async (body: { url?: string; pgn?: string; title?: string }) => {
+    const r = await fetch("/api/studies/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : `Import failed (${r.status})`);
+    return d as { id: string; title: string; chapters: number };
+  },
   /** Import new games from Lichess; `full` sweeps the whole history for any game that's missing. */
   sync: (full = false) => send<SyncResult>("POST", `/api/sync${full ? "?full=true" : ""}`),
   endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),

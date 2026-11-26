@@ -19,6 +19,7 @@ GETS = [
     "/api/endgames/books", "/api/endgames/studies/kp-sixth", "/api/practice/library/mix/next",
     "/api/practice/library/mix/next?themes=fork,pin", "/api/practice/library/mix/next?group=endgame", "/api/themes",
     "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats", "/api/timeuse", "/api/timeuse?speed=rapid", "/api/endgames/conversion", "/api/plan/week/1/suggest", "/api/tactics/warmup",
+    "/api/studies", "/api/studies/b-caro-kann", "/api/studies/b-slav",
 ]
 
 
@@ -128,3 +129,37 @@ def test_review_mode_must_be_full_or_quick():
     gid = client.get("/api/games?limit=1").json()[0]["id"] if isinstance(client.get("/api/games?limit=1").json(), list) \
         else client.get("/api/games?limit=1").json()["games"][0]["id"]
     assert client.put(f"/api/review/{gid}", json={"mode": "engine-first"}).status_code == 422
+
+
+def test_opening_studies_import_read_and_delete():
+    """Built-in studies are listed; a pasted PGN becomes a study (the test deletes only the one it made)."""
+    ids = {s["id"] for s in client.get("/api/studies").json()}
+    assert {"b-caro-kann", "b-slav"} <= ids
+    ck = client.get("/api/studies/b-caro-kann").json()
+    assert ck["chapters"][0]["title"].startswith("Classical") and ck["chapters"][0]["color"] == "black"
+    # the explorer finds study notes by position, transpositions included (1.d4 c6 2.e4 d5 is a Caro-Kann)
+    import chess
+    b = chess.Board()
+    for san in ["d4", "c6", "e4", "d5", "Nc3", "dxe4", "Nxe4", "Bf5"]:
+        b.push_san(san)
+    notes = client.get("/api/studies/at", params={"fen": b.fen()}).json()
+    assert any(n["study_id"] == "b-caro-kann" and n["comment"] for n in notes)
+
+    pgn = ('[Event "Test study: First"]\n[Orientation "white"]\n\n'
+           '1. e4 $1 { Centre. [%cal Gd2d4] } (1. d4 { Also. }) 1... e5 *')
+    r = client.post("/api/studies/import", json={"pgn": pgn})
+    assert r.status_code == 200, r.text
+    sid = r.json()["id"]
+    try:
+        st = client.get(f"/api/studies/{sid}").json()
+        assert st["title"] == "Test study"
+        ch = st["chapters"][0]
+        e4 = ch["tree"]["children"][0]
+        assert (ch["title"], ch["color"], e4["glyph"], e4["comment"]) == ("First", "white", "!", "Centre.")
+        assert ch["tree"]["shapes"]["e2e4"] == [{"from": "d2", "to": "d4", "color": "green"}]
+        assert [c["san"] for c in ch["tree"]["children"]] == ["e4", "d4"]
+    finally:
+        assert client.delete(f"/api/studies/{sid}").status_code == 200
+    assert client.get(f"/api/studies/{sid}").status_code == 404
+    assert client.delete("/api/studies/b-caro-kann").status_code == 404      # built-ins stay
+    assert client.post("/api/studies/import", json={"url": "https://example.com/x"}).status_code == 400

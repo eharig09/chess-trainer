@@ -289,3 +289,28 @@ def test_lichess_sweep_checks_the_whole_history(tmp_path, monkeypatch):
                 (json.dumps([{"uci": "a"}, {"uci": "b"}]), *left))
     started.clear()
     assert not sync_mod.sync(con, full=True)["engine_started"] and not started
+
+
+def test_builtin_opening_studies_are_legal_and_annotated():
+    from analysis import opening_studies as o
+    for b in o.BUILTIN:
+        chapters = o.parse(b["pgn"])          # raises on any illegal move
+        assert chapters and all(c["color"] == b["color"] and c["intro"] and c["title"] for c in chapters)
+        for c in chapters:
+            board, node, n = chess.Board(c["start_fen"]), c["tree"], 0
+            while node["children"]:            # the main line is mostly commented, and long enough to teach
+                node = node["children"][0]
+                board.push_uci(node["uci"])
+                n += bool(node.get("comment"))
+            assert n >= 1 and board.ply() >= 6, c["title"]
+            for k, shapes in c["tree"].get("shapes", {}).items():
+                assert all(s["color"] in ("green", "red", "blue", "yellow") for s in shapes), k
+
+
+def test_lichess_study_links():
+    from analysis import opening_studies as o
+    assert o.STUDY_URL.search("https://lichess.org/study/AbCdEfGh").groups() == ("AbCdEfGh", None)
+    assert o.STUDY_URL.search("lichess.org/study/AbCdEfGh/12345678#3").groups() == ("AbCdEfGh", "12345678")
+    import pytest
+    with pytest.raises(ValueError):
+        o.fetch_lichess("https://lichess.org/@/someone")

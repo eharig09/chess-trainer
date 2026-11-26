@@ -40,6 +40,10 @@ cd web; npm run build; cd ..
 .venv\Scripts\python -m analysis.sync
 .venv\Scripts\python -m analysis.sync --full
 
+# Opening studies (Openings → Studies): built-in annotated chapters for my 1...c6 repertoire live in
+# analysis/opening_studies.py (PGN with comments, NAGs and [%cal] arrows); Lichess studies or PGN can be imported
+# in the app. The tests check every built-in move is legal.
+
 # Tactics: rebuild puzzles from my games (also runs automatically after an engine pass) / print the report
 .venv\Scripts\python -m analysis.tactics
 .venv\Scripts\python -m analysis.tactics --report

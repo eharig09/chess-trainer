@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type RepertoireItem, type Side } from "../../api";
-import { DrawingBar, MoveAnnotation } from "../../components/Annotate";
+import { DrawingBar, EnginePanel, MoveAnnotation } from "../../components/Annotate";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
-import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
+import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { useDrawings } from "../../lib/useDrawings";
 import { useLines } from "../../lib/useLines";
 import { SuggestionPanel } from "./SuggestionPanel";
+import { StudyNotesHere } from "./Studies";
 import { RepertoireDrill } from "./RepertoireDrill";
 import { moveArrows, MoveStatsTable, PositionHeader, RepHere, repMovesAt, useMoveRows, useOpeningNode } from "./MoveStats";
 import { InlineLoading } from "../../components/Loading";
@@ -36,13 +37,13 @@ export function Explorer({ color, path, onNavigate }: Props) {
   useEffect(() => { api.repertoire(color).then(setRep).catch(() => setRep([])); }, [color]);
   const repMoves = useMemo(() => repMovesAt(rep, node?.path ?? []), [rep, node]);
   const rows = useMoveRows(node, color, repMoves);
-  const best = node?.engine?.lines[0];
-  const arrows = moveArrows(node, rows, hoverUci);
+  // hovering a move in an engine line shows that line on the board; otherwise the table's arrows
+  const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
+  const arrows = engArrows.some((a) => a.kind === "hover") ? engArrows : moveArrows(node, rows, hoverUci);
   const [practising, setPractising] = useState(false);
   useEffect(() => { setPractising(false); }, [color]);
   const endsOnMine = path.length > 0 && (path.length % 2 === 1) === (color === "white");
   const go = (uci: string) => onNavigate(color, [...lines.path, uci]);
-  const plyNext = path.length + 1;
 
   if (practising) {
     return (
@@ -89,14 +90,20 @@ export function Explorer({ color, path, onNavigate }: Props) {
               </div>
             )}
             <RepHere node={node} rows={rows} repMoves={repMoves} />
+            {path.length > 0 && <StudyNotesHere fen={node.fen} />}
 
             <MoveStatsTable node={node} rows={rows} repMoves={repMoves} hoverUci={hoverUci} onHover={setHoverUci} onPlay={go} />
-            {best && best.pv.length > 1 && (
-              <p className="small muted">Engine line: {formatLine(best.pv, plyNext)}</p>
-            )}
 
               </>
             )}
+          </div>
+        ) },
+        { key: "engine", label: "Engine lines", content: (
+          <div className="pad">
+            {node ? <EnginePanel fen={node.fen} myColor={color} onPlay={(ucis) => onNavigate(color, [...path, ...ucis])} onArrows={setEngArrows} />
+              : <InlineLoading label="Loading…" />}
+            <p className="small muted">The engine's three best lines from here, each played on: hover a move to see the line on the
+              board, click it to go there.</p>
           </div>
         ) },
         { key: "notes", label: "Notes", badge: here?.comment || here?.glyph ? "•" : null, content: (

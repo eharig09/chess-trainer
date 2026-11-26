@@ -290,6 +290,11 @@ export interface OpeningStudyInfo {
 }
 export interface StudyChapter { title: string; color: Side | null; start_fen: string; intro: string; tree: LineTree }
 export interface OpeningStudy { id: string; title: string; about: string | null; source: string; url: string | null; chapters: StudyChapter[] }
+/** A study's lines as repertoire lines (my moves only up to the study's own mistakes), and whether I have each. */
+export interface StudyRepLines {
+  lines: { path: string; san_line: string; color: Side; chapter: number; name: string; in_repertoire: boolean }[];
+  missing: number;
+}
 /** A study move that reaches the explorer's position, with its comment. */
 export interface StudyNote {
   study_id: string; study: string; chapter: string; ch: number; path: string[]; comment: string | null; glyph: string | null; next: string[];
@@ -698,6 +703,13 @@ export const api = {
   studies: () => get<OpeningStudyInfo[]>("/api/studies"),
   study: (id: string) => get<OpeningStudy>(`/api/studies/${encodeURIComponent(id)}`),
   studyNotesAt: (fen: string) => get<StudyNote[]>(`/api/studies/at?fen=${encodeURIComponent(fen)}`),
+  studyRepertoire: (id: string, ch?: number) =>
+    get<StudyRepLines>(`/api/studies/${encodeURIComponent(id)}/repertoire${ch === undefined ? "" : `?chapter=${ch}`}`),
+  studyToRepertoire: (id: string, ch?: number) =>
+    send<{ added: number; lines: number }>("POST", `/api/studies/${encodeURIComponent(id)}/repertoire${ch === undefined ? "" : `?chapter=${ch}`}`),
+  /** A finished quiz of a chapter (counts as repertoire work for the plan). */
+  studyQuizDone: (id: string, ch: number, lines: number, clean: number) =>
+    send<{ ok: boolean }>("POST", `/api/studies/${encodeURIComponent(id)}/quiz`, { chapter: ch, lines, clean }),
   studyDelete: (id: string) => send<{ ok: boolean }>("DELETE", `/api/studies/${encodeURIComponent(id)}`),
   /** Import a Lichess study (by link) or pasted PGN; the error carries Lichess's or the parser's reason. */
   studyImport: async (body: { url?: string; pgn?: string; title?: string }) => {

@@ -815,3 +815,7 @@ a.step-chip:hover { border-color: var(--accent); }
 .study-here { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.6rem 0; }
 .study-here-item { border-left: 3px solid var(--accent); padding: 0.3rem 0.6rem; background: var(--bg-sunken); border-radius: 0 6px 6px 0; }
 .study-here-item p { margin: 0.2rem 0; }
+.study-actions { gap: 0.6rem; align-items: center; margin-bottom: 0.7rem; }
+.rep-control { gap: 0.5rem; align-items: center; }
+.quiz-comment { border-left: 3px solid var(--accent); padding: 0.3rem 0.7rem; background: var(--bg-sunken); border-radius: 0 6px 6px 0; }
+.quiz-comment .study-comment { margin: 0.25rem 0 0; font-size: 0.95rem; }

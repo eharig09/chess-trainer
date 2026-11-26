@@ -35,12 +35,42 @@ def test_backup_and_restore_round_trip(tmp_path):
     assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM t").fetchone()[0] == 1
 
 
-def test_backup_keeps_only_the_newest(tmp_path):
+def test_backup_keeps_only_the_newest(tmp_path, monkeypatch):
+    monkeypatch.setenv("BACKUP_DIR", str(tmp_path / "second"))
     db = tmp_path / "trainer.db"
     sqlite3.connect(db).close()
     for i in range(5):
         backup.backup(db, tmp_path / "b", tag=f"d{i}", keep=3)
     assert len(list((tmp_path / "b").glob("trainer-*.db"))) == 3
+    # a backup to a folder of its own never copies to (or prunes) the second backup folder
+    assert not (tmp_path / "second").exists()
+
+
+def test_backups_leave_out_the_puzzle_library_and_a_restore_brings_it_back(tmp_path):
+    db = tmp_path / "trainer.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE lib_puzzles (id TEXT PRIMARY KEY, fen TEXT)")
+    con.execute("CREATE TABLE lib_puzzle_themes (theme TEXT, puzzle_id TEXT)")
+    con.execute("CREATE TABLE lib_rating (key TEXT PRIMARY KEY, rating REAL)")
+    con.execute("CREATE TABLE notes (x)")
+    con.executemany("INSERT INTO lib_puzzles VALUES (?, 'f')", [(str(i),) for i in range(50)])
+    con.execute("INSERT INTO lib_puzzle_themes VALUES ('fork', '1')")
+    con.execute("INSERT INTO lib_rating VALUES ('library', 1900)")
+    con.execute("INSERT INTO notes VALUES ('mine')")
+    con.commit()
+    con.close()
+    out = backup.backup(db, tmp_path / "b", tag="t")
+    b = sqlite3.connect(out)
+    assert b.execute("SELECT COUNT(*) FROM lib_puzzles").fetchone()[0] == 0
+    assert b.execute("SELECT COUNT(*) FROM lib_puzzle_themes").fetchone()[0] == 0
+    assert b.execute("SELECT rating FROM lib_rating").fetchone()[0] == 1900        # my rating is kept
+    assert b.execute("SELECT x FROM notes").fetchone()[0] == "mine"
+    b.close()
+    backup.restore(out, db, safety_dir=tmp_path / "safety")
+    r = sqlite3.connect(db)
+    assert r.execute("SELECT COUNT(*) FROM lib_puzzles").fetchone()[0] == 50
+    assert r.execute("SELECT COUNT(*) FROM lib_puzzle_themes").fetchone()[0] == 1
+    r.close()
 
 
 def test_generated_endgame_positions_are_legal():
@@ -305,6 +335,34 @@ def test_builtin_opening_studies_are_legal_and_annotated():
             assert n >= 1 and board.ply() >= 6, c["title"]
             for k, shapes in c["tree"].get("shapes", {}).items():
                 assert all(s["color"] in ("green", "red", "blue", "yellow") for s in shapes), k
+
+
+def test_study_lines_become_repertoire_lines_without_the_traps():
+    from analysis import opening_studies as o
+    pgn = ('[Orientation "white"]\n\n1. d4 e5 (1... d5 2. Bf4 c5 3. e3 Qb6?! 4. Nc3) 2. dxe5 Nc6 3. Nf3 Qe7 4. Bf4 '
+           'Qb4+ 5. Bd2 Qxb2 6. Nc3 (6. Bc3? Bb4 7. Qd2?? Bxc3 8. Qxc3 Qc1#) 6... Bb4 7. Rb1 *')
+    lines = [ln["san_line"] for ln in o.repertoire_lines(o.parse(pgn)[0])]
+    # my lines end on my move; 6.Bc3? is a warning, not my repertoire, and adds nothing beyond 5.Bd2 (already covered)
+    assert lines == ["d4 e5 dxe5 Nc6 Nf3 Qe7 Bf4 Qb4+ Bd2 Qxb2 Nc3 Bb4 Rb1", "d4 d5 Bf4 c5 e3 Qb6 Nc3"]
+    # an opponent's dubious move (3...Qb6?!) stays: punishing it is part of the repertoire
+    london = [ln["san_line"] for c in o.parse(next(b for b in o.BUILTIN if b["id"] == "london")["pgn"])
+              for ln in o.repertoire_lines(c)]
+    assert london and all(len(s.split()) % 2 == 1 for s in london) and not any(" Bc3 " in s for s in london)
+    assert o.repertoire_lines({**o.parse(pgn)[0], "color": None}) == []        # no side: nothing to add
+
+
+def test_reply_to_a_sideline_counts_by_position():
+    """'Prepare a reply' is done once my repertoire has a move in the position after the opponent's move, whatever
+    move order my line takes to reach it (1.e4 c6 2.Nc3 d5 3.d4 or 1.d4 c6 2.e4 d5 3.Nc3)."""
+    from analysis import followups
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE repertoire (color TEXT, path TEXT, name TEXT, created_at TEXT)")
+    after_e4_c6 = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2"
+    con.execute("INSERT INTO repertoire VALUES ('black', 'd2d4 c7c6 b1c3 d7d5', NULL, '2026-01-01')")
+    assert not followups.reply_added(con, "black", after_e4_c6, "b1c3")   # 1.d4 c6 2.Nc3 is another position
+    con.execute("INSERT INTO repertoire VALUES ('black', 'e2e4 c7c6 b1c3 d7d5', NULL, '2026-01-01')")
+    assert followups.reply_added(con, "black", after_e4_c6, "b1c3")
 
 
 def test_lichess_study_links():

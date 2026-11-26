@@ -19,7 +19,8 @@ GETS = [
     "/api/endgames/books", "/api/endgames/studies/kp-sixth", "/api/practice/library/mix/next",
     "/api/practice/library/mix/next?themes=fork,pin", "/api/practice/library/mix/next?group=endgame", "/api/themes",
     "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats", "/api/timeuse", "/api/timeuse?speed=rapid", "/api/endgames/conversion", "/api/plan/week/1/suggest", "/api/tactics/warmup",
-    "/api/studies", "/api/studies/b-caro-kann", "/api/studies/b-slav",
+    "/api/studies", "/api/studies/b-caro-kann", "/api/studies/b-slav", "/api/studies/b-london",
+    "/api/studies/b-london/repertoire", "/api/studies/b-caro-kann/repertoire?chapter=0",
 ]
 
 
@@ -163,3 +164,28 @@ def test_opening_studies_import_read_and_delete():
     assert client.get(f"/api/studies/{sid}").status_code == 404
     assert client.delete("/api/studies/b-caro-kann").status_code == 404      # built-ins stay
     assert client.post("/api/studies/import", json={"url": "https://example.com/x"}).status_code == 400
+
+
+def test_study_to_repertoire_and_quiz():
+    """An imported study's lines go into my repertoire and a finished quiz is logged; the test removes exactly the
+    rows it made (a line already in my repertoire is never touched)."""
+    import sqlite3
+    from analysis.common import DB_PATH
+    pgn = '[Event "Test rep: One"]\n[Orientation "black"]\n\n1. a3 h6 2. h3 (2. b3 a5) 2... a6 *'
+    sid = client.post("/api/studies/import", json={"pgn": pgn}).json()["id"]
+    con = sqlite3.connect(DB_PATH)
+    try:
+        st = client.get(f"/api/studies/{sid}/repertoire?chapter=0").json()
+        assert [ln["san_line"] for ln in st["lines"]] == ["a3 h6 h3 a6", "a3 h6 b3 a5"] and st["missing"] == 2
+        assert client.post(f"/api/studies/{sid}/repertoire?chapter=0").json() == {"added": 2, "lines": 2}
+        assert client.get(f"/api/studies/{sid}/repertoire").json()["missing"] == 0
+        assert client.post(f"/api/studies/{sid}/repertoire").json()["added"] == 0              # nothing twice
+        assert client.post(f"/api/studies/{sid}/quiz", json={"chapter": 0, "lines": 2, "clean": 1}).json()["ok"]
+        assert con.execute("SELECT 1 FROM repertoire_activity WHERE kind='study' AND ref=?", (f"{sid}:0:1/2",)).fetchone()
+        assert client.post(f"/api/studies/{sid}/quiz", json={"chapter": 5, "lines": 1, "clean": 1}).status_code == 404
+        assert client.get(f"/api/studies/{sid}/repertoire?chapter=9").status_code == 404
+    finally:
+        con.execute("DELETE FROM repertoire WHERE color='black' AND path IN ('a2a3 h7h6 h2h3 a7a6', 'a2a3 h7h6 b2b3 a7a5')")
+        con.execute("DELETE FROM repertoire_activity WHERE kind='study' AND ref LIKE ?", (f"{sid}:%",))
+        con.commit()
+        client.delete(f"/api/studies/{sid}")

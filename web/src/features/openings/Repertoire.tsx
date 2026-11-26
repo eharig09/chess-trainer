@@ -21,8 +21,18 @@ const EXIT_TEXT: Record<string, (g: RepGame) => string> = {
   complete: () => "Stayed in your lines the whole game",
 };
 
+// #/openings/repertoire?color=black&path=e2e4,c7c6,b1c3&game=<id>: open at a position from a game (a review follow-up)
+function arrival(): { color: Side; path: string[]; game: string | null } | null {
+  const q = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+  const color = q.get("color");
+  if (color !== "white" && color !== "black") return null;
+  return { color, path: (q.get("path") ?? "").split(",").filter((u) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u)), game: q.get("game") };
+}
+
 export function Repertoire({ onExplore }: { onExplore: (color: Side, path: string[]) => void }) {
-  const [color, setColor] = useState<Side>("black");
+  const [arrive, setArrive] = useState(arrival);
+  const [fromGame, setFromGame] = useState<{ path: string; game: string | null } | null>(null);
+  const [color, setColor] = useState<Side>(() => arrive?.color ?? "black");
   const [items, setItems] = useState<RepertoireItem[] | null>(null);
   const [notes, setNotes] = useState<RepNote[]>([]);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -63,6 +73,15 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const throughLines = mine.filter((i) => isPrefix(path, i.path.split(" ")));
   const fenNow = lines.fen;
 
+  // arriving from a game: go to its position once my lines are loaded (the tree is rebuilt when they load)
+  useEffect(() => {
+    if (!arrive || !items) return;
+    lines.goTo(arrive.path);
+    setFromGame({ path: arrive.path.join(" "), game: arrive.game });
+    setArrive(null);
+    window.history.replaceState(null, "", "#/openings/repertoire");
+  }, [arrive, items, lines]);
+
   // results from here: my games, the engine, club players; my repertoire moves tagged
   const { node: stats } = useOpeningNode(color, path);
   const [hoverUci, setHoverUci] = useState<string | null>(null);
@@ -95,6 +114,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const addLine = async () => {
     await api.addRepertoire({ color, path, source: "current" });
     setMsg("Added to your repertoire.");
+    setFromGame(null);
     loadItems();
   };
   const removeLine = async (id: number) => {
@@ -148,6 +168,22 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           <button className="link" onClick={() => onExplore("white", [])}>look at suggestions in the explorer</button>.
         </p>
       )}
+
+      {fromGame && (() => {
+        const g = games.find((x) => x.id === fromGame.game);
+        const here = path.join(" ") === fromGame.path;
+        const replies = here ? (node ?? lines.tree).children.filter((c) => c.locked).map((c) => plyLabel(`${fromGame.path} ${c.uci}`)) : [];
+        return (
+          <p className="callout">
+            {g ? <>Your game vs {g.opponent} ({shortDate(g.date)}) left your lines here, with {plyLabel(fromGame.path)}. </>
+              : <>A game left your lines here, with {plyLabel(fromGame.path)}. </>}
+            {here && replies.length ? `Your repertoire now answers it with ${replies.join(" or ")}.`
+              : here ? (endsWithMine ? "Add this line to keep it." : "Play your reply on the board (the table below shows how it scores), then add the line.")
+              : endsWithMine && !inRep ? "Add this line to keep it, or go back to try another reply."
+              : <button className="link" onClick={() => lines.goTo(fromGame.path.split(" "))}>Back to the game's position</button>}
+          </p>
+        );
+      })()}
 
       <Workspace
         nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}

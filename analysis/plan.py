@@ -2,7 +2,8 @@
 
 Source: Chess_Improvement_and_Tutoring_Study_Plan.pdf (repo root).
 Choices made with the plan (2026-11-24): start today, serious = 15+10 or longer, baseline = most
-recent ratings, repertoire = 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav).
+recent ratings, repertoire = 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav). White (2026-11-26): the
+London System (1.d4, 2.Bf4), which I already play, rather than the plan's suggested 1.e4.
 """
 from __future__ import annotations
 

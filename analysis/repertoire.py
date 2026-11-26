@@ -27,10 +27,15 @@ def label(ply: int, san: str) -> str:
     return f"{(ply + 1) // 2}{'.' if ply % 2 else '...'}{san}"
 
 
-def rep_index(con, color: str) -> dict:
-    """epd -> {moves: {uci: san}, path: [uci...] (first path reaching it), names: set} for every position in my lines."""
+def rep_index(con, color: str, before: str | None = None) -> dict:
+    """epd -> {moves: {uci: san}, path: [uci...] (first path reaching it), names: set} for every position in my lines.
+    `before`: only the lines added before then (a timestamp), i.e. my repertoire as it was at that moment."""
     pos: dict[str, dict] = {}
-    for r in con.execute("SELECT path, name FROM repertoire WHERE color=?", (color,)):
+    sql, params = "SELECT path, name FROM repertoire WHERE color=?", [color]
+    if before:
+        sql += " AND created_at <= ?"
+        params.append(before)
+    for r in con.execute(sql, params):
         b = chess.Board()
         path: list[str] = []
         for u in r["path"].split():
@@ -49,8 +54,9 @@ def rep_index(con, color: str) -> dict:
     return {"pos": pos}
 
 
-def game_exit(con, game_id: str, indexes: dict | None = None) -> dict:
-    """Where the game left my lines. Pass `indexes` (color -> rep_index) to reuse them across many games."""
+def game_exit(con, game_id: str, indexes: dict | None = None, before: str | None = None) -> dict:
+    """Where the game left my lines. Pass `indexes` (color -> rep_index) to reuse them across many games, or
+    `before` to measure against my repertoire as it was then."""
     g = con.execute("SELECT id, my_color FROM games WHERE id=?", (game_id,)).fetchone()
     if not g:
         return {"kind": "unknown"}
@@ -59,7 +65,7 @@ def game_exit(con, game_id: str, indexes: dict | None = None) -> dict:
             indexes[g["my_color"]] = rep_index(con, g["my_color"])
         idx = indexes[g["my_color"]]
     else:
-        idx = rep_index(con, g["my_color"])
+        idx = rep_index(con, g["my_color"], before)
     if not idx["pos"]:
         return {"kind": "no_repertoire", "color": g["my_color"]}
     moves = con.execute("SELECT ply, san, uci, epd_before, fen_before, is_mine FROM moves WHERE game_id=? ORDER BY ply",

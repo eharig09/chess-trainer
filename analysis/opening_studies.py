@@ -203,6 +203,90 @@ Plans: ...O-O, then ...c5 or ...Qb6 against b2. Equal and easy to play. } *
 1. d4 c6 2. e4 { Now it's a Caro-Kann: see that study. } (2. Nf3 d5 3. c4 Nf6 { The Slav, by another move
 order. }) 2... d5 3. Nc3 dxe4 4. Nxe4 Bf5 *
 """},
+    {"id": "london", "title": "The London System: 1.d4 and 2.Bf4", "color": "white",
+     "about": "Your White repertoire: the same set-up against almost everything (d4, Bf4, e3, Nf3, c3, Nbd2, Bd3), "
+              "and what to do when Black hits back early with ...c5 and ...Qb6.",
+     "pgn": r"""
+[ChapterName "Main set-up: 1...d5 2.Bf4 Nf6"]
+[Orientation "white"]
+
+{ The London is a system: White puts the pieces on the same squares almost every game, so there is little
+theory to learn. The pawns on c3, d4 and e3 make a solid triangle, the dark-squared bishop sits outside it on
+f4 or g3, and the knights go to f3 and d2. The plans: a kingside attack with Ne5 and the bishop on d3, or the
+e3–e4 break to open the centre. }
+1. d4 d5 2. Bf4 { [%cal Gc1f4] The bishop comes out first: once e3 is played it would be shut in. } 2... Nf6
+3. e3 e6 4. Nf3 c5 { Black's most active set-up: the c-pawn hits d4. } 5. c3 { [%csl Gc3,Gd4,Ge3] The
+triangle. If Black takes on d4, White takes back with a pawn and the centre stays solid. } 5... Nc6
+6. Nbd2 { [%cal Gd2e4] The knight goes to d2, not c3: c3 is the pawn's square, and from d2 the knight
+supports the e3–e4 break. } 6... Bd6 { Black offers to trade bishops. } 7. Bg3 { [%cal Gf4g3] Keep the
+bishop. Taking on d6 would only help Black's queen into play. If Black takes on g3, hxg3 opens the h-file
+for White's rook. } 7... O-O 8. Bd3 { [%cal Gd3h7] Aimed at h7, Black's castled king. } 8... b6 9. Qe2
+{ The queen lines up behind e4. Playing 9.e4 at once is also strong. } 9... Bb7 10. e4 { [%cal Ge3e4]
+The break. The centre opens while White's pieces are ready, and White castles next (short, or long for a
+sharper game). } *
+
+[ChapterName "Black copies: ...Bf5 and ...Nc6"]
+[Orientation "white"]
+
+{ Many players answer the London by copying it: ...d5, ...Bf5, ...e6. When the bishop leaves c8, the b7 pawn
+loses its defender and d5 has one less guard. That is the moment for c4. }
+1. d4 d5 2. Bf4 Bf5 (2... Nc6 { Another popular reply: the knight blocks the c-pawn, so Black can't hit
+d4 with ...c5. } 3. e3 Bf5 (3... f6 { Black wants ...e5. } 4. Nf3 e5? 5. dxe5 fxe5 6. Nxe5! Nxe5 7. Bxe5
+{ [%csl Ge5] The bishop on f4 and the knight on f3 both hit e5, so the pawn falls. White is a pawn up. })
+4. c4 { [%cal Gc4d5] With the c-pawn blocked, c4 hits d5 and opens the c-file. } 4... e6 5. Nc3 Nf6 6. Nf3
+Bb4 7. Rc1 { [%cal Gc1c6] The rook goes to the c-file, facing the knight on c6 and the c7 pawn once the
+file opens with cxd5. } 7... O-O { White is a little better and plays Bd3 or Be2 and castles. })
+3. e3 e6 4. c4 { [%cal Gc4d5,Gd1b3] The key idea. Pressure on d5, and Qb3 against b7 is in the air. The
+quiet 4.Bd3 (trading bishops) is fine too, but gives Black an easy game. } 4... Nf6 (4... Bb4+ 5. Nc3 Nf6
+6. Nf3 { The same position as the main line. }) 5. Nc3 Bb4 { [%cal Gb4c3] The pin stops the knight from
+helping in the centre. } 6. Nf3 O-O 7. Be2 c5 8. O-O { Both kings are safe and the centre is tense.
+White's plans: Qb3 against b7, Rc1 and dxc5 to open lines for the pieces. } *
+
+[ChapterName "...c5 and ...Qb6: the b2 pawn"]
+[Orientation "white"]
+
+{ The most testing way to meet the London: Black hits d4 with ...c5 and brings the queen to b6, where it attacks
+b2, the pawn the bishop on f4 left behind. Know these ideas and the London stays easy to play. }
+1. d4 d5 2. Bf4 c5 3. e3 Nc6 (3... Qb6?! { Too early. } 4. Nc3! { Counter-attack: White offers b2. }
+4... Qxb2? 5. Nxd5 { [%cal Gd5c7] Threatens Nc7+, forking the king and the a8 rook. White is winning. })
+4. c3 { [%csl Gd4] c3 holds d4 and gives the queen the b3 square. } 4... Qb6 { [%cal Rb6b2] Hits b2. }
+5. Qb3 { [%cal Gb3b6] Meet queen with queen. } 5... c4 { Black gains space on the queenside and pushes the
+queen back, but the c-pawn no longer supports d5 or hits d4. } (5... Qxb3 6. axb3 { [%cal Ga1a7] Trading
+suits White: the a-file opens for the rook, and the b3 pawn covers c4. }) 6. Qc2
+{ [%cal Gc2e4] The queen keeps an eye on e4: the plan is Nd2 and the e3–e4 break against d5. } 6... Nf6
+(6... e5!? { The sharpest try. } 7. dxe5 Bf5 8. Qc1 { Black has active pieces for the pawn: roughly equal
+and sharp. Calm development and castling come next. }) 7. Nd2 { [%cal Ge3e4,Gb2b3] Next e4, and later b3 to
+attack the c4 pawn. White is better. } *
+
+[ChapterName "Against 1...Nf6"]
+[Orientation "white"]
+
+{ Against 1...Nf6 the London is the same: Bf4, e3, Nf3, Be2 or Bd3, h3, castle. Two habits matter: play h3 so the
+bishop has a retreat on h2, and keep it on the board. }
+1. d4 Nf6 2. Bf4 g6 (2... d5 3. e3 { Back to chapter 1. }) (2... e6 3. e3 c5 4. c3 b6 5. Nd2 Bb7 6. Ngf3
+Be7 7. h3 { [%cal Gf4h2] Before Bd3: otherwise ...Nh5 hits the bishop, and it has no good square to go
+to. } 7... O-O 8. Bd3 { The usual set-up. Next comes O-O, then Qe2 and e4. }) (2... c5 3. e3 Qb6 4. Nc3
+{ The same idea as against 1...d5. } 4... Qxb2 5. Nb5 { [%cal Gb5c7] Here there is no d5 pawn to win, so
+...Qxb2 is a real gambit: Black must deal with Nc7+, and White gets fast development for the pawn. })
+3. e3 Bg7 { The King's Indian set-up. } 4. Nf3 O-O 5. Be2 d6 6. h3 { [%cal Gf4h2] A London habit: the
+bishop gets h2 to retreat to, and ...Ng4 or ...Bg4 is stopped. } 6... Nbd7 7. O-O { Black's plan is
+...e5. Meet it by keeping the bishop (Bh2: that is why h3 was played) and holding the centre with c3 and
+Nbd2. } *
+
+[ChapterName "Other first moves"]
+[Orientation "white"]
+
+{ Short answers to the rarer replies, starting with the Englund Gambit, which is all about one trap. }
+1. d4 e5 { The Englund Gambit. } (1... e6 2. Bf4 d5 3. e3 { Back to chapter 1 or 3. }) (1... c5 2. d5
+{ Against 1...c5, push past it: d5 gains space. } 2... e5 3. e4 d6 4. Nc3 Nf6 5. Nf3 Be7 6. Be2
+{ A Benoni-type structure. Develop, castle, and keep the space advantage. }) (1... f5 { The Dutch. }
+2. Bf4 Nf6 3. e3 e6 4. Nf3 b6 5. Bd3 Bb7 6. Nbd2 Be7 7. O-O { The usual London set-up. The fight is
+over e4: Nbd2 and Bd3 both eye it, and later Ne5 or c4 comes. }) 2. dxe5 Nc6 3. Nf3 Qe7 4. Bf4 Qb4+
+5. Bd2 Qxb2 { [%cal Rb2b1] Black has won the pawn back, and the knight on b1 is attacked. } 6. Nc3!
+{ Develops and defends. } (6. Bc3? Bb4! 7. Qd2?? Bxc3 8. Qxc3 Qc1# { The famous Englund trap. })
+6... Bb4 7. Rb1 Qa3 8. Rb3 Qa5 9. e4 { Material is level, but White is far ahead in development and
+Black's queen is out on a limb. Develop the bishop, castle, and attack. } *
+"""},
 ]
 
 
@@ -281,6 +365,77 @@ def remove(con, sid: str) -> bool:
     con.execute("DELETE FROM analysis_lines WHERE key LIKE ?", (f"study-{sid}-%",))   # my own lines in it
     con.commit()
     return bool(n)
+
+
+# ----------------------------------------------------------------------------------------- into my repertoire
+BAD_GLYPHS = {"?", "??", "?!"}
+
+
+def repertoire_lines(chapter: dict) -> list[dict]:
+    """The chapter's lines as repertoire lines for its side: every line of the tree, cut before a move of mine the
+    study marks as a mistake (a trap shown as a warning isn't my repertoire) and ending on my own move.
+    Only for chapters from the normal starting position with a side (Orientation)."""
+    color = chapter.get("color")
+    if not color or chapter["start_fen"].split(" ")[0] != chess.STARTING_BOARD_FEN:
+        return []
+    mine = 0 if color == "white" else 1          # my moves are the even (white) or odd (black) plies
+    paths: list[list[dict]] = []
+
+    def walk(node, at: list[dict]):
+        if not node["children"]:
+            paths.append(at)
+        for k in node["children"]:
+            if len(at) % 2 == mine and k.get("glyph") in BAD_GLYPHS:
+                paths.append(at)                   # stop before my bad move
+                continue
+            walk(k, [*at, k])
+
+    walk(chapter["tree"], [])
+    out, seen = [], set()
+    for p in paths:
+        while p and (len(p) - 1) % 2 != mine:      # end on my move
+            p = p[:-1]
+        key = " ".join(k["uci"] for k in p)
+        if p and key not in seen:
+            seen.add(key)
+            out.append({"path": key, "san_line": " ".join(k["san"] for k in p)})
+    keys = [o["path"] for o in out]                # a line that is the start of a longer one adds nothing
+    return [o for o in out if not any(k != o["path"] and k.startswith(o["path"] + " ") for k in keys)]
+
+
+def repertoire_status(con, sid: str, chapter: int | None = None) -> dict | None:
+    """The study's (or one chapter's) repertoire lines, each with whether it is already in my repertoire."""
+    st = get(con, sid)
+    if not st:
+        return None
+    idx = range(len(st["chapters"])) if chapter is None else [chapter]
+    lines = []
+    for ci in idx:
+        if not 0 <= ci < len(st["chapters"]):
+            return None
+        ch = st["chapters"][ci]
+        for ln in repertoire_lines(ch):
+            lines.append({**ln, "color": ch["color"], "chapter": ci, "name": f"{st['title']}: {ch['title']}"[:120]})
+    have = {(r["color"], r["path"]) for r in con.execute("SELECT color, path FROM repertoire")}
+    for ln in lines:      # covered when my repertoire already has the line or a longer one through it
+        ln["in_repertoire"] = (ln["color"], ln["path"]) in have or any(
+            c == ln["color"] and p.startswith(ln["path"] + " ") for c, p in have)
+    return {"lines": lines, "missing": sum(not ln["in_repertoire"] for ln in lines)}
+
+
+def add_to_repertoire(con, sid: str, chapter: int | None = None) -> dict | None:
+    """Adds the lines that aren't in my repertoire yet (nothing already there is changed)."""
+    st = repertoire_status(con, sid, chapter)
+    if st is None:
+        return None
+    added = 0
+    for ln in st["lines"]:
+        if not ln["in_repertoire"]:
+            added += con.execute(
+                "INSERT INTO repertoire (color, path, san_line, name, source) VALUES (?,?,?,?,'adopted') "
+                "ON CONFLICT(color, path) DO NOTHING", (ln["color"], ln["path"], ln["san_line"], ln["name"])).rowcount
+    con.commit()
+    return {"added": added, "lines": len(st["lines"])}
 
 
 # ----------------------------------------------------------------------------------------- notes by position

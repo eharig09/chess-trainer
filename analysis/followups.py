@@ -79,8 +79,9 @@ def for_game(con, gid: str, conversions: list[dict] | None = None, review: dict 
                       "where": ", ".join(move_label(r["ply"]) for r in rows[:4]) + ("…" if len(rows) > 4 else ""),
                       "href": f"#/tactics/game/{gid}", "total": len(rows), "left": len(left), "done": not left})
 
-    # repertoire: where the game left my lines
-    ex = repertoire.game_exit(con, gid)
+    # repertoire: where the game left my lines, measured against the repertoire I had when I reviewed it (so adding
+    # the missing reply closes this item instead of turning it into a different one)
+    ex = repertoire.game_exit(con, gid, before=since if since != "0000" else None)
     if ex["kind"] == "mine" and ex.get("rep_path") is not None:
         line = _rep_line(con, ex["color"], ex["rep_path"], ex.get("expected_uci") or [])
         if line:
@@ -91,14 +92,15 @@ def for_game(con, gid: str, conversions: list[dict] | None = None, review: dict 
                           "href": f"#/openings/repertoire?drill={line['id']}", "total": 1, "left": 0 if drilled else 1,
                           "done": bool(drilled)})
     elif ex["kind"] == "theirs" and ex.get("rep_path") is not None:
-        after = [*ex["rep_path"], ex["played_uci"]]
-        covered = con.execute("SELECT 1 FROM repertoire WHERE color=? AND (path = ? OR path LIKE ?)",
-                              (ex["color"], " ".join(after), " ".join(after) + " %")).fetchone()
+        game_path = [r[0] for r in con.execute("SELECT uci FROM moves WHERE game_id=? AND ply <= ? ORDER BY ply",
+                                               (gid, ex["ply"]))]
+        covered = reply_added(con, ex["color"], ex["fen"], ex["played_uci"])
         noted = con.execute("SELECT 1 FROM repertoire_notes WHERE game_id=?", (gid,)).fetchone()
         items.append({"kind": "repertoire", "title": f"Prepare a reply to {ex['played']}",
                       "detail": f"Your opponent left your lines (you prepared {' / '.join(ex['expected'])}). "
-                                "Find a reply in the explorer and add it to your repertoire.",
-                      "where": ex["played"], "href": f"#/openings/explorer?color={ex['color']}&path={','.join(after)}",
+                                "Choose a reply in this position and add the line to your repertoire.",
+                      "where": ex["played"],
+                      "href": f"#/openings/repertoire?color={ex['color']}&path={','.join(game_path)}&game={gid}",
                       "total": 1, "left": 0 if covered or noted else 1, "done": bool(covered or noted)})
 
     # endings I spoiled, and winning positions I didn't convert: play them again with the coach
@@ -123,6 +125,13 @@ def for_game(con, gid: str, conversions: list[dict] | None = None, review: dict 
         it["source"] = f"{src}, {it['where']}" if it.get("where") else src
     cards = con.execute("SELECT COUNT(*) FROM journal WHERE game_id=?", (gid,)).fetchone()[0]
     return {"game": {**dict(g), "review_status": review.get("status"), "since": since}, "items": items, "journal_cards": cards}
+
+
+def reply_added(con, color: str, fen: str, played_uci: str) -> bool:
+    """Whether my repertoire now has a move in the position after the opponent's move (any move order reaching it)."""
+    b = chess.Board(fen)
+    b.push(chess.Move.from_uci(played_uci))
+    return bool(repertoire.rep_index(con, color)["pos"].get(b.epd(), {}).get("moves"))
 
 
 def _rep_line(con, color: str, rep_path: list[str], expected: list[str]) -> dict | None:

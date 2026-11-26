@@ -40,9 +40,10 @@ cd web; npm run build; cd ..
 .venv\Scripts\python -m analysis.sync
 .venv\Scripts\python -m analysis.sync --full
 
-# Opening studies (Openings → Studies): built-in annotated chapters for my 1...c6 repertoire live in
-# analysis/opening_studies.py (PGN with comments, NAGs and [%cal] arrows); Lichess studies or PGN can be imported
-# in the app. The tests check every built-in move is legal.
+# Opening studies (Openings → Studies): built-in annotated chapters for my repertoire (1...c6 as Black, the London
+# as White) live in analysis/opening_studies.py (PGN with comments, NAGs and [%cal] arrows); Lichess studies or PGN
+# can be imported in the app. A chapter can be added to my repertoire (moves the study marks ?/??/?! are left out)
+# and played from memory ("Quiz me"), which counts as repertoire work. The tests check every built-in move is legal.
 
 # Tactics: rebuild puzzles from my games (also runs automatically after an engine pass) / print the report
 .venv\Scripts\python -m analysis.tactics
@@ -86,7 +87,8 @@ It keeps a balanced selection (well-rated, often-played puzzles, up to 400 per t
 ## Backups
 Everything you write in the app (reviews, journal, notes, lessons, attempts) is in `data/trainer.db`. The server
 backs it up once a day to `data/backups/` (the newest 14 are kept); the Overview page shows the latest backup and
-has a "Back up now" button.
+has a "Back up now" button. The Lichess puzzle library (~40 MB, rebuilt from the raw download) is left out of the
+backups; a restore copies it over from the database being replaced.
 ```
 .venv\Scripts\python -m analysis.backup            # back up now
 .venv\Scripts\python -m analysis.backup --list     # list backups

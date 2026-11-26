@@ -4,6 +4,10 @@ The server makes one backup a day (at start and then hourly checks), keeping the
 data/backups/. Set BACKUP_DIR in .env to also copy each backup to a second folder (e.g. a OneDrive folder) so a
 copy lives off this machine.
 
+The Lichess puzzle library (lib_puzzles, lib_puzzle_themes: about 40 MB) is left out of the daily backups: it is
+rebuilt from data/raw/lichess_db_puzzle.csv.zst with `python -m analysis.puzzle_library`, and a restore copies it
+over from the database being replaced. My own library rating and practice history are kept as usual.
+
 Usage:
     python -m analysis.backup             # back up now
     python -m analysis.backup --list      # list backups
@@ -25,6 +29,7 @@ from analysis.common import DATA_DIR, DB_PATH, ROOT
 
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP = 14
+LIBRARY_TABLES = ("lib_puzzles", "lib_puzzle_themes")    # rebuildable from the raw Lichess file
 
 
 def _extra_dir() -> Path | None:
@@ -38,8 +43,12 @@ def _extra_dir() -> Path | None:
     return Path(val) if val else None
 
 
-def backup(db: Path = DB_PATH, dest_dir: Path | None = None, tag: str | None = None, keep: int = KEEP) -> Path:
-    """Consistent copy via SQLite's online backup (safe while the app and the engine job are writing)."""
+def backup(db: Path = DB_PATH, dest_dir: Path | None = None, tag: str | None = None, keep: int = KEEP,
+           library: bool = False) -> Path:
+    """Consistent copy via SQLite's online backup (safe while the app and the engine job are writing).
+    The puzzle library is left out unless `library`. Only a backup to the usual folder (no `dest_dir`) is also
+    copied to the BACKUP_DIR folder: a copy made somewhere else (a test's temporary folder) never touches it."""
+    usual = dest_dir is None
     dest_dir = dest_dir or BACKUP_DIR          # looked up at call time, so tests can point it elsewhere
     dest_dir.mkdir(parents=True, exist_ok=True)
     name = f"trainer-{tag or date.today().isoformat()}.db"
@@ -49,12 +58,19 @@ def backup(db: Path = DB_PATH, dest_dir: Path | None = None, tag: str | None = N
     dst = sqlite3.connect(tmp)
     try:
         src.backup(dst)
+        if not library:
+            have = {r[0] for r in dst.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for t in LIBRARY_TABLES:
+                if t in have:
+                    dst.execute(f"DELETE FROM {t}")
+            dst.commit()
+            dst.execute("VACUUM")
     finally:
         dst.close()
         src.close()
     os.replace(tmp, out)
     _prune(dest_dir, keep)
-    extra = _extra_dir()
+    extra = _extra_dir() if usual else None
     if extra:
         try:
             extra.mkdir(parents=True, exist_ok=True)
@@ -102,13 +118,29 @@ def restore(path: Path, db: Path = DB_PATH, safety_dir: Path | None = None) -> P
         con.close()
     if ok != "ok":
         raise ValueError(f"{path} failed the integrity check: {ok}")
-    safety = backup(db, safety_dir, tag=f"before-restore-{datetime.now():%Y%m%d-%H%M%S}", keep=KEEP + 5)
+    safety = backup(db, safety_dir, tag=f"before-restore-{datetime.now():%Y%m%d-%H%M%S}", keep=KEEP + 5, library=True)
     for suffix in ("-wal", "-shm"):
         side = Path(str(db) + suffix)
         if side.exists():
             side.unlink()
     shutil.copy2(path, db)
+    _refill_library(db, safety)
     return safety
+
+
+def _refill_library(db: Path, source: Path) -> None:
+    """After a restore: the puzzle library (left out of backups) comes back from the database that was replaced."""
+    con = sqlite3.connect(db)
+    try:
+        con.execute("ATTACH DATABASE ? AS src", (str(source),))
+        tables = lambda schema: {r[0] for r in con.execute(f"SELECT name FROM {schema}.sqlite_master WHERE type='table'")}
+        main, src = tables("main"), tables("src")
+        for t in LIBRARY_TABLES:
+            if t in main and t in src and not con.execute(f"SELECT 1 FROM main.{t} LIMIT 1").fetchone():
+                con.execute(f"INSERT INTO main.{t} SELECT * FROM src.{t}")
+        con.commit()
+    finally:
+        con.close()
 
 
 def start_daily(interval_s: int = 3600) -> None:

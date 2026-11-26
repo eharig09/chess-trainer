@@ -65,6 +65,22 @@
 .timebar div { height: 100%; background: var(--accent); transition: width 0.1s linear; }
 .prompt.big-prompt { font-size: 4.5rem; font-weight: 700; text-align: center; line-height: 1.1; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .typed.placeholder { color: var(--muted); }
+/* square trainer: which side is at the bottom, shown by colour rather than words. A band along the near and far
+   edges in the colours of the sides sitting there, and the prompt in the near side's colour. */
+.side-frame { --side-white: #f6f3ec; --side-white-edge: #aeb4bf; --side-black: #1b1d22; --side-black-edge: #3a3f4a;
+  position: relative; padding: 18px 0; }
+.side-frame::before, .side-frame::after { content: ""; position: absolute; left: 0; right: 0; height: 12px; border-radius: var(--r-sm); }
+.side-frame::before { top: 0; }
+.side-frame::after { bottom: 0; }
+.side-frame.bottom-white::after, .side-frame.bottom-black::before { background: var(--side-white); box-shadow: inset 0 0 0 2px var(--side-white-edge); }
+.side-frame.bottom-white::before, .side-frame.bottom-black::after { background: var(--side-black); box-shadow: inset 0 0 0 1px var(--side-black-edge); }
+.side-frame.flip > .board { animation: board-flip 300ms var(--ease); }
+@keyframes board-flip { from { transform: rotate(180deg) scale(0.92); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .side-frame.flip > .board { animation: none; } }
+.side-chip { align-self: center; padding: 0.05em 0.45em; border-radius: var(--radius); }
+.side-chip.on-white { background: #f6f3ec; color: #14161b; box-shadow: inset 0 0 0 2px #cdd2db; }
+.side-chip.on-black { background: #1b1d22; color: #f6f3ec; box-shadow: inset 0 0 0 2px #3a3f4a; }
+.side-chip .typed.placeholder { color: #8a909c; }
 .keypad { display: flex; flex-direction: column; gap: 6px; }
 .keyrow { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .keyrow button { padding: 0.55rem 0; font-weight: 600; }

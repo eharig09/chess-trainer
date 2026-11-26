@@ -185,6 +185,7 @@ export function SquareTrainer() {
 
   const correctCount = attempts.filter((a) => a.correct).length;
   const set = (p: Partial<Settings>) => setSettings({ ...settings, ...p });
+  const bottom: Side = q?.orientation ?? (settings.side === "black" ? "black" : "white");
 
   return (
     <section className="page">
@@ -211,13 +212,17 @@ export function SquareTrainer() {
                 <span className="muted">No board here. Picture it in your head.</span>
               </div>
             ) : (
-              <Board
-                orientation={q?.orientation ?? (settings.side === "black" ? "black" : "white")}
-                showCoords={settings.showCoords}
-                marks={settings.mode === "name" && q ? { [q.target]: "target" } : marks}
-                onSquareClick={phase === "playing" && settings.mode === "find" ? answer : undefined}
-                ariaLabel={settings.mode === "find" ? `Click square ${q?.target ?? ""}` : undefined}
-              />
+              // the band along each edge is the colour of the side sitting there, so the orientation can be
+              // seen out of the corner of the eye; when it changes the board spins once (keyed on the side)
+              <div key={bottom} className={`side-frame bottom-${bottom}${attempts.length ? " flip" : ""}`}>
+                <Board
+                  orientation={bottom}
+                  showCoords={settings.showCoords}
+                  marks={settings.mode === "name" && q ? { [q.target]: "target" } : marks}
+                  onSquareClick={phase === "playing" && settings.mode === "find" ? answer : undefined}
+                  ariaLabel={settings.mode === "find" ? `Click square ${q?.target ?? ""}, ${bottom} at the bottom` : `${bottom} at the bottom`}
+                />
+              </div>
             )}
           </div>
 
@@ -291,7 +296,8 @@ export function SquareTrainer() {
                   </div>
                 )}
 
-                <div className="prompt big-prompt" aria-live="polite">
+                {/* the prompt wears the colour of the side at the bottom, the same as the board's near edge */}
+                <div className={`prompt big-prompt${settings.mode === "color" ? "" : ` side-chip on-${q.orientation}`}`} aria-live="polite">
                   {settings.mode === "name" ? (
                     <span className={`typed${typed ? "" : " placeholder"}`}>{(typed || "_") + "_"}</span>
                   ) : (
@@ -299,7 +305,7 @@ export function SquareTrainer() {
                   )}
                 </div>
                 <p className="muted center">
-                  {settings.mode === "find" && `Click the square (${q.orientation} at the bottom)`}
+                  {settings.mode === "find" && "Click the square"}
                   {settings.mode === "name" && "Type the file then the rank"}
                   {settings.mode === "color" && "Press L for light or D for dark"}
                 </p>

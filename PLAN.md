@@ -280,7 +280,7 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - Lists the phase content, with endgame topics linked to the matching studies.
 - Progress measures (the plan's end-of-cycle comparison): blunders per game, games lost after a lasting material lead, games lost on time, endgames reached. These compare a baseline of my last 50 games before the plan against all games and serious games since it started.
 - Sixteen-week tracker.
-- Lichess sync: a button, plus automatic sync after 30 minutes. New games are analysed automatically through a lock-protected background engine job.
+- Lichess sync: a button on Today and Plan, plus automatic sync after 30 minutes, and a full sweep of the whole history for missed games. New games are analysed automatically through a lock-protected background engine job.
 
 **Built: game review and error journal (2026-11-24)**
 - *Games → Review*:

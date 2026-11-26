@@ -1,6 +1,14 @@
 """Fetch new games from Lichess, import them, and queue engine analysis.
 
-Usage:  python -m analysis.sync
+Usage:  python -m analysis.sync [--full]
+A normal sync asks only for games started after my newest one. A full sweep (--full, or "Full sweep" in the app)
+asks for my whole Lichess history and imports any game that's missing, e.g. one that started before my newest game
+but finished after it, and restarts engine analysis if any position still has no eval.
+
+Both cover the games the app trains on, as my original export did: blitz, rapid and classical, plus bullet from the
+plan's start (it counts toward the weekly blitz limit). Correspondence and unlimited games (which is where my games
+against the Lichess AI are) and old bullet games stay out. The speed is worked out here from the time control:
+Lichess's perfType filter is ignored by the user-games export (it sends everything).
 Uses LICHESS_TOKEN from .env when present (higher rate limits); works without it too.
 The raw PGN of each sync is kept in data/raw/ so the database can always be rebuilt.
 """
@@ -12,9 +20,19 @@ import urllib.request
 from datetime import datetime, timezone
 
 from analysis import engine, explorer
-from analysis.common import RAW_DIR, USERNAME, connect
+from analysis.common import RAW_DIR, USERNAME, connect, speed_of
 from analysis.ingest import import_pgn
 from analysis.names import label_games
+
+def wanted(h, plan_start: str) -> bool:
+    """Whether to import a game, from its PGN headers. `plan_start` is YYYY-MM-DD."""
+    tc = h.get("TimeControl", "-")
+    if "+" not in tc:                      # correspondence / unlimited
+        return False
+    speed = speed_of(*(int(x) for x in tc.split("+")))
+    if speed in ("blitz", "rapid", "classical"):
+        return True
+    return speed == "bullet" and h.get("UTCDate", "").replace(".", "-") >= plan_start
 
 
 def _since_ms(con) -> int | None:
@@ -25,8 +43,8 @@ def _since_ms(con) -> int | None:
     return int(dt.timestamp() * 1000) + 1000
 
 
-def sync(con, start_engine: bool = True) -> dict:
-    since = _since_ms(con)
+def sync(con, start_engine: bool = True, full: bool = False) -> dict:
+    since = None if full else _since_ms(con)
     url = f"https://lichess.org/api/games/user/{USERNAME}?clocks=true&opening=false"
     if since:
         url += f"&since={since}"
@@ -34,30 +52,40 @@ def sync(con, start_engine: bool = True) -> dict:
     if tok := explorer.token():
         headers["Authorization"] = f"Bearer {tok}"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+        # a full export streams at 20-60 games a second, so give it time
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=300 if full else 60) as r:
             text = r.read().decode("utf-8")
     except (urllib.error.URLError, TimeoutError) as e:
         con.execute("INSERT INTO sync_log (added, error) VALUES (0, ?)", (str(e),))
         con.commit()
-        return {"added": 0, "error": str(e), "games": [], "engine_started": False}
+        return {"added": 0, "error": str(e), "games": [], "engine_started": False, "full": full, "checked": 0}
 
-    added, new_ids = 0, []
+    added, skipped, new_ids = 0, 0, []
     if text.strip():
-        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S")
-        (RAW_DIR / f"lichess_sync_{stamp}.pgn").write_text(text, encoding="utf-8")
-        added, _, new_ids = import_pgn(con, io.StringIO(text))
-        label_games(con)
+        from analysis.plan import get_settings
+        start = get_settings(con)["start_date"]
+        added, skipped, new_ids = import_pgn(con, io.StringIO(text), lambda h: wanted(h, start))
+        if added:       # keep the raw PGN of the imported games so the database can be rebuilt
+            stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S")
+            pgns = [r[0] for r in con.execute(f"SELECT pgn FROM games WHERE id IN ({','.join('?' * len(new_ids))})", new_ids)]
+            (RAW_DIR / f"lichess_sync_{stamp}{'_full' if full else ''}.pgn").write_text("\n\n".join(pgns) + "\n", encoding="utf-8")
+            label_games(con)
     con.execute("INSERT INTO sync_log (added) VALUES (?)", (added,))
     con.commit()
-    started = engine.start_job() if (added and start_engine) else False
+    behind = bool(full and engine.pending_positions(con))
+    started = engine.start_job() if ((added or behind) and start_engine) else False
     games = [dict(r) for r in con.execute(
         f"SELECT id, date, speed, time_control, my_color, opponent, result, my_elo, my_rating_diff FROM games "
         f"WHERE id IN ({','.join('?' * len(new_ids))}) ORDER BY date, utc_time", new_ids)] if new_ids else []
-    return {"added": added, "error": None, "games": games, "engine_started": started}
+    return {"added": added, "error": None, "games": games, "engine_started": started, "full": full,
+            "checked": added + skipped}
 
 
 if __name__ == "__main__":
-    res = sync(connect())
+    import sys
+    res = sync(connect(), full="--full" in sys.argv[1:])
+    if res["full"] and not res["error"]:
+        print(f"Checked {res['checked']} games on Lichess.")
     print(f"{res['added']} new games" + (f" (error: {res['error']})" if res["error"] else ""))
     for g in res["games"]:
         print(f"  {g['date']} {g['speed']} {g['time_control']} vs {g['opponent']}: {g['result']}")

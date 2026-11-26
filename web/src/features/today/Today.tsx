@@ -9,6 +9,7 @@ import { RepertoireDrill } from "../openings/RepertoireDrill";
 import { Cards } from "../review/Journal";
 import { Trainer } from "../tactics/Trainer";
 import { PageLoading } from "../../components/Loading";
+import { SyncControl } from "../../components/SyncControl";
 
 interface Step {
   key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "followups" | "weekly";
@@ -133,6 +134,9 @@ export function Today() {
         </div>
         <div className="today-actions">
           {started && <span className="timer-pill" title="Time in this session">⏱ {mmss(elapsed)}</span>}
+          {/* new games bring their review (and, once reviewed, their follow-ups) into the session */}
+          <SyncControl last={plan ? plan.ov.last_sync : undefined} auto
+            onSynced={(r) => { if (r.added) { load(); loadSide(); } }} />
         </div>
       </header>
 

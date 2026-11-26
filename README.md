@@ -34,6 +34,12 @@ cd web; npm install; cd ..
 cd web; npm run build; cd ..
 .venv\Scripts\python -m uvicorn server.main:app --port 8000
 
+# Lichess games: new ones since my newest (the app's "Sync Lichess", also automatic every 30 minutes on Today
+# and Plan), or a full sweep of my whole history for any game that's missing ("Full sweep"). Both import blitz,
+# rapid and classical, and bullet from the plan's start; correspondence/AI games and old bullet stay out.
+.venv\Scripts\python -m analysis.sync
+.venv\Scripts\python -m analysis.sync --full
+
 # Tactics: rebuild puzzles from my games (also runs automatically after an engine pass) / print the report
 .venv\Scripts\python -m analysis.tactics
 .venv\Scripts\python -m analysis.tactics --report

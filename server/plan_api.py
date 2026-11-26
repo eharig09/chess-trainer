@@ -200,8 +200,9 @@ def plan_setting(si: SettingIn, con=Depends(db)):
 
 
 @router.post("/sync")
-def sync_now(con=Depends(db)):
-    return lichess_sync(con)
+def sync_now(full: bool = False, con=Depends(db)):
+    """Import new games from Lichess. `full=true` sweeps my whole history for any game that's missing."""
+    return lichess_sync(con, full=full)
 
 
 @router.get("/plan/queue")

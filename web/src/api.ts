@@ -283,6 +283,12 @@ export interface PlanOverview {
   last_sync: { ts: string; added: number; error: string | null } | null;
   engine_running: boolean;
 }
+export interface SyncResult {
+  added: number; error: string | null; games: PlanGame[]; engine_started: boolean;
+  /** A full sweep, and how many games Lichess sent (all of them, for a sweep). */
+  full: boolean; checked: number;
+}
+
 export interface PlanGame {
   id: string; date: string; speed: string; time_control: string; my_color: Side; opponent: string;
   result: "win" | "draw" | "loss"; termination: string; my_elo: number | null; my_rating_diff: number | null;
@@ -677,7 +683,8 @@ export const api = {
   planWeekly: (week: number, field: string, value: string) =>
     send<{ ok: boolean }>("POST", "/api/plan/weekly", { week, field, value }),
   planSetting: (key: string, value: unknown) => send<{ ok: boolean }>("POST", "/api/plan/settings", { key, value }),
-  sync: () => send<{ added: number; error: string | null; games: PlanGame[]; engine_started: boolean }>("POST", "/api/sync"),
+  /** Import new games from Lichess; `full` sweeps the whole history for any game that's missing. */
+  sync: (full = false) => send<SyncResult>("POST", `/api/sync${full ? "?full=true" : ""}`),
   endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),
   quizAnswer: (id: string, answer: string) => send<EndgameQuizResult>("POST", `/api/endgames/quiz/${id}/answer`, { answer }),
   endgameVariant: (studyId: string) => send<{ id: string }>("POST", `/api/endgames/variant/${encodeURIComponent(studyId)}`),

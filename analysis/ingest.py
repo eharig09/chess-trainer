@@ -35,14 +35,15 @@ def import_file(con, path: Path) -> tuple[int, int]:
     return added, skipped
 
 
-def import_pgn(con, fh) -> tuple[int, int, list[str]]:
-    """Import games from an open PGN text stream. Returns (added, skipped, new game ids)."""
+def import_pgn(con, fh, keep=None) -> tuple[int, int, list[str]]:
+    """Import games from an open PGN text stream. Returns (added, skipped, new game ids).
+    `keep(headers)`, when given, decides which games to import (the others count as skipped)."""
     added = skipped = 0
     new_ids: list[str] = []
     known = {r[0] for r in con.execute("SELECT id FROM games")}
     while (game := chess.pgn.read_game(fh)) is not None:
         h = game.headers
-        if h.get("Variant", "Standard") != "Standard":
+        if h.get("Variant", "Standard") != "Standard" or (keep and not keep(h)):
             skipped += 1
             continue
         gid = h.get("GameId") or h.get("Site", "").rsplit("/", 1)[-1]

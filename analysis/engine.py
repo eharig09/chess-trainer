@@ -34,14 +34,15 @@ def pending_positions(con) -> list[str]:
             UNION ALL
             SELECT final_epd, date FROM games
         )
-        SELECT epd, MAX(date) AS d FROM pos
+        SELECT epd, MAX(date) AS d, epd IN (SELECT epd FROM evals) AS have FROM pos
         WHERE epd NOT IN (SELECT epd FROM evals)
            -- quick single-line evals made on demand by the app get redone at full strength
            OR epd IN (SELECT epd FROM evals WHERE best_uci IS NOT NULL AND json_array_length(multipv) < 2)
         GROUP BY epd ORDER BY d DESC
         """
     ).fetchall()
-    return [r["epd"] for r in rows]
+    # ...except where there is only one legal move: one line is all the engine can give, so it's already complete
+    return [r["epd"] for r in rows if not r["have"] or chess.Board.from_epd(r["epd"])[0].legal_moves.count() > 1]
 
 
 def status(con) -> dict:

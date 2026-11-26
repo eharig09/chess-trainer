@@ -3,6 +3,7 @@ import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type TrackerR
 import { formatTc } from "../../filters";
 import { PlanSettings } from "./PlanSettings";
 import { PageLoading } from "../../components/Loading";
+import { SyncControl } from "../../components/SyncControl";
 
 // Manual counters (things the app can't see yet): stored as w<week>-<item>-<n> checks.
 const MANUAL = new Set(["tactics", "calc", "master_game", "repertoire", "teaching", "endgame"]);
@@ -41,7 +42,6 @@ export function PlanHub() {
   const [measures, setMeasures] = useState<Record<string, PlanMeasures> | null>(null);
   const [tracker, setTracker] = useState<TrackerRow[] | null>(null);
   const [error, setError] = useState(false);
-  const [syncState, setSyncState] = useState<string | null>(null);
   const [tab, setTab] = useState<PlanTab>(tabFromHash);
   useEffect(() => {
     const on = () => setTab(tabFromHash());
@@ -66,29 +66,9 @@ export function PlanHub() {
     }
   }, []);
 
-  const doSync = useCallback(async () => {
-    setSyncState("Syncing with Lichess…");
-    try {
-      const r = await api.sync();
-      setSyncState(r.error ? `Sync failed: ${r.error}` : r.added
-        ? `${r.added} new game${r.added > 1 ? "s" : ""} imported${r.engine_started ? "; engine analysis started" : ""}.`
-        : "Up to date.");
-      await load();
-    } catch {
-      setSyncState("Sync failed: is the API server running?");
-    }
-  }, [load]);
-
   useEffect(() => {
     load().then(() => {});
   }, [load]);
-
-  // Auto-sync when the last sync is older than 30 minutes
-  useEffect(() => {
-    if (!ov) return;
-    const last = ov.last_sync ? Date.parse(ov.last_sync.ts.replace(" ", "T") + "Z") : 0;
-    if (Date.now() - last > 30 * 60 * 1000 && syncState === null) doSync();
-  }, [ov, doSync, syncState]);
 
   const check = async (key: string, done: boolean) => {
     await api.planCheck(key, done);
@@ -115,12 +95,7 @@ export function PlanHub() {
             Phase {phase.n}: {phase.title} · {fmtDate(week.start)} – {fmtDate(week.end)}
           </p>
         </div>
-        <div className="sync">
-          <button onClick={doSync}>⟳ Sync Lichess</button>
-          <span className="small muted">
-            {syncState ?? (ov.last_sync ? `Last sync ${syncedAt(ov.last_sync.ts)}` : "Never synced")}
-          </span>
-        </div>
+        <SyncControl last={ov.last_sync} onSynced={() => load()} auto />
       </header>
 
       <div className="weeks-bar" aria-label={`Week ${t.week} of 16`}>
@@ -517,10 +492,3 @@ function DueToday() {
 }
 
 /** "today 7:54 PM", "yesterday 9:10 AM" or "Nov 20, 7:54 PM", in local time (the server stores UTC). */
-function syncedAt(ts: string): string {
-  const d = new Date(ts.replace(" ", "T") + "Z");
-  if (Number.isNaN(d.getTime())) return ts;
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
-  return days === 0 ? `today ${time}` : days === 1 ? `yesterday ${time}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
-}

@@ -232,3 +232,60 @@ def test_endgame_tutorials_are_consistent():
                 m = chess.Move.from_uci(u)
                 assert m in b.legal_moves, (topic, st["title"], u)
                 b.push(m)
+
+
+def test_lichess_sweep_checks_the_whole_history(tmp_path, monkeypatch):
+    """A quick sync asks for games after my newest; a full sweep asks for everything and imports what's missing,
+    and restarts the engine when positions are still unanalysed (not for single-move positions it can't improve)."""
+    import io
+    import json
+    from datetime import datetime, timezone
+    from analysis import common, engine, sync as sync_mod
+
+    con = common.connect(tmp_path / "t.db")
+    pgn = lambda gid, t, moves, day="2026.11.25", tc="900+10", ev="rated rapid game": (
+        f'[Event "{ev}"]\n[Site "https://lichess.org/{gid}"]\n[GameId "{gid}"]\n[White "{common.USERNAME}"]\n'
+        f'[Black "opp"]\n[Result "1-0"]\n[UTCDate "{day}"]\n[UTCTime "{t}"]\n'
+        f'[WhiteElo "1300"]\n[BlackElo "1300"]\n[TimeControl "{tc}"]\n\n{moves} 1-0\n\n')
+    early, late = pgn("aaaaaaaa", "10:00:00", "1. e4 f5 2. Qh5+ g6 3. Qe2"), pgn("bbbbbbbb", "12:00:00", "1. d4 d5")
+    # correspondence (and AI) games and bullet from before the plan started stay out, as in my original export
+    old_bullet = pgn("cccccccc", "09:00:00", "1. e4 e5", day="2016.01.01", tc="60+0", ev="rated bullet game")
+    vs_ai = pgn("dddddddd", "08:00:00", "1. e4 e5", day="2016.01.01", tc="-", ev="casual correspondence game")
+    on_lichess, urls = [vs_ai, old_bullet, late], []
+
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): self.close()
+
+    def fake_open(req, timeout):       # like Lichess: `since` filters by when the game started
+        urls.append(req.full_url)
+        since = int(req.full_url.split("since=")[1]) if "since=" in req.full_url else 0
+        cut = datetime.fromtimestamp(since / 1000, timezone.utc).strftime("%H:%M:%S") if since else ""
+        return Resp("".join(g for g in on_lichess if g.split('UTCTime "')[1][:8] >= cut).encode())
+    monkeypatch.setattr(sync_mod.urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(sync_mod, "RAW_DIR", tmp_path)
+    started = []
+    monkeypatch.setattr(engine, "start_job", lambda: started.append(1) or True)
+
+    assert sync_mod.sync(con)["added"] == 1 and "since=" not in urls[-1]
+    on_lichess.insert(0, early)        # a game that started before my newest one but finished after it
+    assert sync_mod.sync(con)["added"] == 0 and "since=" in urls[-1]     # a quick sync can't see it
+    r = sync_mod.sync(con, full=True)
+    assert "since=" not in urls[-1] and r["full"] and r["checked"] == 4 and r["added"] == 1
+    assert [g["id"] for g in r["games"]] == ["aaaaaaaa"]
+
+    # nothing missing, but no evals yet: the sweep restarts the engine
+    started.clear()
+    r = sync_mod.sync(con, full=True)
+    assert r["added"] == 0 and r["engine_started"] and started
+    # quick single-line evals count as done where there's only one legal move (after 2.Qh5+ only ...g6)
+    for epd in engine.pending_positions(con):
+        con.execute("INSERT INTO evals (epd, cp, best_uci, multipv, nodes, depth, engine) VALUES (?,0,'e2e4',?,1,1,'t')",
+                    (epd, json.dumps([{"uci": "e2e4"}])))
+    left = engine.pending_positions(con)
+    only = [e for e in left if chess.Board.from_epd(e)[0].legal_moves.count() == 1]
+    assert left and not only
+    con.execute("UPDATE evals SET multipv=? WHERE epd IN (%s)" % ",".join("?" * len(left)),
+                (json.dumps([{"uci": "a"}, {"uci": "b"}]), *left))
+    started.clear()
+    assert not sync_mod.sync(con, full=True)["engine_started"] and not started

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type JournalEntry } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
 import { useResultFlash } from "../../lib/feedback";
@@ -99,6 +100,8 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
   const [i, setI] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mine, setMine] = useState<string | null>(null);        // the move I played on the card
+  const [analysing, setAnalysing] = useState(false);
   const e = entries[i];
   const flashCls = useResultFlash(result ? result.correct : null);
   const lm = useLastMoveReplay(e?.fen ?? "", e?.prev_fen, e?.prev_uci);
@@ -107,6 +110,7 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
   const play = async (uci: string) => {
     if (busy || result) return;
     setBusy(true);
+    setMine(uci);
     try {
       setResult(await api.journalAttempt(e.id, uci));
     } finally {
@@ -114,13 +118,44 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
     }
   };
   const nextCard = () => {
-    setResult(null);
+    setResult(null); setMine(null); setAnalysing(false);
     if (i + 1 < entries.length) setI(i + 1);
     else onDone();
   };
   const arrows = result ? [
     ...(result.best_uci ? [{ from: result.best_uci.slice(0, 2), to: result.best_uci.slice(2, 4), kind: "good" as const }] : []),
   ] : [];
+
+  const banner = result && (
+    <div className={`banner ${result.correct ? "good" : "bad"}`}>
+      <strong>{result.correct ? `✓ ${result.san}: good` : `✗ ${result.san} isn't it`}</strong>
+      <span className="small">
+        Engine's best: <strong>{result.best_san}</strong>. In the game you played {result.played_san}.
+        {!result.correct && result.loss ? ` Your move lost about ${Math.round(result.loss)}% here.` : ""}
+      </span>
+      {result.lesson && <span className="small">Lesson: {result.lesson}</span>}
+      <span className="small muted">Next review: {result.due}</span>
+      <div className="row">
+        <button className="primary" onClick={nextCard}>{i + 1 < entries.length ? "Next card" : "Done"}</button>
+        {!analysing && <button onClick={() => setAnalysing(true)}>Analyse the lines</button>}
+      </div>
+    </div>
+  );
+
+  // after the move: the card's position on a free board, with the engine's best as the main line and my move and the
+  // game's move as side lines; play on for either side, and open the engine lines when you want the computer
+  if (analysing && result) {
+    const sides = [...new Set([mine, e.played_uci].filter((u): u is string => !!u && u !== result.best_uci))];
+    return (
+      <AnalysisBoard key={e.id} id={`card-${e.id}`} startFen={e.fen} orientation={e.color}
+        base={result.best_uci ? [result.best_uci] : []} extra={sides.map((u) => [u])}
+        onClose={() => setAnalysing(false)} mainLabel="Card">
+        {banner}
+        <p className="small muted">Your move, the game's move and the engine's best are on the board as lines. Play on for
+          either side to test them, then open <strong>Engine lines</strong> to bring the computer in.</p>
+      </AnalysisBoard>
+    );
+  }
 
   return (
     <div className="study">
@@ -136,18 +171,7 @@ export function Cards({ entries, allDone, onDone }: { entries: JournalEntry[]; a
           captures, threats? Then play your move.</p>
         <p className="small muted">Category: {e.category}</p>
         {busy && <InlineLoading label="Checking…" />}
-        {result && (
-          <div className={`banner ${result.correct ? "good" : "bad"}`}>
-            <strong>{result.correct ? `✓ ${result.san}: good` : `✗ ${result.san} isn't it`}</strong>
-            <span className="small">
-              Engine's best: <strong>{result.best_san}</strong>. In the game you played {result.played_san}.
-              {!result.correct && result.loss ? ` Your move lost about ${Math.round(result.loss)}% here.` : ""}
-            </span>
-            {result.lesson && <span className="small">Lesson: {result.lesson}</span>}
-            <span className="small muted">Next review: {result.due}</span>
-            <button className="primary" onClick={nextCard}>{i + 1 < entries.length ? "Next card" : "Done"}</button>
-          </div>
-        )}
+        {banner}
       </aside>
     </div>
   );

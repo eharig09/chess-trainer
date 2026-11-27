@@ -293,10 +293,17 @@ export function quizLines(chapter: StudyChapter, color: Side): string[][] {
   return keys.filter((k) => !keys.some((o) => o !== k && o.startsWith(k + " "))).map((k) => k.split(" "));
 }
 
+/** Lines in a random order, so the quiz tests the moves rather than the chapter's order. */
+function shuffled(xs: number[]): number[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
 function StudyQuiz({ study, ch, chapter, onExit }: { study: OpeningStudy; ch: number; chapter: StudyChapter; onExit: () => void }) {
   const color: Side = chapter.color ?? "white";
   const all = useMemo(() => quizLines(chapter, color), [chapter, color]);
-  const [queue, setQueue] = useState<number[]>(() => all.map((_, i) => i));
+  const [queue, setQueue] = useState<number[]>(() => shuffled(all.map((_, i) => i)));
   const [at, setAt] = useState(0);                       // position in the queue
   const [path, setPath] = useState<string[]>([]);
   const [slips, setSlips] = useState(0);
@@ -346,7 +353,7 @@ function StudyQuiz({ study, ch, chapter, onExit }: { study: OpeningStudy; ch: nu
     setWrong({ uci, alt });
   };
   const nextLine = () => { setAt(at + 1); setPath([]); setSlips(0); setWrong(null); };
-  const again = (lines: number[]) => { setQueue(lines); setAt(0); setPath([]); setSlips(0); setWrong(null); setMissed([]); };
+  const again = (lines: number[]) => { setQueue(shuffled(lines)); setAt(0); setPath([]); setSlips(0); setWrong(null); setMissed([]); };
 
   const expected = target[path.length];
   const arrows: BoardArrow[] = wrong && expected ? [

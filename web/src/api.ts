@@ -665,7 +665,8 @@ export const api = {
   deleteRepNote: (id: number) => send<{ ok: boolean }>("DELETE", `/api/repertoire/notes/${id}`),
   repExit: (gameId: string) => get<RepExit>(`/api/repertoire/exit/${gameId}`),
   repGames: (limit = 15) => get<RepGame[]>(`/api/repertoire/games?limit=${limit}`),
-  repDrillNext: (color: Side) => get<{ line: RepertoireItem | null; due: number }>(`/api/repertoire/drill/next?color=${color}`),
+  repDrillNext: (color: Side, after?: number) =>
+    get<{ line: RepertoireItem | null; due: number }>(`/api/repertoire/drill/next?color=${color}${after ? `&after=${after}` : ""}`),
   repDrillDone: (repId: number, ok: boolean) => send<{ streak: number; due: string }>("POST", `/api/repertoire/drill/${repId}`, { ok }),
   analyse: (fen: string) => send<{ lines: AnalysisLine[] }>("POST", "/api/lines/analyse", { fen }),
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),

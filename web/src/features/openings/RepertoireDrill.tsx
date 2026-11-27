@@ -33,6 +33,7 @@ export function RepertoireDrill({ color, onExit, practice, only }: {
   const [empty, setEmpty] = useState(false);
   const flashCls = useResultFlash(result ? result.ok : wrong && !wrong.alt ? false : null, result ?? wrong);
   const timer = useRef<number | null>(null);
+  const lastId = useRef<number | undefined>(undefined);   // the line just drilled: the next one comes from another branch
 
   useEffect(() => { api.repertoire(color).then(setItems); }, [color]);
   const tree: LineTree = useMemo(() => {
@@ -48,7 +49,8 @@ export function RepertoireDrill({ color, onExit, practice, only }: {
       return;
     }
     if (only) { setLine(only); return; }
-    const r = await api.repDrillNext(color);
+    const r = await api.repDrillNext(color, lastId.current);
+    lastId.current = r.line?.id;
     setDue(r.due);
     setLine(r.line);
     setEmpty(!r.line);

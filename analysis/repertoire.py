@@ -8,6 +8,7 @@ Positions are matched by EPD, so transpositions count (1.d4 c6 2.e4 d5 is my Car
 """
 from __future__ import annotations
 
+import random
 from datetime import date, timedelta
 
 import chess
@@ -94,15 +95,29 @@ def _exit(kind: str, m, e: dict | None, g, expected: dict | None) -> dict:
 DEFAULT_FIELD = {"mine": "reminder", "theirs": "sidelines", "line_end": "placement", "not_covered": "sidelines"}
 
 
-def drill_next(con, color: str) -> dict | None:
+MIX_PLIES = 4     # lines sharing their first four moves are the same branch: don't drill them back to back
+
+
+def drill_next(con, color: str, after: int | None = None) -> dict | None:
+    """A line due today, picked at random so the drill comes in mixed order rather than the order lines were added.
+    After a line (`after`), one from a different branch when there is one, so neighbours don't prompt each other."""
     today = date.today().isoformat()
-    rows = con.execute(
+    due = [dict(r) for r in con.execute(
         """SELECT r.*, d.streak, d.due FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
-           WHERE r.color=? ORDER BY (d.due IS NULL) DESC, d.due ASC, r.id""", (color,)).fetchall()
-    for r in rows:
-        if r["due"] is None or r["due"] <= today:
-            return dict(r)
-    return None
+           WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", (color, today))]
+    if not due:
+        return None
+    prev = con.execute("SELECT path FROM repertoire WHERE id=?", (after,)).fetchone() if after else None
+    if prev:
+        stem = prev["path"].split()[:MIX_PLIES]
+        other = [r for r in due if r["id"] != after and r["path"].split()[:MIX_PLIES] != stem]
+        due = other or [r for r in due if r["id"] != after] or due
+    return random.choice(due)
+
+
+def drill_due(con, color: str) -> int:
+    return con.execute("""SELECT COUNT(*) FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
+                          WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", (color, date.today().isoformat())).fetchone()[0]
 
 
 def drill_result(con, rep_id: int, ok: bool) -> dict:

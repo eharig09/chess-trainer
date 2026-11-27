@@ -76,11 +76,8 @@ def recent_games(limit: int = Query(15, le=60), con=Depends(db)):
 
 
 @router.get("/drill/next")
-def drill_next(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
-    r = rp.drill_next(con, color)
-    due = con.execute("""SELECT COUNT(*) FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
-                         WHERE r.color=? AND (d.due IS NULL OR d.due <= date('now'))""", (color,)).fetchone()[0]
-    return {"line": r, "due": due}
+def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None = None, con=Depends(db)):
+    return {"line": rp.drill_next(con, color, after), "due": rp.drill_due(con, color)}
 
 
 class DrillIn(BaseModel):

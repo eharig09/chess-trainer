@@ -146,6 +146,23 @@ def test_slow_sittings_add_up_across_the_day_and_practice_stays_apart():
     assert d["day"] == today and d["slow"]["credit"] == 1 and d["practice"]["modes"] == ["due", "game"]
 
 
+def test_repertoire_drill_comes_in_mixed_order_and_changes_branch():
+    from analysis import repertoire
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE repertoire (id INTEGER PRIMARY KEY, color TEXT, path TEXT)")
+    con.execute("CREATE TABLE repertoire_drill (rep_id INTEGER PRIMARY KEY, streak INTEGER, due TEXT)")
+    caro = "e2e4 c7c6 d2d4 d7d5"
+    lines = [f"{caro} b1c3 d5e4", f"{caro} e4e5 c8f5", f"{caro} e4d5 c6d5", "d2d4 d7d5 c2c4 c7c6", "c2c4 c7c6 e2e4 d7d5"]
+    con.executemany("INSERT INTO repertoire (color, path) VALUES ('black', ?)", [(x,) for x in lines])
+    con.execute("INSERT INTO repertoire_drill VALUES (5, 3, '2999-01-01')")            # not due: never picked
+    firsts = {repertoire.drill_next(con, "black")["id"] for _ in range(60)}
+    assert firsts == {1, 2, 3, 4} and repertoire.drill_due(con, "black") == 4        # random, not the order added
+    for _ in range(20):                                                                 # after a Caro-Kann line, a different branch
+        assert repertoire.drill_next(con, "black", after=1)["id"] == 4
+    assert repertoire.drill_next(con, "black", after=4)["id"] in (1, 2, 3)
+
+
 def test_target_overrides_replace_or_turn_off_targets():
     from analysis import plan
     ph = plan.PHASES[0]

@@ -329,11 +329,45 @@ def report(con, where: str = "1=1", params: tuple = ()) -> dict:
     }
 
 
+def credit(seconds: float, attempted: int) -> int:
+    """Slow sessions earned by a day's slow work: it adds up across the day's sittings, and every 15 minutes or
+    every ten puzzles of it is one session."""
+    return max(int(seconds // SESSION_MIN_SECONDS), attempted // SESSION_MIN_PUZZLES)
+
+
+def day_totals(con, day: str | None = None, slow: bool = True) -> dict:
+    """One local day's tactics, either the slow sessions (which count for the plan) or everything else (puzzle
+    practice: due reviews, missed and allowed shots, motifs, a game's tactics), added up across sittings."""
+    r = con.execute(
+        f"""SELECT COUNT(*), COALESCE(SUM(seconds), 0), COALESCE(SUM(attempted), 0), COALESCE(SUM(solved), 0)
+            FROM puzzle_sessions WHERE attempted > 0 AND mode {'=' if slow else '!='} 'slow'
+              AND date(started_at, 'localtime') = COALESCE(?, date('now', 'localtime'))""", (day,)).fetchone()
+    out = {"sittings": r[0], "seconds": r[1], "attempted": r[2], "solved": r[3]}
+    if slow:
+        out["credit"] = credit(r[1], r[2])
+    return out
+
+
+def recent_days(con, limit: int = 8) -> list[dict]:
+    """The last days with any tactics: the slow work (and the sessions it earned) beside the puzzle practice."""
+    days = [r[0] for r in con.execute(
+        """SELECT DISTINCT date(started_at, 'localtime') d FROM puzzle_sessions WHERE attempted > 0
+           ORDER BY d DESC LIMIT ?""", (limit,))]
+    out = []
+    for d in days:
+        modes = [r[0] for r in con.execute(
+            """SELECT mode FROM puzzle_sessions WHERE attempted > 0 AND mode != 'slow'
+                 AND date(started_at, 'localtime') = ? GROUP BY mode ORDER BY SUM(attempted) DESC""", (d,))]
+        out.append({"day": d, "slow": day_totals(con, d, True), "practice": {**day_totals(con, d, False), "modes": modes}})
+    return out
+
+
 def week_sessions(con, a: str, b: str) -> int:
-    """Tactics sessions in [a, b] that count toward the plan's weekly target."""
-    return con.execute(
-        "SELECT COUNT(*) FROM puzzle_sessions WHERE substr(started_at,1,10) BETWEEN ? AND ? AND (seconds >= ? OR attempted >= ?)",
-        (a, b, SESSION_MIN_SECONDS, SESSION_MIN_PUZZLES)).fetchone()[0]
+    """Slow tactics sessions earned in [a, b] (local dates) toward the plan's weekly target."""
+    days = con.execute(
+        """SELECT SUM(seconds), SUM(attempted) FROM puzzle_sessions WHERE mode = 'slow'
+             AND date(started_at, 'localtime') BETWEEN ? AND ? GROUP BY date(started_at, 'localtime')""", (a, b))
+    return sum(credit(s or 0, n or 0) for s, n in days)
 
 
 def main() -> None:

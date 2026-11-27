@@ -1,8 +1,9 @@
 """Tactics trainer: puzzles from my own games, unannounced "is there a tactic?" sessions, weakness report.
 
 Modes for /api/tactics/next:
-  slow     the plan's slow session: due reviews first, then a mix of my missed shots, shots I allowed and
-           quiet positions, without saying which is which (decide first, then solve)
+  slow     the plan's slow session: positions that reward slow thinking (combinations of two or more of my moves,
+           mates in two or more, and quiet positions where a capture or check tempts), without saying which is
+           which (decide first, then solve). Due reviews stay in their own mode.
   missed   tactics I had and didn't play
   allowed  tactics my mistake gave the opponent (solve from their side)
   motif    one motif (?motif=fork)
@@ -23,7 +24,7 @@ from analysis import motifs as mt
 from analysis.common import win_pct
 from analysis.engine import ensure_evals
 from analysis.plan import SLOW_PUZZLE
-from analysis.tactics import QUIET_MAX_GAP, SESSION_MIN_PUZZLES, SESSION_MIN_SECONDS, report
+from analysis.tactics import QUIET_MAX_GAP, SESSION_MIN_PUZZLES, SESSION_MIN_SECONDS, day_totals, recent_days, report
 from server.deps import db
 from server.filters import GameFilter, game_filter
 
@@ -110,17 +111,13 @@ def overview(f: GameFilter = Depends(game_filter), con=Depends(db)):
     motif_options = [{"key": k, "label": mt.label(k), "n": n} for k, n in con.execute(
         f"""SELECT j.value, COUNT(*) FROM puzzles p, json_each(p.motifs) j WHERE {TACTIC_POOL}
             GROUP BY j.value ORDER BY COUNT(*) DESC""") if not k.startswith("mateIn") and k != "quietMove"]
-    sessions = [dict(r) for r in con.execute(
-        "SELECT * FROM puzzle_sessions WHERE attempted > 0 ORDER BY id DESC LIMIT 8")]
-    for s in sessions:
-        s["counted"] = s["seconds"] >= SESSION_MIN_SECONDS or s["attempted"] >= SESSION_MIN_PUZZLES
     return {
         "counts": counts, "report": rep, "motif_options": motif_options, "slow_puzzle": SLOW_PUZZLE,
         "training": [{"key": k, "label": mt.label(k), "n": v[0], "solved": v[1]} for k, v in
                      sorted(acc.items(), key=lambda kv: -kv[1][0])],
         "decisions": {"tactic_seen": decisions[0] or 0, "tactic_n": decisions[1] or 0,
                       "quiet_seen": decisions[2] or 0, "quiet_n": decisions[3] or 0},
-        "sessions": sessions,
+        "days": recent_days(con),
         "session_rule": {"minutes": SESSION_MIN_SECONDS // 60, "puzzles": SESSION_MIN_PUZZLES},
         "guessable": [{"key": k, "label": mt.label(k)} for k in mt.GUESSABLE],
     }
@@ -135,7 +132,7 @@ class SessionIn(BaseModel):
 def start_session(s: SessionIn, con=Depends(db)):
     cur = con.execute("INSERT INTO puzzle_sessions (mode, last_at) VALUES (?, datetime('now'))", (s.mode,))
     con.commit()
-    return {"id": cur.lastrowid}
+    return {"id": cur.lastrowid, "day": day_totals(con, slow=s.mode == "slow")}
 
 
 @router.get("/session/{sid}")
@@ -144,7 +141,10 @@ def get_session(sid: int, con=Depends(db)):
     if not s:
         raise HTTPException(404, "no session")
     s = dict(s)
-    s["counted"] = s["seconds"] >= SESSION_MIN_SECONDS or s["attempted"] >= SESSION_MIN_PUZZLES
+    # the day's sittings add up: today's slow work (or today's puzzle practice) including this session
+    d = con.execute("SELECT date(?, 'localtime')", (s["started_at"],)).fetchone()[0]
+    s["day"] = day_totals(con, d, slow=s["mode"] == "slow")
+    s["counted"] = s["mode"] == "slow" and s["day"]["credit"] > 0
     return s
 
 
@@ -166,14 +166,10 @@ def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|d
 
     due_sql = "p.id IN (SELECT puzzle_id FROM puzzle_review WHERE due <= ?)"
     p = None
-    if mode in ("slow", "due"):
+    if mode == "due":
         p = pick(due_sql, (today,), prefer_unseen=False)
     if p is None and mode == "slow":
-        if random.random() < QUIET_SHARE:
-            # false alarms (where I played a losing capture/check) first: they're the useful "no" answers
-            p = pick("p.source='quiet' AND p.false_alarm=1") if random.random() < 0.5 else None
-            p = p or pick("p.source='quiet'")
-        p = p or pick(TACTIC_POOL)
+        p = _pick_slow(con, done_here, seen)
     elif p is None and mode == "missed":
         p = pick("p.source='mine' AND p.found=0 AND p.dup=0")
     elif p is None and mode == "allowed":
@@ -195,6 +191,38 @@ def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|d
             raise HTTPException(400, "motif required")
         p = pick(f"{TACTIC_POOL} AND EXISTS (SELECT 1 FROM json_each(p.motifs) j WHERE j.value = ?)", (motif,))
     return {"puzzle": _payload(con, p) if p else None}
+
+
+SLOW_TACTICS = f"{TACTIC_POOL} AND (json_array_length(p.line) >= 3 OR p.mate_in >= 2)"
+
+
+def _tempting(row) -> int:
+    """Captures and checks on offer: a quiet position is worth a slow look when there's something to resist."""
+    b = chess.Board(row["fen"])
+    return sum(1 for m in b.legal_moves if b.is_capture(m) or b.gives_check(m))
+
+
+def _pick_slow(con, done_here: set, seen: set):
+    """A position that rewards thinking slowly. Combinations of two or more of my moves (or mates in two or more),
+    and about a third of the time a quiet position where captures or checks tempt: the false alarms from my games
+    first. Never-tried positions first, then the ones tried longest ago."""
+    last = dict(con.execute("SELECT puzzle_id, MAX(ts) FROM puzzle_attempts GROUP BY puzzle_id").fetchall())
+
+    def choose(rows, tempting=False):
+        rows = [r for r in rows if r["id"] not in done_here]
+        fresh = [r for r in rows if r["id"] not in seen]
+        if tempting:      # a sample is enough: move generation for every quiet position would be slow
+            fresh = [r for r in random.sample(fresh, min(40, len(fresh))) if _tempting(r) >= 2]
+        if fresh:
+            return random.choice(fresh)
+        rows.sort(key=lambda r: last.get(r["id"], ""))
+        return random.choice(rows[:10]) if rows else None
+
+    q = lambda where: con.execute(f"SELECT p.* FROM puzzles p WHERE {where}").fetchall()
+    p = None
+    if random.random() < QUIET_SHARE:
+        p = (choose(q("p.source='quiet' AND p.false_alarm=1")) if random.random() < 0.5 else None)             or choose(q("p.source='quiet'"), tempting=True)
+    return p or choose(q(SLOW_TACTICS)) or choose(q(TACTIC_POOL))
 
 
 @router.get("/puzzle/{pid}")

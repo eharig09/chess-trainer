@@ -129,6 +129,23 @@ def test_activity_counts_by_local_day():
     assert days[today] == {"puzzles": 2, "journal": 1}
 
 
+def test_slow_sittings_add_up_across_the_day_and_practice_stays_apart():
+    from analysis import tactics
+    con = sqlite3.connect(":memory:")
+    con.execute("""CREATE TABLE puzzle_sessions (id INTEGER PRIMARY KEY, mode TEXT, started_at TEXT, last_at TEXT,
+                   seconds REAL DEFAULT 0, attempted INTEGER DEFAULT 0, solved INTEGER DEFAULT 0)""")
+    rows = [("slow", 400, 3, 2), ("slow", 300, 2, 1), ("slow", 250, 2, 2),      # 15:50 together: one session
+            ("due", 2000, 20, 15), ("game", 100, 2, 1)]                        # practice: never a slow session
+    con.executemany("INSERT INTO puzzle_sessions (mode, started_at, seconds, attempted, solved) VALUES (?, datetime('now'), ?, ?, ?)", rows)
+    today = con.execute("SELECT date('now', 'localtime')").fetchone()[0]
+    assert tactics.day_totals(con) == {"sittings": 3, "seconds": 950, "attempted": 7, "solved": 5, "credit": 1}
+    assert tactics.day_totals(con, slow=False)["attempted"] == 22
+    assert tactics.week_sessions(con, today, today) == 1
+    assert (tactics.credit(1799, 9), tactics.credit(1800, 0), tactics.credit(10, 25)) == (1, 2, 2)
+    (d,) = tactics.recent_days(con)
+    assert d["day"] == today and d["slow"]["credit"] == 1 and d["practice"]["modes"] == ["due", "game"]
+
+
 def test_target_overrides_replace_or_turn_off_targets():
     from analysis import plan
     ph = plan.PHASES[0]

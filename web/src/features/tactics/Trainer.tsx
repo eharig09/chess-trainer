@@ -1,7 +1,7 @@
 import { Chess } from "chess.js";
 import { Check, Flame, Pause, Play, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Puzzle, type PuzzleAttemptResult, type TacticsMode } from "../../api";
+import { api, type Puzzle, type PuzzleAttemptResult, type TacticsDayTotals, type TacticsMode } from "../../api";
 import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
@@ -74,6 +74,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   const [analysing, setAnalysing] = useState(false);
   const [paused, setPaused] = useState(false);
   const [sessStats, setSessStats] = useState<{ attempted: number; solved: number; seconds: number; counted: boolean } | null>(null);
+  const [day, setDay] = useState<TacticsDayTotals | null>(null);     // today's sittings of this kind, added up
   const [log, setLog] = useState<LogItem[]>([]);
   const [summary, setSummary] = useState(false);
   const [flashCls, flash] = useFlash();
@@ -103,7 +104,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
 
   useEffect(() => {
     let alive = true;
-    api.tacticsSession(mode).then(({ id }) => { if (alive) { setSession(id); next(id); } });
+    api.tacticsSession(mode).then(({ id, day: d }) => { if (alive) { setSession(id); setDay(d); next(id); } });
     return () => { alive = false; clearTimers(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -148,7 +149,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
         seconds: seconds(), line_text: lineText.trim() || null, motif_guess: motifGuess, hints,
       });
       setResult(r);
-      if (r.session) setSessStats(r.session);
+      if (r.session) { setSessStats(r.session); setDay(r.session.day); }
       setLog((l) => [...l, {
         id: p.id, correct: r.correct, isTactic: p.is_tactic, decision: unannounced ? decision : null, motifs: r.motif_labels,
         seconds: seconds(), answer: p.is_tactic ? numberedLine(p.fen, p.line_san.slice(0, 1)) : (p.best_moves[0] ?? ""),
@@ -233,7 +234,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   };
 
   if (summary) {
-    return <SessionSummary title={title()} log={log} stats={sessStats} rule={rule} unannounced={unannounced}
+    return <SessionSummary title={title()} log={log} stats={sessStats} day={day} slow={mode === "slow"} rule={rule} unannounced={unannounced}
       onExit={onExit} onContinue={() => { setSummary(false); resume(); }} canContinue={stage !== "empty"} />;
   }
 
@@ -271,7 +272,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
       <header className="page-head">
         <div>
           <h1>{title()}</h1>
-          <SessionProgress stats={sessStats} live={stage === "solve" || stage === "decide" ? elapsed : 0} rule={rule} log={log} />
+          <SessionProgress day={day} slow={mode === "slow"} live={stage === "solve" || stage === "decide" ? elapsed : 0} rule={rule} log={log} />
         </div>
         <div className="row head-actions">
           <SoundToggle />
@@ -434,50 +435,75 @@ function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext, onAnal
   );
 }
 
-/** Session progress toward the plan's rule (a session counts at N minutes or N puzzles): time and puzzles. */
 function streaks(log: LogItem[]) {
   let cur = 0, best = 0;
   for (const x of log) { cur = x.correct ? cur + 1 : 0; best = Math.max(best, cur); }
   return { cur, best };
 }
 
-function SessionProgress({ stats, live, rule, log }: {
-  stats: { attempted: number; solved: number; seconds: number; counted: boolean } | null; live: number;
-  rule: { minutes: number; puzzles: number }; log: LogItem[];
+/** Slow sessions earned by a day's slow work: every N minutes or N puzzles of it (the server's rule, mirrored). */
+function earned(secs: number, n: number, rule: { minutes: number; puzzles: number }) {
+  return Math.max(Math.floor(secs / (rule.minutes * 60)), Math.floor(n / rule.puzzles));
+}
+
+/** Today's progress, added up across sittings. Slow work: toward the next plan session (every N minutes or N puzzles
+ *  of the day). Other modes: the day's puzzle practice, which the plan's slow-session target doesn't count. */
+function SessionProgress({ day, slow, live, rule, log }: {
+  day: TacticsDayTotals | null; slow: boolean; live: number; rule: { minutes: number; puzzles: number }; log: LogItem[];
 }) {
   const { cur } = streaks(log);
-  const secs = (stats?.seconds ?? 0) + live;
-  const n = stats?.attempted ?? 0;
-  const tPct = Math.min(100, (100 * secs) / (rule.minutes * 60));
-  const nPct = Math.min(100, (100 * n) / rule.puzzles);
-  const counted = stats?.counted || tPct >= 100 || nPct >= 100;
+  const secs = (day?.seconds ?? 0) + live;
+  const n = day?.attempted ?? 0;
+  const streak = cur >= 2 && <span className="streak" title="Correct answers in a row"><Flame size={14} /> {cur} in a row</span>;
+  if (!slow) {
+    return (
+      <div className="sess-progress" aria-label="Today's puzzle practice">
+        <span className="small muted">Today's puzzle practice: <span className="num">{n}</span> puzzle{n === 1 ? "" : "s"}
+          {day ? <> · {day.solved} right</> : null} · <span className="num">{mmss(secs)}</span></span>
+        {streak}
+      </div>
+    );
+  }
+  const got = earned(secs, n, rule);
+  const tGoal = (got + 1) * rule.minutes * 60, nGoal = (got + 1) * rule.puzzles;
   return (
-    <div className="sess-progress" aria-label="Session progress">
-      <div className="sp-item" title={`Counts for your plan at ${rule.minutes} minutes`}>
-        <span className="sp-label">Time</span>
-        <span className="sp-bar"><span style={{ width: `${tPct}%` }} /></span>
-        <span className="sp-num num">{mmss(secs)} <span className="muted">/ {rule.minutes}:00</span></span>
+    <div className="sess-progress" aria-label="Today's slow tactics">
+      <div className="sp-item" title={`Today's slow sessions add up: every ${rule.minutes} minutes is a session for your plan`}>
+        <span className="sp-label">Today</span>
+        <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * secs) / tGoal)}%` }} /></span>
+        <span className="sp-num num">{mmss(secs)} <span className="muted">/ {mmss(tGoal)}</span></span>
       </div>
-      <div className="sp-item" title={`Counts for your plan at ${rule.puzzles} puzzles`}>
+      <div className="sp-item" title={`Today's slow sessions add up: every ${rule.puzzles} puzzles is a session for your plan`}>
         <span className="sp-label">Puzzles</span>
-        <span className="sp-bar"><span style={{ width: `${nPct}%` }} /></span>
-        <span className="sp-num num">{n} <span className="muted">/ {rule.puzzles}</span>{stats ? <span className="muted"> · {stats.solved} right</span> : null}</span>
+        <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * n) / nGoal)}%` }} /></span>
+        <span className="sp-num num">{n} <span className="muted">/ {nGoal}</span>{day ? <span className="muted"> · {day.solved} right</span> : null}</span>
       </div>
-      {cur >= 2 && <span className="streak" title="Correct answers in a row"><Flame size={14} /> {cur} in a row</span>}
-      {counted && <span className="badge good">✓ counts for this week's plan</span>}
+      {streak}
+      {got > 0 && <span className="badge good">✓ {got} session{got === 1 ? "" : "s"} today for this week's plan</span>}
     </div>
   );
 }
 
 /** End of session: what you did, what you missed, and every puzzle with a way back to its game. */
-function SessionSummary({ title, log, stats, rule, unannounced, onExit, onContinue, canContinue }: {
+function SessionSummary({ title, log, stats, day, slow, rule, unannounced, onExit, onContinue, canContinue }: {
   title: string; log: LogItem[]; stats: { attempted: number; solved: number; seconds: number; counted: boolean } | null;
+  day: TacticsDayTotals | null; slow: boolean;
   rule: { minutes: number; puzzles: number }; unannounced: boolean; onExit: () => void; onContinue: () => void; canContinue: boolean;
 }) {
   const right = log.filter((x) => x.correct).length;
   const secs = stats?.seconds ?? log.reduce((a, x) => a + x.seconds, 0);
   const { best } = streaks(log);
-  const counted = !!stats?.counted || secs >= rule.minutes * 60 || log.length >= rule.puzzles;
+  const got = slow && day ? earned(day.seconds, day.attempted, rule) : 0;
+  const counted = got > 0;
+  const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  const dayLine = !slow
+    ? "Puzzle practice: it adds to today's practice. The plan's tactics target counts slow sessions."
+    : !day ? "" : day.sittings > 1
+      ? `Today's ${day.sittings} slow sittings add up to ${mmss(day.seconds)} and ${plural(day.attempted, "puzzle")}: `
+      : `Today's slow work: ${mmss(day.seconds)} and ${plural(day.attempted, "puzzle")}: `;
+  const creditLine = !slow ? "" : counted
+    ? `${plural(got, "session")} toward this week's tactics target.`
+    : `it counts once the day reaches ${rule.minutes} minutes or ${rule.puzzles} puzzles.`;
   const tactics = log.filter((x) => x.isTactic && x.decision);
   const quiet = log.filter((x) => !x.isTactic && x.decision);
   const missed = new Map<string, number>();
@@ -492,7 +518,7 @@ function SessionSummary({ title, log, stats, rule, unannounced, onExit, onContin
         <div>
           <p className="eyebrow">Session complete</p>
           <h1>{title}</h1>
-          <p className="muted">{counted ? "This session counts toward this week's tactics target." : `A session counts for your plan at ${rule.minutes} minutes or ${rule.puzzles} puzzles.`}</p>
+          <p className="muted">{dayLine}{creditLine}</p>
         </div>
         <div className="row">
           {canContinue && <button onClick={onContinue}>Keep going</button>}
@@ -505,7 +531,7 @@ function SessionSummary({ title, log, stats, rule, unannounced, onExit, onContin
         <div className="tile"><span className="tile-label">Accuracy</span><span className={`tile-num${pct >= 70 ? " good-ink" : ""}`}>{pct}%</span><span className="small muted">of this session</span></div>
         <div className="tile"><span className="tile-label">Time</span><span className="tile-num">{mmss(secs)}</span><span className="small muted">{mmss(avg)} per puzzle</span></div>
         <div className="tile"><span className="tile-label">Best streak</span><span className="tile-num">{best}</span><span className="small muted">in a row</span></div>
-        {counted && <div className="tile tile-good"><span className="tile-label">Plan</span><span className="tile-num"><Check size={26} /></span><span className="small">counted</span></div>}
+        {counted && <div className="tile tile-good"><span className="tile-label">Plan</span><span className="tile-num"><Check size={26} /></span><span className="small">{plural(got, "session")} today</span></div>}
       </div>
 
       <div className="report-grid">

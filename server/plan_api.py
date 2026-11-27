@@ -288,12 +288,11 @@ def today_session(con=Depends(db)):
     q = plan_queue(con)
     done = lambda sql: con.execute(sql).fetchone()[0] or 0
     local_today = "date(ts, 'localtime') = date('now', 'localtime')"
-    puzzles_today = done(f"SELECT COUNT(*) FROM puzzle_attempts WHERE {local_today}")
-    from analysis.tactics import SESSION_MIN_PUZZLES, SESSION_MIN_SECONDS
-    slow_today = con.execute(       # sessions that count for the plan (15 min or 10 puzzles), and puzzles tried
-        """SELECT COALESCE(SUM(seconds >= ? OR attempted >= ?), 0), COALESCE(SUM(seconds), 0), COALESCE(SUM(attempted), 0)
-           FROM puzzle_sessions WHERE mode = 'slow' AND date(started_at, 'localtime') = date('now', 'localtime')""",
-        (SESSION_MIN_SECONDS, SESSION_MIN_PUZZLES)).fetchone()
+    # puzzle practice outside the slow sessions (those are their own step)
+    puzzles_today = done(f"""SELECT COUNT(*) FROM puzzle_attempts a LEFT JOIN puzzle_sessions s ON s.id = a.session_id
+                             WHERE COALESCE(s.mode, '') != 'slow' AND {local_today.replace('ts', 'a.ts')}""")
+    from analysis.tactics import day_totals
+    slow_today = day_totals(con)    # today's slow sittings added up, and the plan sessions they've earned
     cards_today = done(f"SELECT COUNT(*) FROM journal_attempts WHERE {local_today}")
     drills_today = done(f"SELECT COUNT(*) FROM repertoire_activity WHERE kind = 'drill' AND {local_today}")
     endgames_today = done(f"SELECT COUNT(*) FROM endgame_attempts WHERE mode = 'test' AND {local_today}") + done(
@@ -341,7 +340,7 @@ def today_session(con=Depends(db)):
         {"key": "themes", "title": "Puzzle theme reviews", "due": len(theme_items), "done": themes_today,
          "minutes": 3 * len(theme_items), "items": theme_items, "href": theme_items[0]["href"] if theme_items else None,
          "why": "Puzzle themes you've mastered: three puzzles to keep them."},
-        {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today[0] else 1, "done": slow_today[2],
+        {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today["credit"] else 1, "done": slow_today["attempted"],
          "minutes": 15, "why": "The plan's main tactics work: 15 minutes or 10 puzzles, no hints."},
         *([] if fresh else [review_step]),
     ]

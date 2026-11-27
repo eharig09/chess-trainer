@@ -77,6 +77,19 @@ def test_random_puzzle_mix():
     assert client.get("/api/practice/library/mix/next?themes=fork,nope").status_code == 404
 
 
+def test_slow_mode_serves_positions_for_slow_thinking():
+    """Slow sessions draw deep combinations and quiet positions; due reviews stay in their own mode (reads only)."""
+    for _ in range(12):
+        p = client.get("/api/tactics/next?mode=slow").json()["puzzle"]
+        if p is None:
+            pytest.skip("no puzzles generated")
+        assert p["source"] == "quiet" or len(p["line"]) >= 3 or (p["mate_in"] or 0) >= 2, p["id"]
+    ov = client.get("/api/tactics/overview").json()
+    assert "sessions" not in ov
+    for d in ov["days"]:
+        assert d["slow"]["credit"] >= 0 and set(d["practice"]["modes"]) <= {"missed", "allowed", "motif", "due", "game"}
+
+
 def test_old_endgame_pieces_are_retired():
     from server.endgames_api import RETIRED
     assert client.get("/api/endgames/quiz/families").status_code == 404

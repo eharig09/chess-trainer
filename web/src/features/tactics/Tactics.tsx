@@ -126,15 +126,16 @@ function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void
       <div className="card feature">
         <h2>Slow session</h2>
         <p>
-          The plan's slow-puzzle routine on your own positions. You aren't told whether a tactic exists: decide first, then
-          solve. {c.due > 0 && <strong>{c.due} puzzle{c.due === 1 ? "" : "s"} due for review come first.</strong>}
+          The plan's slow-puzzle routine on positions from your games that reward slow thinking: combinations of two or
+          more moves, and quiet positions where a capture or check tempts you. You aren't told whether a tactic exists:
+          decide first, then solve. Puzzles due for review stay in their own mode below.
         </p>
         <ol className="procedure static">
           {ov.slow_puzzle.map((s) => <li key={s}>{s}</li>)}
         </ol>
         <p className="small muted">
-          A session counts toward this week's tactics target after {ov.session_rule.minutes} minutes or{" "}
-          {ov.session_rule.puzzles} puzzles.
+          Your slow sittings add up across the day: every {ov.session_rule.minutes} minutes or{" "}
+          {ov.session_rule.puzzles} puzzles of them is a session toward this week's tactics target.
         </p>
         <button className="primary" onClick={() => onStart({ mode: "slow", motif: null })}>Start slow session</button>
       </div>
@@ -161,15 +162,23 @@ function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void
           {c.seen} of {c.missed + c.allowed + c.quiet} positions tried so far.
           {d.tactic_n > 0 && ` In slow sessions you spotted ${d.tactic_seen} of ${d.tactic_n} tactics and recognised ${d.quiet_seen} of ${d.quiet_n} quiet positions.`}
         </p>
-        {ov.sessions.length > 0 ? (
+        {ov.days.length > 0 ? (
+          // each day's sittings added up: the slow work (which earns plan sessions) beside everything else
           <table className="table compact">
-            <thead><tr><th>Started</th><th>Mode</th><th className="num">Puzzles</th><th className="num">Right</th><th className="num">Minutes</th><th>Plan</th></tr></thead>
+            <thead>
+              <tr><th rowSpan={2}>Day</th><th colSpan={3} className="center">Slow sessions</th><th rowSpan={2}>Plan</th><th colSpan={3} className="center">Puzzle practice</th></tr>
+              <tr><th className="num">Puzzles</th><th className="num">Right</th><th className="num">Min</th><th className="num">Puzzles</th><th className="num">Right</th><th className="num">Min</th></tr>
+            </thead>
             <tbody>
-              {ov.sessions.map((s) => (
-                <tr key={s.id}>
-                  <td className="date">{shortDate(s.started_at)} {s.started_at.slice(11, 16)}</td><td>{s.mode}</td><td className="num">{s.attempted}</td>
-                  <td className="num">{s.solved}</td><td className="num">{Math.round(s.seconds / 60)}</td>
-                  <td>{s.counted ? <span className="badge good">✓ counted</span> : <span className="muted small">too short</span>}</td>
+              {ov.days.map(({ day, slow: s, practice: pr }) => (
+                <tr key={day}>
+                  <td className="date">{shortDate(day)}</td>
+                  {s.attempted ? <><td className="num">{s.attempted}</td><td className="num">{s.solved}</td><td className="num">{Math.round(s.seconds / 60)}</td></>
+                    : <td colSpan={3} className="muted small center">none</td>}
+                  <td>{s.credit ? <span className="badge good">✓ {s.credit} session{s.credit === 1 ? "" : "s"}</span>
+                    : s.attempted ? <span className="muted small">not yet</span> : null}</td>
+                  {pr.attempted ? <><td className="num" title={pr.modes.join(", ")}>{pr.attempted}</td><td className="num">{pr.solved}</td><td className="num">{Math.round(pr.seconds / 60)}</td></>
+                    : <td colSpan={3} className="muted small center">none</td>}
                 </tr>
               ))}
             </tbody>

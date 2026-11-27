@@ -459,8 +459,18 @@ export interface Puzzle {
 
 export interface MissRate { key: string; label?: string; n: number; missed: number; rate: number | null }
 
+/** One day's tactics added up across sittings: the slow sessions (with the plan sessions earned) or the practice. */
+export interface TacticsDayTotals { sittings: number; seconds: number; attempted: number; solved: number; credit?: number }
+
 export interface TacticsSession {
   id: number; mode: string; started_at: string; seconds: number; attempted: number; solved: number; counted: boolean;
+  day: TacticsDayTotals;
+}
+
+export interface TacticsDay {
+  day: string;
+  slow: TacticsDayTotals & { credit: number };
+  practice: TacticsDayTotals & { modes: string[] };
 }
 
 export interface TacticsOverview {
@@ -480,7 +490,7 @@ export interface TacticsOverview {
   slow_puzzle: string[];
   training: { key: string; label: string; n: number; solved: number }[];
   decisions: { tactic_seen: number; tactic_n: number; quiet_seen: number; quiet_n: number };
-  sessions: TacticsSession[];
+  days: TacticsDay[];
   session_rule: { minutes: number; puzzles: number };
   guessable: { key: string; label: string }[];
 }
@@ -661,7 +671,7 @@ export const api = {
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
   saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),
   tacticsOverview: (f: Filters) => get<TacticsOverview>(withFilters("/api/tactics/overview", f)),
-  tacticsSession: (mode: TacticsMode) => send<{ id: number }>("POST", "/api/tactics/session", { mode }),
+  tacticsSession: (mode: TacticsMode) => send<{ id: number; day: TacticsDayTotals }>("POST", "/api/tactics/session", { mode }),
   tacticsNext: (mode: TacticsMode, session: number | null, motif?: string | null) => {
     const q = new URLSearchParams({ mode });
     if (session) q.set("session", String(session));

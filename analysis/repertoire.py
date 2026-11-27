@@ -98,13 +98,14 @@ DEFAULT_FIELD = {"mine": "reminder", "theirs": "sidelines", "line_end": "placeme
 MIX_PLIES = 4     # lines sharing their first four moves are the same branch: don't drill them back to back
 
 
-def drill_next(con, color: str, after: int | None = None) -> dict | None:
+def drill_next(con, color: str, after: int | None = None, any_line: bool = False) -> dict | None:
     """A line due today, picked at random so the drill comes in mixed order rather than the order lines were added.
+    With `any_line`, any line of that colour (a practice drill on demand, due or not).
     After a line (`after`), one from a different branch when there is one, so neighbours don't prompt each other."""
     today = date.today().isoformat()
     due = [dict(r) for r in con.execute(
         """SELECT r.*, d.streak, d.due FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
-           WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", (color, today))]
+           WHERE r.color=? AND (? OR d.due IS NULL OR d.due <= ?)""", (color, any_line, today))]
     if not due:
         return None
     prev = con.execute("SELECT path FROM repertoire WHERE id=?", (after,)).fetchone() if after else None
@@ -120,18 +121,29 @@ def drill_due(con, color: str) -> int:
                           WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", (color, date.today().isoformat())).fetchone()[0]
 
 
-def drill_result(con, rep_id: int, ok: bool) -> dict:
-    r = con.execute("SELECT streak FROM repertoire_drill WHERE rep_id=?", (rep_id,)).fetchone()
+def drill_result(con, rep_id: int, ok: bool, practice: bool = False) -> dict:
+    """Record a drilled line. A due drill moves the line along its spacing (or back to tomorrow on a slip).
+    A practice drill (on demand) leaves a clean line's schedule alone, so extra practice doesn't push it out of sight;
+    a slip in practice still brings the line back tomorrow."""
+    r = con.execute("SELECT streak, due FROM repertoire_drill WHERE rep_id=?", (rep_id,)).fetchone()
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    if practice and ok:
+        streak, due = (r["streak"], r["due"]) if r else (0, None)
+        con.execute("INSERT INTO repertoire_activity (kind, ref) VALUES ('practice', ?)", (str(rep_id),))
+        con.commit()
+        return {"streak": streak, "due": due, "practice": True}
     streak = ((r["streak"] if r else 0) + 1) if ok else 0
     days = INTERVALS[min(streak, len(INTERVALS)) - 1] if streak else 1
     due = (date.today() + timedelta(days=days)).isoformat()
+    if practice and r and r["due"] and r["due"] < tomorrow:
+        due = r["due"]                       # already due sooner: keep that
     con.execute("""INSERT INTO repertoire_drill (rep_id, streak, due, last_result, last_ts) VALUES (?,?,?,?,datetime('now'))
                    ON CONFLICT(rep_id) DO UPDATE SET streak=excluded.streak, due=excluded.due,
                    last_result=excluded.last_result, last_ts=excluded.last_ts""",
                 (rep_id, streak, due, "ok" if ok else "failed"))
-    con.execute("INSERT INTO repertoire_activity (kind, ref) VALUES ('drill', ?)", (str(rep_id),))
+    con.execute("INSERT INTO repertoire_activity (kind, ref) VALUES (?, ?)", ("practice" if practice else "drill", str(rep_id)))
     con.commit()
-    return {"streak": streak, "due": due}
+    return {"streak": streak, "due": due, "practice": practice}
 
 
 def week_repertoire(con, a: str, b: str) -> int:

@@ -163,6 +163,27 @@ def test_repertoire_drill_comes_in_mixed_order_and_changes_branch():
     assert repertoire.drill_next(con, "black", after=4)["id"] in (1, 2, 3)
 
 
+def test_random_repertoire_practice_reaches_lines_not_due_without_pushing_them_out():
+    from datetime import date, timedelta
+    from analysis import repertoire
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE repertoire (id INTEGER PRIMARY KEY, color TEXT, path TEXT)")
+    con.execute("CREATE TABLE repertoire_drill (rep_id INTEGER PRIMARY KEY, streak INTEGER, due TEXT, last_result TEXT, last_ts TEXT)")
+    con.execute("CREATE TABLE repertoire_activity (id INTEGER PRIMARY KEY, kind TEXT, ref TEXT, ts TEXT DEFAULT (datetime('now')))")
+    con.executemany("INSERT INTO repertoire (color, path) VALUES ('white', ?)",
+                    [("d2d4 d7d5 c1f4",), ("d2d4 g8f6 c1f4",), ("d2d4 e7e6 c1f4",)])
+    con.executemany("INSERT INTO repertoire_drill (rep_id, streak, due) VALUES (?, 3, '2999-01-01')", [(1,), (2,), (3,)])
+    assert repertoire.drill_next(con, "white") is None                                 # nothing due
+    assert {repertoire.drill_next(con, "white", any_line=True)["id"] for _ in range(40)} == {1, 2, 3}
+    assert repertoire.drill_result(con, 1, True, practice=True)["due"] == "2999-01-01"  # clean practice: schedule untouched
+    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    r = repertoire.drill_result(con, 2, False, practice=True)                           # a slip: back tomorrow
+    assert (r["streak"], r["due"]) == (0, tomorrow) and repertoire.drill_due(con, "white") == 0
+    kinds = [k for (k,) in con.execute("SELECT kind FROM repertoire_activity ORDER BY id")]
+    assert kinds == ["practice", "practice"]                                            # not counted as due drills
+
+
 def test_engine_judged_endgame_moves_use_centipawns_not_win_chances():
     """At +6 every reasonable move keeps a ~99% win chance; the verdict must still tell them apart."""
     from analysis import coach

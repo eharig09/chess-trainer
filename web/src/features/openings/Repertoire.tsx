@@ -37,7 +37,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [notes, setNotes] = useState<RepNote[]>([]);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [games, setGames] = useState<RepGame[]>([]);
-  const [drill, setDrill] = useState(false);
+  const [drill, setDrill] = useState<"due" | "random" | null>(null);
   // #/openings/repertoire?drill=<id>: drill that one line (a follow-up from a game review), recorded as usual
   const [only, setOnly] = useState<number | null>(() => Number(new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("drill")) || null);
   const [tab, setTab] = useState("position");
@@ -102,7 +102,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   });
   const notedPaths = useMemo(() => new Set(notes.map((n) => n.path)), [notes]);
 
-  if (drill) return <RepertoireDrill color={color} onExit={() => { setDrill(false); loadItems(); }} />;
+  if (drill) return <RepertoireDrill color={color} random={drill === "random"} onExit={() => { setDrill(null); loadItems(); }} />;
   if (!items) return <InlineLoading label="Loading…" />;
   const onlyLine = only ? items.find((i) => i.id === only) : undefined;
   if (onlyLine) {
@@ -158,7 +158,11 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
             </button>
           ))}
         </div>
-        <button className="primary" disabled={!mine.length} onClick={() => setDrill(true)}>Drill my {color} lines</button>
+        <div className="row">
+          <button className="primary" disabled={!mine.length} onClick={() => setDrill("due")}>Drill due {color} lines</button>
+          <button disabled={!mine.length} onClick={() => setDrill("random")} title="Any of your lines, due or not, in random order">
+            Random {color} drill</button>
+        </div>
       </div>
 
       {color === "white" && !mine.length && (

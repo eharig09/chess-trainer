@@ -76,16 +76,17 @@ def recent_games(limit: int = Query(15, le=60), con=Depends(db)):
 
 
 @router.get("/drill/next")
-def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None = None, con=Depends(db)):
-    return {"line": rp.drill_next(con, color, after), "due": rp.drill_due(con, color)}
+def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None = None, any: bool = False, con=Depends(db)):
+    return {"line": rp.drill_next(con, color, after, any_line=any), "due": rp.drill_due(con, color)}
 
 
 class DrillIn(BaseModel):
     ok: bool
+    practice: bool = False
 
 
 @router.post("/drill/{rep_id}")
 def drill_done(rep_id: int, d: DrillIn, con=Depends(db)):
     if not con.execute("SELECT 1 FROM repertoire WHERE id=?", (rep_id,)).fetchone():
         raise HTTPException(404, "no such line")
-    return rp.drill_result(con, rep_id, d.ok)
+    return rp.drill_result(con, rep_id, d.ok, d.practice)

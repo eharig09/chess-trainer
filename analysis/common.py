@@ -373,7 +373,7 @@ CREATE TABLE IF NOT EXISTS repertoire_drill (
 );
 CREATE TABLE IF NOT EXISTS repertoire_activity (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind        TEXT NOT NULL,           -- drill
+    kind        TEXT NOT NULL,           -- drill (a due line) | practice (on demand) | study
     ref         TEXT,
     ts          TEXT DEFAULT (datetime('now'))
 );

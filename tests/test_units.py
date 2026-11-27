@@ -163,6 +163,24 @@ def test_repertoire_drill_comes_in_mixed_order_and_changes_branch():
     assert repertoire.drill_next(con, "black", after=4)["id"] in (1, 2, 3)
 
 
+def test_engine_judged_endgame_moves_use_centipawns_not_win_chances():
+    """At +6 every reasonable move keeps a ~99% win chance; the verdict must still tell them apart."""
+    from analysis import coach
+    M = coach.MoveInfo
+    best = M("a1a2", "Ra2", "win", win=99.6, score=620)
+    a = coach.Assessment("engine", "win", win=99.6, score=620, moves={"a1a2": best}, best_uci="a1a2")
+    kind = lambda score, uci="b1b2": coach._engine_verdict(M(uci, "x", "win", win=99.0, score=score), best, a, "Ra2")[0]
+    assert kind(620, "a1a2") == "best"
+    assert kind(610) == "best"                    # within 15 cp
+    assert kind(570) == "good"                    # 50 cp, within 10% of +6.2
+    assert kind(450) == "inaccuracy"              # still winning, 1.7 pawns worse
+    mate = M("c1c2", "Rc2#", "win", score=coach.MATE_SCORE - 2)
+    am = coach.Assessment("engine", "win", score=mate.score, moves={"c1c2": mate}, best_uci="c1c2")
+    mk = lambda score: coach._engine_verdict(M("d1d2", "x", "win", score=score), mate, am, "Rc2")[0]
+    assert (mk(coach.MATE_SCORE - 2), mk(coach.MATE_SCORE - 4), mk(coach.MATE_SCORE - 7), mk(900)) == \
+        ("best", "good", "inaccuracy", "inaccuracy")
+
+
 def test_target_overrides_replace_or_turn_off_targets():
     from analysis import plan
     ph = plan.PHASES[0]

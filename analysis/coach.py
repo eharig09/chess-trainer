@@ -18,6 +18,13 @@ RANK = {"loss": 0, "draw": 1, "win": 2}
 CONVERTED_WIN = 97.0        # "convert" goal: engine win chance ...
 CONVERTED_LEAD = 5          # ... with at least this material lead
 ENGINE_NODES = 500_000
+MATE_SCORE = 100_000        # a mate in n scores MATE_SCORE - n (centipawn scale, from my side)
+MATE_LINE = MATE_SCORE - 1_000
+# Engine-judged moves in a winning position compare centipawns, not win chances: once the win chance is ~99% almost
+# every move keeps it, so judging by win% called nearly everything "best".
+BEST_CP = 15                # within this of the engine's choice: as good as best
+GOOD_CP = 50                # within this (or GOOD_SHARE of the advantage, if larger): good
+GOOD_SHARE = 0.10
 PIECE_VALUE = {chess.QUEEN: 9, chess.ROOK: 5, chess.BISHOP: 3, chess.KNIGHT: 3, chess.PAWN: 1}
 
 
@@ -28,6 +35,12 @@ def _invert(o: str | None) -> str | None:
 def _win_for(cp, mate, me: chess.Color) -> float:
     w = win_pct(cp, mate)
     return w if me == chess.WHITE else 100 - w
+
+
+def _score_for(cp, mate, me: chess.Color) -> int:
+    """My score in centipawns; a mate in n is MATE_SCORE - n (negative when I'm the one mated)."""
+    white = (MATE_SCORE - abs(mate)) * (1 if mate > 0 else -1) if mate is not None else (cp or 0)
+    return white if me == chess.WHITE else -white
 
 
 def _outcome_from_win(w: float) -> str:
@@ -42,6 +55,7 @@ class MoveInfo:
     dtm: int | None = None       # plies to mate for me after the move (+ = I mate)
     dtz: int | None = None
     win: float | None = None     # engine win% for me
+    score: int | None = None     # engine centipawns for me (mates as MATE_SCORE - n)
 
 
 @dataclass
@@ -50,6 +64,7 @@ class Assessment:
     outcome: str | None
     dtm: int | None = None
     win: float | None = None
+    score: int | None = None
     moves: dict[str, MoveInfo] = field(default_factory=dict)   # only when it's the mover's assessment
     best_uci: str | None = None
 
@@ -72,11 +87,12 @@ def assess(con, board: chess.Board, me: chess.Color) -> Assessment:
     ensure_evals(con, [board.epd()], nodes=ENGINE_NODES, multipv=3)
     r = con.execute("SELECT cp, mate, best_uci, multipv FROM evals WHERE epd=?", (board.epd(),)).fetchone()
     w = _win_for(r["cp"], r["mate"], me)
-    a = Assessment("engine", _outcome_from_win(w), win=w, best_uci=r["best_uci"])
+    a = Assessment("engine", _outcome_from_win(w), win=w, score=_score_for(r["cp"], r["mate"], me), best_uci=r["best_uci"])
     for ln in json.loads(r["multipv"] or "[]"):
         mv = chess.Move.from_uci(ln["uci"])
         lw = _win_for(ln["cp"], ln["mate"], me)
-        a.moves[ln["uci"]] = MoveInfo(ln["uci"], board.san(mv), _outcome_from_win(lw), win=lw)
+        a.moves[ln["uci"]] = MoveInfo(ln["uci"], board.san(mv), _outcome_from_win(lw), win=lw,
+                                      score=_score_for(ln["cp"], ln["mate"], me))
     return a
 
 
@@ -86,7 +102,7 @@ def _move_info(con, board: chess.Board, move: chess.Move, me: chess.Color, a: As
     after = board.copy()
     after.push(move)
     b = assess(con, after, me)
-    return MoveInfo(move.uci(), board.san(move), b.outcome, dtm=b.dtm, win=b.win)
+    return MoveInfo(move.uci(), board.san(move), b.outcome, dtm=b.dtm, win=b.win, score=b.score)
 
 
 def distance_text(outcome: str | None, dtm: int | None) -> str:
@@ -129,13 +145,7 @@ def judge(con, board: chess.Board, move: chess.Move, me: chess.Color) -> dict:
             same = info.uci == a.best_uci
             v["kind"], v["text"] = ("best", "Best move. Still winning.") if same else ("good", "Still winning.")
         else:
-            drop = (best.win if best and best.win is not None else a.win or 0) - (info.win or 0)
-            if drop <= 3:
-                v["kind"], v["text"] = "best", "Excellent: the engine agrees."
-            elif drop <= 10:
-                v["kind"], v["text"] = "good", f"Good, still winning (engine slightly preferred {best_san})."
-            else:
-                v["kind"], v["text"] = "inaccuracy", f"Still winning, but {best_san} was much stronger."
+            v["kind"], v["text"] = _engine_verdict(info, best, a, best_san)
         return v
 
     if before == "draw":
@@ -148,6 +158,35 @@ def judge(con, board: chess.Board, move: chess.Move, me: chess.Color) -> dict:
 
     v["kind"], v["text"] = "good", "Fighting on."
     return v
+
+
+def _pawns(cp: int) -> str:
+    return f"{cp / 100:.1f} pawn{'' if round(cp / 100, 1) == 1 else 's'}"
+
+
+def _engine_verdict(info: MoveInfo, best: MoveInfo | None, a: Assessment, best_san: str | None) -> tuple[str, str]:
+    """A move in a winning position the engine judges (more than seven pieces): by centipawns and mate distance."""
+    same = info.uci == a.best_uci
+    bs = best.score if best and best.score is not None else a.score
+    ms = info.score
+    if bs is None or ms is None:
+        return ("best", "The engine's move.") if same else ("good", "Still winning.")
+    if bs >= MATE_LINE:                                   # the best move mates
+        n = MATE_SCORE - bs
+        if ms < MATE_LINE:
+            return "inaccuracy", f"Still winning, but {best_san} mates in {n}."
+        extra = (MATE_SCORE - ms) - n
+        if same or extra <= 0:
+            return "best", f"Best move: mate in {n}."
+        return ("good" if extra <= 2 else "inaccuracy"), f"Still mating, in {MATE_SCORE - ms} instead of {n} ({best_san} was faster)."
+    loss = bs - ms
+    if same:
+        return "best", "Best move: the engine's choice."
+    if loss <= BEST_CP:
+        return "best", f"As strong as the engine's choice ({best_san})."
+    if loss <= max(GOOD_CP, GOOD_SHARE * bs):
+        return "good", f"Good, still winning ({best_san} was {_pawns(loss)} stronger)."
+    return "inaccuracy", f"Still winning, but {best_san} was {_pawns(loss)} stronger."
 
 
 def choose_reply(con, board: chess.Board, me: chess.Color, scripted: chess.Move | None = None) -> chess.Move | None:

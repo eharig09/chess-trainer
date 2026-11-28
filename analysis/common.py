@@ -371,6 +371,15 @@ CREATE TABLE IF NOT EXISTS repertoire_drill (
     last_result TEXT,
     last_ts     TEXT
 );
+-- Engine check of each line (analysis/rep_prep.py): my moves that are flexible in order, and the key ones.
+CREATE TABLE IF NOT EXISTS rep_moments (
+    color       TEXT NOT NULL,
+    path        TEXT NOT NULL,           -- the line, space-separated UCI
+    version     INTEGER NOT NULL,
+    data        TEXT NOT NULL,           -- JSON list, one entry per my move
+    computed_at TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (color, path)
+);
 CREATE TABLE IF NOT EXISTS repertoire_activity (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     kind        TEXT NOT NULL,           -- drill (a due line) | practice (on demand) | study

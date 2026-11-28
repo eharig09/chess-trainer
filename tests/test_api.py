@@ -202,3 +202,14 @@ def test_study_to_repertoire_and_quiz():
         con.execute("DELETE FROM repertoire_activity WHERE kind='study' AND ref LIKE ?", (f"{sid}:%",))
         con.commit()
         client.delete(f"/api/studies/{sid}")
+
+
+def test_repertoire_moments_and_gaps_answer_for_both_colours():
+    for color in ("white", "black"):
+        m = client.get(f"/api/repertoire/moments?color={color}").json()
+        assert set(m) == {"lines", "pending"} and m["pending"] >= 0
+        for moments in m["lines"].values():
+            assert all(x["kind"] in ("key", "flexible", "plain") for x in moments)
+        g = client.get(f"/api/repertoire/gaps?color={color}").json()
+        assert g["my_games"] >= 0 and all(x["kind"] in ("hole", "line_end") for x in g["gaps"])
+    assert client.get("/api/repertoire/gaps?color=red").status_code == 422

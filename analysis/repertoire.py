@@ -113,7 +113,21 @@ def drill_next(con, color: str, after: int | None = None, any_line: bool = False
         stem = prev["path"].split()[:MIX_PLIES]
         other = [r for r in due if r["id"] != after and r["path"].split()[:MIX_PLIES] != stem]
         due = other or [r for r in due if r["id"] != after] or due
+    if any_line:   # practice: lines with key moves come up more often
+        keys = key_moves(con, color)
+        return random.choices(due, weights=[1 + keys.get(r["path"], 0) for r in due])[0]
     return random.choice(due)
+
+
+def key_moves(con, color: str) -> dict[str, int]:
+    """path -> how many key moves the engine check found in that line."""
+    try:
+        from analysis.rep_prep import VERSION
+        rows = con.execute("SELECT path, data FROM rep_moments WHERE color=? AND version=?", (color, VERSION)).fetchall()
+    except Exception:          # no engine check yet (older or test databases)
+        return {}
+    import json
+    return {r["path"]: sum(1 for m in json.loads(r["data"]) if m["kind"] == "key") for r in rows}
 
 
 def drill_due(con, color: str) -> int:
@@ -133,7 +147,10 @@ def drill_result(con, rep_id: int, ok: bool, practice: bool = False) -> dict:
         con.commit()
         return {"streak": streak, "due": due, "practice": True}
     streak = ((r["streak"] if r else 0) + 1) if ok else 0
-    days = INTERVALS[min(streak, len(INTERVALS)) - 1] if streak else 1
+    line = con.execute("SELECT color, path FROM repertoire WHERE id=?", (rep_id,)).fetchone()
+    # a line with key moves climbs the intervals one step slower, so it comes back more often
+    slower = 1 if line and key_moves(con, line["color"]).get(line["path"]) else 0
+    days = INTERVALS[max(0, min(streak, len(INTERVALS)) - 1 - slower)] if streak else 1
     due = (date.today() + timedelta(days=days)).isoformat()
     if practice and r and r["due"] and r["due"] < tomorrow:
         due = r["due"]                       # already due sooner: keep that

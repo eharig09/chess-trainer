@@ -835,3 +835,14 @@ a.step-chip:hover { border-color: var(--accent); }
 .rep-control { gap: 0.5rem; align-items: center; }
 .quiz-comment { border-left: 3px solid var(--accent); padding: 0.3rem 0.7rem; background: var(--bg-sunken); border-radius: 0 6px 6px 0; }
 .quiz-comment .study-comment { margin: 0.25rem 0 0; font-size: 0.95rem; }
+
+/* repertoire engine check: key moves in the move list, notes in the drill and on the position */
+.mt-move.key-move, span.key-move { font-weight: 700; }
+.mt-move.key-move::after, span.key-move::after { content: "!"; color: var(--warn); margin-left: 1px; }
+span.key-move::after { content: ""; }
+.move-check { margin: 0.5rem 0; padding: 0.5rem 0.7rem; border-radius: var(--r-md); background: var(--surface-2); border-left: 3px solid var(--accent); }
+.move-check.key { border-left-color: var(--warn); background: var(--warn-soft); }
+.drill-note { margin: 0.4rem 0; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--surface-2, rgba(0,0,0,0.04)); }
+.drill-note.key { border-left: 3px solid var(--warn); }
+.drill-note.order { border-left: 3px solid var(--accent, #5b5bd6); }
+table.gaps td.num, table.gaps th.num { text-align: right; }

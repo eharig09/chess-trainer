@@ -1,6 +1,6 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type RepertoireItem, type RepGame, type RepNote, type Side } from "../../api";
+import { api, type RepertoireItem, type RepGap, type RepGame, type RepMoment, type RepNote, type Side } from "../../api";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
@@ -44,11 +44,35 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
     { field: "placement", text: "", game_id: null, ply: null });
   const [msg, setMsg] = useState<string | null>(null);
+  const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number } | null>(null);
+  const [gaps, setGaps] = useState<{ gaps: RepGap[]; my_games: number; club_missing: number } | null>(null);
 
   const loadItems = useCallback(() => api.repertoire().then(setItems).catch(() => setItems([])), []);
   const loadNotes = useCallback(() => api.repNotes(color).then((r) => { setNotes(r.notes); setFields(r.fields); }), [color]);
   useEffect(() => { loadItems(); api.repGames(20).then(setGames).catch(() => setGames([])); }, [loadItems]);
   useEffect(() => { loadNotes(); }, [loadNotes]);
+  useEffect(() => {
+    setMoments(null); setGaps(null);
+    api.repMoments(color).then(setMoments).catch(() => setMoments(null));
+    api.repGaps(color).then(setGaps).catch(() => setGaps(null));
+  }, [color, items]);
+  // the engine check by position: key moves (with the path to them, for the move list) and flexible orders
+  const checked = useMemo(() => {
+    const keyPaths = new Set<string>();
+    const byEpd = new Map<string, RepMoment[]>();
+    for (const [p, ms] of Object.entries(moments?.lines ?? {})) {
+      const parts = p.split(" ");
+      for (const m of ms) {
+        if (m.kind === "key") keyPaths.add(parts.slice(0, m.ply + 1).join(" "));
+        if (m.kind === "plain") continue;
+        const k = epd3(m.epd + " 0 1");
+        const list = byEpd.get(k) ?? [];
+        if (!list.some((x) => x.uci === m.uci && x.kind === m.kind)) list.push(m);
+        byEpd.set(k, list);
+      }
+    }
+    return { keyPaths, byEpd };
+  }, [moments]);
 
   const mine = useMemo(() => (items ?? []).filter((i) => i.color === color), [items, color]);
   // most-populated branch first at every step, so the main line is the one with the most lines behind it
@@ -197,9 +221,10 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
         moves={
           <MovesPanel lines={lines} onNav={lines.goTo} allowClear={false}
             head={<span className="small muted">Your lines · <span title="A dot marks a position with notes">• notes</span>
+              {checked.keyPaths.size > 0 && <> · <span className="key-move" title="Bold with !: a key move, where another order or move costs something">key move!</span></>}
               {exitPaths.size > 0 && <> · <span className="exit-key" title="Underlined: recent games left your lines here">left here</span></>}</span>}>
             <MoveTree tree={lines.tree} startFen={START_FEN} path={path} line={lines.line} onSelect={lines.goTo}
-              marked={notedPaths} cellClass={(p, n) => `${n.locked ? "" : "var-move"}${exitPaths.has(p.join(" ")) ? " exit-here" : ""}`}
+              marked={notedPaths} cellClass={(p, n) => `${n.locked ? "" : "var-move"}${exitPaths.has(p.join(" ")) ? " exit-here" : ""}${checked.keyPaths.has(p.join(" ")) ? " key-move" : ""}`}
               empty="No lines yet: play moves on the board and add them." />
           </MovesPanel>
         }
@@ -224,6 +249,12 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
             <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
           </div>
           {msg && <p className="small good-ink">{msg}</p>}
+
+          {inRep && (checked.byEpd.get(epd3(fenNow)) ?? []).map((m) => (
+            <p key={`${m.uci}-${m.kind}`} className={`move-check ${m.kind}`}>
+              <strong>{m.kind === "key" ? `Key move: ${m.san}!` : `Flexible: ${m.san}`}</strong> {m.why}
+            </p>
+          ))}
 
           {leftHere.length > 0 && (
             <div className="left-here">
@@ -283,6 +314,36 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           </div>
 
           </div> },
+          { key: "gaps", label: "Gaps", badge: gaps?.gaps.filter((g) => g.kind === "hole").length || null, content: <>
+          <div className="card">
+            <h3>Replies you haven't prepared</h3>
+            <p className="small muted">Your opponents' moves that lead out of your {color} lines, most frequent first: how
+              many of your {gaps?.my_games ?? ""} {color} games had it, and the share of club games (Lichess, 1200–1600 blitz
+              and rapid) that reach it when your repertoire is played. Moves that transpose into your lines don't count.</p>
+            {!gaps ? <InlineLoading label="Loading…" /> : !gaps.gaps.length ? <p className="small">No gaps found.</p> : (
+              <table className="table compact gaps">
+                <thead><tr><th>Their move</th><th className="num">Your games</th><th className="num">Club</th></tr></thead>
+                <tbody>
+                  {gaps.gaps.map((g) => (
+                    <tr key={`${g.path.join(" ")} ${g.uci}`}>
+                      <td>
+                        <strong>{g.label}</strong>{" "}
+                        <span className="badge" title={g.kind === "hole" ? "You prepared other replies here, not this one" : "Your line ends here"}>
+                          {g.kind === "hole" ? "not prepared" : "after your line"}</span>
+                        <div className="small muted">{g.line ? <>after {formatLine(g.line.split(" "))}</> : "as the first move"}</div>
+                        <button className="link small" onClick={() => { lines.goTo([...g.path, g.uci]); setTab("position"); }}>Prepare a reply</button>
+                      </td>
+                      <td className="num">{g.mine || ""}</td>
+                      <td className="num">{g.club_pct == null ? "…" : g.club_pct >= 1 ? `${g.club_pct.toFixed(0)}%` : `${g.club_pct.toFixed(1)}%`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {gaps && gaps.club_missing > 0 && <p className="small muted">Club stats are still being fetched for {gaps.club_missing} of
+              your positions; "…" marks moves waiting for them.</p>}
+          </div>
+          </> },
           { key: "games", label: "Recent games", badge: games.filter((x) => !x.exit.noted && x.exit.rep_path).length || null, content: <>
           <div className="card">
             <h3>Where your recent games left your lines</h3>

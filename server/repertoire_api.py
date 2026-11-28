@@ -5,6 +5,7 @@ import chess
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from analysis import rep_prep
 from analysis import repertoire as rp
 from server.deps import db
 
@@ -73,6 +74,19 @@ def recent_games(limit: int = Query(15, le=60), con=Depends(db)):
         e["noted"] = bool(con.execute("SELECT 1 FROM repertoire_notes WHERE game_id=?", (g["id"],)).fetchone())
         out.append({**dict(g), "exit": e})
     return out
+
+
+@router.get("/moments")
+def moments(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    """The engine check of each line: flexible move orders and key moves. `pending`: lines not checked yet."""
+    return {"lines": rep_prep.stored_moments(con, color),
+            "pending": sum(1 for c, _ in rep_prep.missing_lines(con) if c == color)}
+
+
+@router.get("/gaps")
+def gaps(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    """Opponent replies that leave my lines, most frequent first (my games and club players)."""
+    return rep_prep.gaps(con, color)
 
 
 @router.get("/drill/next")

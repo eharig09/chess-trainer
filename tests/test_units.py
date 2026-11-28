@@ -445,3 +445,60 @@ def test_lichess_study_links():
     import pytest
     with pytest.raises(ValueError):
         o.fetch_lichess("https://lichess.org/@/someone")
+
+
+def test_key_and_flexible_moves_in_a_line():
+    """My next moves played first are the natural other orders: fine ones transpose back, costly ones make a key move."""
+    import chess
+    from analysis import rep_prep
+    line = "d2d4 d7d5 c1f4 g8f6 e2e3 e7e6 g1f3 c7c5 c2c3".split()
+    after = lambda moves: (lambda b: [b.push_uci(u) for u in moves] and b.epd())(chess.Board())
+    bad = after("d2d4 d7d5 c1f4 g8f6 g1f3".split())            # Nf3 before e3 here: say it allows something
+    def ev(board, multi):
+        return {"cp": -120 if board.epd() == bad else 0, "mate": None, "best": "f6e4" if board.epd() == bad else None, "lines": []}
+    m = {x["san"]: x for x in rep_prep.line_moments(line, "white", ev)}
+    assert m["d4"]["kind"] == m["Bf4"]["kind"] == "plain"      # my first two moves pick the opening: not reordered
+    # Nf3 before e3 costs something; c3 first is harmless and still accepted
+    assert m["e3"]["kind"] == "key" and "Nf3 first (before e3) allows Ne4" in m["e3"]["why"]
+    assert [a["san"] for a in m["e3"]["alts"]] == ["c3"] and [b["san"] for b in m["e3"]["bad"]] == ["Nf3"]
+    assert m["Nf3"]["kind"] == "flexible" and m["Nf3"]["alts"][0]["seq"] == ["c2c3", "c7c5", "g1f3"]
+    assert m["c3"]["kind"] == "plain"                           # last move: nothing to reorder
+    # the only good move: the engine's second choice is far worse (but recaptures never count)
+    def ev2(board, multi):
+        lines = [{"uci": "d2d4", "cp": 30, "mate": None}, {"uci": "a2a3", "cp": -200, "mate": None}] if multi else []
+        return {"cp": 0, "mate": None, "best": None, "lines": lines}
+    assert rep_prep.line_moments(["d2d4"], "white", ev2)[0]["kind"] == "key"
+    rec = "e2e4 d7d5 e4d5 d8d5".split()
+    def ev3(board, multi):
+        lines = [{"uci": "d8d5", "cp": 0, "mate": None}, {"uci": "g8f6", "cp": 300, "mate": None}] if multi else []
+        return {"cp": 0, "mate": None, "best": None, "lines": lines}
+    assert [x["kind"] for x in rep_prep.line_moments(rec, "black", ev3)] == ["plain", "plain"]
+
+
+def test_gaps_rank_unprepared_replies_and_skip_transpositions():
+    import chess
+    from analysis import rep_prep
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE repertoire (id INTEGER PRIMARY KEY, color TEXT, path TEXT, name TEXT, created_at TEXT)")
+    con.execute("CREATE TABLE games (id TEXT, my_color TEXT)")
+    con.execute("CREATE TABLE moves (game_id TEXT, epd_before TEXT, uci TEXT, is_mine INT)")
+    con.executemany("INSERT INTO repertoire (color, path) VALUES ('black', ?)", [("e2e4 c7c6 d2d4 d7d5",), ("d2d4 c7c6",)])
+    start = chess.Board().epd()
+    con.executemany("INSERT INTO games VALUES (?, 'black')", [("g1",), ("g2",), ("g3",), ("g4",)])
+    con.execute("INSERT INTO moves VALUES ('g1', ?, 'c2c4', 0)", (start,))
+    def at(moves):
+        b = chess.Board()
+        for u in moves.split():
+            b.push_uci(u)
+        return b.epd()
+    mv = lambda **k: {"moves": [{"uci": u, "white": n, "draws": 0, "black": 0} for u, n in k.items()]}
+    club = {start: mv(e2e4=50, d2d4=40, c2c4=10), at("d2d4 c7c6"): mv(e2e4=30, c2c4=70),
+            at("e2e4 c7c6"): mv(d2d4=60, b1c3=40)}
+    g = rep_prep.gaps(con, "black", club=lambda b: club.get(b.epd()))
+    found = {x["label"]: x for x in g["gaps"]}
+    assert "2.e4" not in found                                   # 1.d4 c6 2.e4 is my Caro-Kann
+    assert found["2.Nc3"]["club_pct"] == 20.0 and found["2.Nc3"]["kind"] == "hole"   # 50% reach x 40%
+    assert found["2.c4"]["club_pct"] == 28.0                     # 40% x 70%
+    assert found["1.c4"]["mine"] == 1 and found["1.c4"]["club_pct"] == 10.0
+    assert [x["label"] for x in g["gaps"]] == ["1.c4", "2.c4", "2.Nc3"]     # 1.c4: 1 of my 4 games and 10% of club games

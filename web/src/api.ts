@@ -157,6 +157,19 @@ export interface Suggestions {
   explorer_available?: boolean;
   current?: string | null;
 }
+/** The engine check of one of my moves in a line (analysis/rep_prep.py). */
+export interface RepMoment {
+  ply: number; uci: string; san: string; epd: string;
+  kind: "key" | "flexible" | "plain"; why: string | null;
+  /** other orders that are fine: `seq` replaces plies ply..ply+seq.length-1 of the line and comes back to it */
+  alts: { uci: string; san: string; loss: number; seq: string[]; reply: string | null }[];
+  bad: { uci: string; san: string; loss: number; reply: string | null }[];
+}
+export interface RepGap {
+  path: string[]; uci: string; san: string; label: string; line: string; names: string[];
+  kind: "hole" | "line_end"; mine: number; club_pct: number | null; score: number;
+}
+
 export interface RepertoireItem {
   id: number;
   color: Side;
@@ -665,6 +678,8 @@ export const api = {
   deleteRepNote: (id: number) => send<{ ok: boolean }>("DELETE", `/api/repertoire/notes/${id}`),
   repExit: (gameId: string) => get<RepExit>(`/api/repertoire/exit/${gameId}`),
   repGames: (limit = 15) => get<RepGame[]>(`/api/repertoire/games?limit=${limit}`),
+  repMoments: (color: Side) => get<{ lines: Record<string, RepMoment[]>; pending: number }>(`/api/repertoire/moments?color=${color}`),
+  repGaps: (color: Side) => get<{ gaps: RepGap[]; my_games: number; club_missing: number }>(`/api/repertoire/gaps?color=${color}`),
   repDrillNext: (color: Side, after?: number, any = false) =>
     get<{ line: RepertoireItem | null; due: number }>(`/api/repertoire/drill/next?color=${color}${after ? `&after=${after}` : ""}${any ? "&any=true" : ""}`),
   repDrillDone: (repId: number, ok: boolean, practice = false) =>

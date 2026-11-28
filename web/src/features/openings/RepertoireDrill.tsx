@@ -1,23 +1,54 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type RepertoireItem, type Side } from "../../api";
+import { api, type RepertoireItem, type RepMoment, type Side } from "../../api";
 import { formatLine, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
-import { addPath, emptyTree, nodeAt, START_FEN, type LineNode, type LineTree } from "../../lib/lines";
+import { START_FEN } from "../../lib/lines";
 import { useResultFlash } from "../../lib/feedback";
 import { InlineLoading } from "../../components/Loading";
 
+const mv = (c: Chess, u: string) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+const epd3 = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
+
 function fenAfter(path: string[]): string {
   const c = new Chess(START_FEN);
-  for (const u of path) c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+  for (const u of path) mv(c, u);
   return c.fen();
 }
 
 function sanLine(path: string[]): string {
   const c = new Chess(START_FEN);
-  return path.map((u) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san).join(" ");
+  return path.map((u) => mv(c, u).san).join(" ");
 }
 
+const moveNo = (ply: number, san: string) => `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? "." : "..."}${san}`;
+
+/** Every position in my lines (matched by position, so any move order reaching it counts): my moves there and the
+ *  names of the lines through it. */
+function positionIndex(items: RepertoireItem[]): Map<string, { moves: Set<string>; names: Set<string> }> {
+  const idx = new Map<string, { moves: Set<string>; names: Set<string> }>();
+  const at = (fen: string) => {
+    const k = epd3(fen);
+    if (!idx.has(k)) idx.set(k, { moves: new Set(), names: new Set() });
+    return idx.get(k)!;
+  };
+  for (const i of items) {
+    const c = new Chess(START_FEN);
+    for (const u of i.path.split(" ")) {
+      const e = at(c.fen());
+      e.moves.add(u);
+      if (i.name) e.names.add(i.name);
+      try { mv(c, u); } catch { break; }
+    }
+    if (i.name) at(c.fen()).names.add(i.name);
+  }
+  return idx;
+}
+
+type Wrong = { uci: string; expected: string; kind: "slip" | "mine" | "transpose"; why?: string; into?: string };
+
 /** Play my side of one repertoire line from memory; the opponent's moves come from the line.
+ *  Other move orders the engine check found harmless are accepted and the drill follows them back to the line;
+ *  a move from another of my lines, or one that transposes into my lines, is pointed out but isn't a slip.
  *  With `practice`, drill that one line (from the explorer) without recording anything.
  *  With `only`, drill that one line of my repertoire (a follow-up from a game review), recorded as usual.
  *  With `random`, drill any of my lines on demand, due or not: a clean run leaves its schedule alone, a slip brings it back tomorrow. */
@@ -25,48 +56,48 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
   color: Side; onExit: () => void; practice?: { path: string[]; name?: string | null }; only?: RepertoireItem; random?: boolean;
 }) {
   const [items, setItems] = useState<RepertoireItem[]>([]);
+  const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number }>({ lines: {}, pending: 0 });
   const [line, setLine] = useState<RepertoireItem | null>(null);
+  const [seq, setSeq] = useState<string[]>([]);       // the line as it is being played (another order spliced in)
   const [due, setDue] = useState(0);
   const [path, setPath] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState(0);
-  const [wrong, setWrong] = useState<{ uci: string; expected: string[]; alt?: boolean } | null>(null);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  const [note, setNote] = useState<{ kind: "key" | "order"; text: string } | null>(null);
   const [result, setResult] = useState<{ ok: boolean; due: string } | null>(null);
   const [empty, setEmpty] = useState(false);
   const [anyLine, setAnyLine] = useState(!!random);   // practice from all my lines, not just the due ones
-  const flashCls = useResultFlash(result ? result.ok : wrong && !wrong.alt ? false : null, result ?? wrong);
+  const flashCls = useResultFlash(result ? result.ok : wrong?.kind === "slip" ? false : null, result ?? wrong);
   const timer = useRef<number | null>(null);
   const lastId = useRef<number | undefined>(undefined);   // the line just drilled: the next one comes from another branch
 
-  useEffect(() => { api.repertoire(color).then(setItems); }, [color]);
-  const tree: LineTree = useMemo(() => {
-    let t = emptyTree();
-    for (const i of items) t = addPath(t, START_FEN, i.path.split(" "));
-    return t;
-  }, [items]);
+  useEffect(() => { api.repertoire(color).then(setItems); api.repMoments(color).then(setMoments).catch(() => {}); }, [color]);
+  const index = useMemo(() => positionIndex(items), [items]);
 
+  const begin = (l: RepertoireItem | null) => { setLine(l); setSeq(l ? l.path.split(" ") : []); };
   const next = useCallback(async () => {
-    setPath([]); setMistakes(0); setWrong(null); setResult(null);
+    setPath([]); setMistakes(0); setWrong(null); setResult(null); setNote(null);
     if (practice) {
-      setLine({ id: -1, color, path: practice.path.join(" "), san_line: sanLine(practice.path), name: practice.name ?? null, source: "current" } as RepertoireItem);
+      begin({ id: -1, color, path: practice.path.join(" "), san_line: sanLine(practice.path), name: practice.name ?? null, source: "current" } as RepertoireItem);
       return;
     }
-    if (only) { setLine(only); return; }
+    if (only) { begin(only); return; }
     const r = await api.repDrillNext(color, lastId.current, anyLine);
     lastId.current = r.line?.id;
     setDue(r.due);
-    setLine(r.line);
+    begin(r.line);
     setEmpty(!r.line);
-  }, [color, anyLine]);
+  }, [color, anyLine]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { next(); }, [next]);
 
-  const target = line ? line.path.split(" ") : [];
   const myTurn = (path.length % 2 === 0) === (color === "white");
-  const done = !!line && path.length >= target.length;
+  const done = !!line && seq.length > 0 && path.length >= seq.length;
+  const lineMoments = line ? moments.lines[line.path] ?? [] : [];
 
   // the opponent's moves come from the line being drilled
   useEffect(() => {
     if (!line || done || myTurn || wrong) return;
-    timer.current = window.setTimeout(() => setPath((p) => [...p, target[p.length]]), 450);
+    timer.current = window.setTimeout(() => setPath((p) => [...p, seq[p.length]]), 450);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [line, path, myTurn, wrong, done]);
@@ -91,34 +122,54 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
   );
   if (!line) return <InlineLoading label="Loading…" />;
 
-  const node = nodeAt(tree, path) as LineNode | LineTree | null;
-  const allowed = (node?.children ?? []).map((c) => c.uci);
+  const fen = fenAfter(path);
+  const sanOf = (u: string) => { try { return mv(new Chess(fen), u).san; } catch { return u; } };
+  const here = lineMoments.find((m) => epd3(m.epd + " 0 1") === epd3(fen));
+
   const play = (uci: string) => {
     if (!myTurn || done || wrong) return;
-    if (uci === target[path.length]) { setPath([...path, uci]); return; }
-    if (allowed.includes(uci)) {
-      // another move from my repertoire: fine, but this drill follows the line being practised
-      setWrong({ uci, expected: [target[path.length]], alt: true });
+    const k = path.length;
+    const expected = seq[k];
+    if (uci === expected) {
+      setPath([...path, uci]);
+      setNote(here?.kind === "key" && here.why ? { kind: "key", text: here.why } : null);
       return;
     }
+    const alt = here?.alts.find((a) => a.uci === uci);
+    if (alt) {
+      // another order the engine check found harmless: follow it back to the line
+      setSeq([...seq.slice(0, k), ...alt.seq, ...seq.slice(k + alt.seq.length)]);
+      setPath([...path, uci]);
+      setNote({ kind: "order", text: `${alt.san} first is a different move order (the line plays ${sanOf(expected)} here). It's fine, and it comes back to the line.` });
+      return;
+    }
+    if (index.get(epd3(fen))?.moves.has(uci)) { setWrong({ uci, expected, kind: "mine" }); return; }
+    let after = "";
+    try { const c = new Chess(fen); mv(c, uci); after = epd3(c.fen()); } catch { /* illegal moves never arrive */ }
+    const into = index.get(after);
+    if (into) {
+      setWrong({ uci, expected, kind: "transpose", into: [...into.names][0] });
+      return;
+    }
+    const bad = here?.bad.find((b) => b.uci === uci);
     setMistakes(mistakes + 1);
-    setWrong({ uci, expected: [target[path.length]] });
+    setWrong({ uci, expected, kind: "slip",
+      why: bad ? `${bad.san} here ${bad.reply ? `allows ${bad.reply}` : "is worse"}: about ${(bad.loss / 100).toFixed(1)} pawns worse.`
+        : here?.kind === "key" ? here.why ?? undefined : undefined });
   };
-  const fen = fenAfter(path);
+
   const arrows: BoardArrow[] = wrong ? [
-    { from: wrong.uci.slice(0, 2), to: wrong.uci.slice(2, 4), kind: allowed.includes(wrong.uci) ? "info" : "bad" },
-    ...wrong.expected.map((u) => ({ from: u.slice(0, 2), to: u.slice(2, 4), kind: "good" as const })),
+    { from: wrong.uci.slice(0, 2), to: wrong.uci.slice(2, 4), kind: wrong.kind === "slip" ? "bad" : "info" },
+    { from: wrong.expected.slice(0, 2), to: wrong.expected.slice(2, 4), kind: "good" },
   ] : [];
-  const sanOf = (u: string) => {
-    try { return new Chess(fen).move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san; } catch { return u; }
-  };
+  const keys = lineMoments.filter((m) => m.kind === "key");
 
   return (
     <div className="study">
       <div className={`study-board ${flashCls}`}>
         <PieceBoard drawable id={`drill-${line.id}`} fen={fen} orientation={color} movableColor={color}
           lastMove={path[path.length - 1] ?? null} arrows={arrows} onMove={myTurn && !done && !wrong ? play : undefined} />
-        <p className="small muted">{formatLine(line.san_line.split(" ").slice(0, path.length))}</p>
+        <p className="small muted">{formatLine(path.length ? sanLine(path).split(" ") : [])}</p>
       </div>
       <aside className="study-side">
         <div className="row spread">
@@ -129,13 +180,23 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
           : only ? "The line you left in your game."
           : anyLine ? `Random practice from all your ${color} lines (${due} due). A clean run won't change when a line is next due; a slip brings it back tomorrow.`
           : `${due} line${due === 1 ? "" : "s"} due.`}{" "}
-          Play your moves from memory; your opponent follows the line.</p>
+          Play your moves from memory; your opponent follows the line. Harmless move orders are accepted.</p>
+        {!practice && !lineMoments.length && moments.pending > 0 &&
+          <p className="small muted">The engine is still checking your lines, so other move orders in this one aren't recognised yet.</p>}
         {!done && !wrong && <p className="prompt">{myTurn ? "Your move." : "Opponent is moving…"}</p>}
+        {note && !wrong && (
+          <p className={`small drill-note ${note.kind}`}>
+            {note.kind === "key" ? <><strong>✓ Key move.</strong> {note.text}</> : <><strong>Different order.</strong> {note.text}</>}
+          </p>
+        )}
         {wrong && (
-          <div className={`banner ${allowed.includes(wrong.uci) ? "" : "bad"}`}>
-            <strong>{allowed.includes(wrong.uci) ? `${sanOf(wrong.uci)} is in another of your lines` : `✗ ${sanOf(wrong.uci)} isn't your move here`}</strong>
-            <span>This line plays <strong>{sanOf(wrong.expected[0])}</strong> (green).</span>
-            <button className="primary" onClick={() => { setPath([...path, wrong.expected[0]]); setWrong(null); }}>Continue</button>
+          <div className={`banner ${wrong.kind === "slip" ? "bad" : ""}`}>
+            <strong>{wrong.kind === "mine" ? `${sanOf(wrong.uci)} is in another of your lines`
+              : wrong.kind === "transpose" ? `${sanOf(wrong.uci)} transposes into ${wrong.into ? `your ${wrong.into} line` : "another of your lines"}`
+              : `✗ ${sanOf(wrong.uci)} isn't your move here`}</strong>
+            {wrong.why && <span>{wrong.why}</span>}
+            <span>This line plays <strong>{sanOf(wrong.expected)}</strong> (green){wrong.kind !== "slip" ? ", so the drill continues with that. Not counted as a slip." : "."}</span>
+            <button className="primary" onClick={() => { setPath([...path, wrong.expected]); setWrong(null); setNote(null); }}>Continue</button>
           </div>
         )}
         {done && result && (
@@ -143,6 +204,12 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
             <strong>{result.ok ? "✓ Line played from memory" : `Line finished with ${mistakes} slip${mistakes === 1 ? "" : "s"}`}</strong>
             {result.due && <span className="small">Next drill of this line: {result.due}.</span>}
             {anyLine && result.ok && <span className="small">Practice only: its schedule is unchanged.</span>}
+            {keys.length > 0 && (
+              <div className="small">
+                <strong>Key moves in this line</strong>
+                <ul className="plain">{keys.map((m) => <li key={m.ply}><strong>{moveNo(m.ply, m.san)}</strong> {m.why}</li>)}</ul>
+              </div>
+            )}
             <div className="row">
               <button className="primary" onClick={next} autoFocus>{practice || only ? "Again" : "Next line"}</button>
               <button onClick={onExit}>Done</button>

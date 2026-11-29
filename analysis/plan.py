@@ -4,6 +4,8 @@ Source: Chess_Improvement_and_Tutoring_Study_Plan.pdf (repo root).
 Choices made with the plan (2026-11-24): start today, serious = 15+10 or longer, baseline = most
 recent ratings, repertoire = 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav). White (2026-11-26): the
 London System (1.d4, 2.Bf4), which I already play, rather than the plan's suggested 1.e4.
+2026-11-29: three endgame sessions a week instead of the PDF's one (learn, test, endgame puzzles: see
+analysis/schedule.py, which also sets which day holds what), and every day's tactics mix review with new puzzles.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from datetime import date, timedelta
 
 import chess
 
+from analysis import schedule
 from analysis.catalog import CATALOG
 from analysis.common import SERIOUS_SQL, win_pct
 from analysis.drills import week_calc_sessions
@@ -31,17 +34,17 @@ DEFAULTS = {
 
 PHASES = [
     {"n": 1, "title": "Rebuild good habits", "weeks": [1, 4],
-     "targets": {"serious_games": 3, "tactics": 4, "endgame": 1, "blitz_max": 1},
+     "targets": {"serious_games": 3, "tactics": 4, "endgame": 3, "blitz_max": 1},
      "bullets": ["Play three serious rapid games each week (15+10, 20+10 or slower).",
                  "Limit blitz to one optional recreational session per week.",
                  "Analyze every serious game before using an engine.",
                  "Four slow tactics sessions of 15–20 minutes.",
-                 "One 30-minute basic endgame session."],
+                 "One 30-minute basic endgame session (the app holds three shorter ones: learn, test, puzzles)."],
      "endgame_topics": ["King and pawn versus king", "Opposition and key squares", "Basic pawn races",
                         "Queen versus king", "Rook versus king", "Active king and rook principles",
                         "Converting a simple extra pawn"]},
     {"n": 2, "title": "Calculation and positional understanding", "weeks": [5, 8],
-     "targets": {"serious_games": 3, "calc": 2, "tactics": 2, "endgame": 1, "master_game": 2},
+     "targets": {"serious_games": 3, "calc": 2, "tactics": 2, "endgame": 3, "master_game": 2},
      "bullets": ["Three serious games with full post-game analysis.",
                  "Two 20–25 minute calculation sessions without moving the pieces.",
                  "Write down candidates, calculated lines, final evaluation and chosen move.",
@@ -51,13 +54,13 @@ PHASES = [
                 7: ("Exchanges", "Trade when ahead; exchange attackers or defenders; minor-piece quality"),
                 8: ("Plans", "Identify weaknesses; choose a side; prophylaxis; convert advantages")}},
     {"n": 3, "title": "Practical opening repertoire", "weeks": [9, 12],
-     "targets": {"serious_games": 3, "tactics": 2, "endgame": 1, "repertoire": 1},
+     "targets": {"serious_games": 3, "tactics": 2, "endgame": 3, "repertoire": 1},
      "bullets": ["Choose one main first move as White.",
                  "One main response to 1.e4 and one to 1.d4 (chosen: 1...c6 against both).",
                  "Record piece placement, pawn breaks, recurring tactics, favorable exchanges, sidelines.",
                  "After each game, review only until the position became unfamiliar and add one useful note."]},
     {"n": 4, "title": "Integration and competitive practice", "weeks": [13, 16],
-     "targets": {"serious_games": 3, "calc": 2, "tactics": 3, "endgame": 1, "master_game": 1, "repertoire": 1},
+     "targets": {"serious_games": 3, "calc": 2, "tactics": 3, "endgame": 3, "master_game": 1, "repertoire": 1},
      "bullets": ["Three serious rapid games and full analysis each week.",
                  "Two calculation sessions and three or four short tactics sessions.",
                  "One endgame session, one annotated master game, and one repertoire review.",
@@ -71,14 +74,16 @@ TARGET_LABELS = {
     "teaching": "Ten-minute lesson prepared",
 }
 
-# Weekly framework by weekday (Mon=0). "link" points to the app section that supports the task.
+# Weekly framework by weekday (Mon=0). "link" points to the app section that supports the task. Every day also has
+# tactics (review + new puzzles) and whatever reviews are due; analysis/schedule.py turns this into Today's steps.
 WEEKDAY = [
-    {"day": "Monday", "task": "Tactics and calculation", "time": "35–45 min", "link": "#/tactics/slow"},
+    {"day": "Monday", "task": "Tactics and calculation; endgame: learn a new topic", "time": "45–55 min", "link": "#/today"},
     {"day": "Tuesday", "task": "Serious rapid game and initial notes", "time": "45–60 min", "link": None},
-    {"day": "Wednesday", "task": "Analyze Tuesday's game; endgame study", "time": "45–60 min", "link": "#/endgames"},
-    {"day": "Thursday", "task": "Tactics and annotated master game", "time": "45 min", "link": "#/tactics/slow"},
+    {"day": "Wednesday", "task": "Analyze Tuesday's game; endgame: test earlier topics", "time": "45–60 min", "link": "#/today"},
+    {"day": "Thursday", "task": "Tactics and annotated master game", "time": "45 min", "link": "#/today"},
     {"day": "Friday", "task": "Serious rapid game", "time": "45–60 min", "link": None},
-    {"day": "Saturday", "task": "Analyze game; opening or positional study", "time": "60 min", "link": "#/openings/repertoire"},
+    {"day": "Saturday", "task": "Analyze game; opening study (a gap in your repertoire); endgame puzzles", "time": "60–70 min",
+     "link": "#/today"},
     {"day": "Sunday", "task": "Serious game, weekly review, or rest", "time": "45–75 min", "link": None},
 ]
 
@@ -250,11 +255,7 @@ def week_progress(con, start: date, week: int) -> dict:
         g["review_status"] = statuses.get(g["id"])
     serious = [g for g in games if g["serious"]]
     blitz_days = {g["date"] for g in games if g["speed"] in ("blitz", "bullet")}
-    endgame_days = {r[0] for r in con.execute(
-        """SELECT DISTINCT substr(ts,1,10) FROM (SELECT ts FROM endgame_attempts UNION ALL SELECT ts FROM endgame_quiz_attempts
-               UNION ALL SELECT ts FROM practice_log WHERE set_key LIKE 'eg:%' OR set_key IN
-                 ('lib:pawnEndgame', 'lib:rookEndgame', 'lib:bishopEndgame', 'lib:knightEndgame', 'lib:queenEndgame', 'lib:queenRookEndgame'))
-           WHERE substr(ts,1,10) BETWEEN ? AND ?""", (a, b))}
+    endgame_days = schedule.endgame_days(con, a, b)     # local days with any endgame work (a tutorial too)
     manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
     auto = {"tactics": week_sessions(con, a, b), "endgame": len(endgame_days),   # counted by the app itself
             "calc": week_calc_sessions(con, a, b), "master_game": week_master_games(con, a, b),

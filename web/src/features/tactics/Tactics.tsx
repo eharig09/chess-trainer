@@ -173,10 +173,14 @@ function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void
               {ov.days.map(({ day, slow: s, practice: pr }) => (
                 <tr key={day}>
                   <td className="date">{shortDate(day)}</td>
-                  {s.attempted ? <><td className="num">{s.attempted}</td><td className="num">{s.solved}</td><td className="num">{Math.round(s.seconds / 60)}</td></>
+                  {s.attempted || s.lichess?.puzzles ? <>
+                    <td className="num" title={s.lichess?.puzzles ? `${s.attempted} here, ${s.lichess.puzzles} on Lichess` : undefined}>
+                      {s.attempted}{s.lichess?.puzzles ? <span className="muted"> + {s.lichess.puzzles} Lichess</span> : null}</td>
+                    <td className="num">{s.solved + (s.lichess?.solved ?? 0)}</td>
+                    <td className="num">{Math.round((s.seconds + (s.lichess?.seconds ?? 0)) / 60)}</td></>
                     : <td colSpan={3} className="muted small center">none</td>}
                   <td>{s.credit ? <span className="badge good">✓ {s.credit} session{s.credit === 1 ? "" : "s"}</span>
-                    : s.attempted ? <span className="muted small">not yet</span> : null}</td>
+                    : s.attempted || s.lichess?.puzzles ? <span className="muted small">not yet</span> : null}</td>
                   {pr.attempted ? <><td className="num" title={pr.modes.join(", ")}>{pr.attempted}</td><td className="num">{pr.solved}</td><td className="num">{Math.round(pr.seconds / 60)}</td></>
                     : <td colSpan={3} className="muted small center">none</td>}
                 </tr>

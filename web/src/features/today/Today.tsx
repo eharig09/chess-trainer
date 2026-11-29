@@ -1,5 +1,7 @@
 // Today's session: everything due, in order, one button. Each step runs right here and comes back to the list;
-// "Start" walks through the steps that still have work, one after another.
+// "Start" walks through the steps that still have work, one after another. Every day mixes review (what's due again)
+// with new material (new puzzles every day; endgames, openings and the plan's other work on their days: see
+// analysis/schedule.py), and each step says which it is.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Flame } from "lucide-react";
 import { api, type Activity, type JournalEntry, type PlanOverview, type PlanWeek, type Side, type TacticsOverview } from "../../api";
@@ -11,9 +13,19 @@ import { Trainer } from "../tactics/Trainer";
 import { PageLoading } from "../../components/Loading";
 import { SyncControl } from "../../components/SyncControl";
 
+type StepKind = "review" | "new" | "play" | "plan";
 interface Step {
-  key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "followups" | "weekly";
+  key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "followups" | "weekly"
+    | "endgame_session" | "opening" | "calc" | "master" | "game";
+  kind: StepKind;
   title: string; due: number; done: number; minutes: number; why: string;
+  /** Tactics review: how many are due in all, and the day's cap (the rest wait for tomorrow). */
+  waiting?: number; cap?: number;
+  /** New puzzles: the day's goal, today's Lichess puzzles, and the plan sessions earned today. */
+  goal?: number; credit?: number; lichess?: { puzzles: number; solved: number; seconds: number; sittings: number };
+  /** Endgame session: positions needed for it to count. Opening study: the gap to prepare. */
+  need?: number; focus?: string | null; gap?: { label: string; line: string; club_pct: number; mine: number } | null;
+  week_games?: number; target?: number;
   /** What's due in this step, each with its own page (endgame path topics, puzzle sets, study tests). */
   items?: { title: string; href: string; kind: string; source?: string; lesson?: { title: string; href: string } | null }[];
   /** The review step: a game played in the last two days (the step comes first). */
@@ -22,7 +34,16 @@ interface Step {
   next?: { title: string; href: string; action: string; clean: number; need: number; recent?: number; window?: number } | null;
   color?: Side | null; study_id?: string | null; game?: { id: string; opponent: string; date: string } | null;
 }
-interface TodayData { steps: Step[]; total_due: number; minutes: number }
+interface RhythmDay {
+  date: string; weekday: string; today: boolean; past: boolean;
+  blocks: { key: string; label: string; kind: StepKind | "mix"; done: boolean | null }[];
+}
+interface TodayData {
+  steps: Step[]; total_due: number; minutes: number;
+  mix: { review: number; new: number; play: number };
+  week: { n: number; start: string; end: string; days: RhythmDay[] };
+}
+const KIND_LABEL: Record<StepKind, string> = { review: "Review", new: "New", play: "Play", plan: "Plan" };
 
 const INLINE = new Set(["puzzles", "journal", "repertoire", "slow"]);
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -61,8 +82,10 @@ export function Today() {
       const j = await api.journal();
       setCards(j.entries.filter((e) => e.is_due));
     }
-    if (s.key === "endgames" || s.key === "themes" || s.key === "followups") {
-      window.location.hash = s.href ?? (s.key === "themes" ? "#/tactics" : s.key === "followups" ? "#/games" : "#/endgames");
+    if (s.key === "endgames" || s.key === "themes" || s.key === "followups" || s.key === "endgame_session"
+        || s.key === "opening" || s.key === "calc" || s.key === "master" || s.key === "game") {
+      window.location.hash = s.href ?? (s.key === "themes" ? "#/tactics" : s.key === "followups" ? "#/games"
+        : s.key === "opening" ? "#/openings/repertoire" : "#/endgames");
       return;
     }
     if (s.key === "review" && s.game) { window.location.hash = `#/games/${s.game.id}`; return; }
@@ -127,7 +150,7 @@ export function Today() {
         <div>
           <h1>Today's session</h1>
           <p className="muted">
-            {pending.length ? `${pending.length} thing${pending.length === 1 ? "" : "s"} to do, about ${data.minutes} minutes.`
+            {pending.length ? `${pending.length} thing${pending.length === 1 ? "" : "s"} to do, about ${data.minutes} minutes: ${mixText(data.mix)}.`
               : "Nothing due right now. A slow tactics session or a serious game is always worth it."}
             {" "}Each step comes back here when you finish.
           </p>
@@ -184,7 +207,7 @@ export function Today() {
                 <li key={s.key} className={`today-step ${state}`}>
                   <span className="step-mark" aria-hidden>{state === "done" ? "✓" : state === "none" ? "–" : no}</span>
                   <div className="step-main">
-                    <strong>{s.title}</strong>
+                    <strong>{s.title} <span className={`kind-badge ${s.kind}`}>{KIND_LABEL[s.kind]}</span></strong>
                     <span className="small muted">{s.why}</span>
                     <span className="small">
                       {s.due > 0 ? <>{stepDue(s)}</> : null}
@@ -246,10 +269,45 @@ export function Today() {
               <ActivityCalendar data={activity} />
             </div>
           )}
+          <RhythmCard week={data.week} />
           {plan && <WeekCard ov={plan.ov} week={plan.week} />}
         </aside>
       </div>
     </section>
+  );
+}
+
+function mixText(m: TodayData["mix"]): string {
+  const parts = [m.review && `${m.review} review`, m.new && `${m.new} new`, m.play && `${m.play} to play`].filter(Boolean);
+  return parts.join(", ") || "plan work";
+}
+
+/** The plan week at a glance: what each day holds (tactics every day; endgames, openings and games on theirs). */
+function RhythmCard({ week }: { week: TodayData["week"] }) {
+  return (
+    <div className="card rhythm-card">
+      <div className="card-head">
+        <h2>Week {week.n} rhythm</h2>
+        <a className="small" href="#/plan">Plan →</a>
+      </div>
+      <ol className="rhythm">
+        {week.days.map((d) => (
+          <li key={d.date} className={d.today ? "today" : d.past ? "past" : ""}>
+            <span className="rh-day">{d.weekday.slice(0, 3)}</span>
+            <span className="rh-blocks">
+              {d.blocks.filter((b) => b.key !== "tactics").map((b) => (
+                <span key={b.key} className={`rh-block ${b.kind}${b.done === true ? " done" : b.done === false && d.past && b.key === "endgame" ? " missed" : ""}`}
+                  title={b.done === true ? "Done" : b.done === false && d.past && b.key === "endgame" ? "Not done (a missed endgame session carries over)" : undefined}>
+                  {b.done === true ? "✓ " : ""}{b.label}
+                </span>
+              ))}
+              {d.blocks.length === 1 && <span className="rh-block mix muted">Tactics and reviews only</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="small muted">Every day: tactics review and new puzzles, plus the lines and cards that are due.</p>
+    </div>
   );
 }
 
@@ -285,12 +343,16 @@ function WeekCard({ ov, week }: { ov: PlanOverview; week: PlanWeek }) {
 
 function stepDue(s: Step): string {
   switch (s.key) {
-    case "puzzles": return `${s.due} due`;
+    case "puzzles": return `${s.due} due today${s.waiting && s.waiting > s.due ? ` (${s.waiting - s.due} more wait for tomorrow: ${s.cap} a day)` : ""}`;
     case "journal": return `${s.due} card${s.due === 1 ? "" : "s"} due`;
     case "repertoire": return `${s.due} line${s.due === 1 ? "" : "s"} due (${s.color})`;
     case "endgames": return `${s.due} to review`;
     case "themes": return `${s.due} theme${s.due === 1 ? "" : "s"} to review`;
-    case "slow": return "15 minutes or 10 puzzles";
+    case "slow": return `${s.due} more new puzzle${s.due === 1 ? "" : "s"} today, or 15 minutes`;
+    case "endgame_session": return `${s.due} more position${s.due === 1 ? "" : "s"} or puzzles for a session`;
+    case "opening": return s.gap ? `${s.gap.label} after ${s.gap.line || "the start"}${s.gap.mine ? ` · in ${s.gap.mine} of your games` : ""}` : "your Gaps tab";
+    case "calc": case "master": return "about 20–25 minutes";
+    case "game": return `${s.week_games ?? 0} of ${s.target ?? 3} serious games this week`;
     case "review": return s.game ? `${s.due > 1 ? `${s.due} games waiting · ` : ""}first: vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
     case "followups": return `${s.due} thing${s.due === 1 ? "" : "s"} to train`;
     case "weekly": return "most answers are suggested";
@@ -299,9 +361,17 @@ function stepDue(s: Step): string {
 
 function doneText(s: Step): string {
   switch (s.key) {
-    case "slow": return s.due ? `${s.done} puzzles so far today` : "✓ a full session done today";
-    case "puzzles": return `${s.done} puzzles done today`;
-    case "journal": return `${s.done} cards done today`;
+    case "slow": {
+      const li = s.lichess?.puzzles ? ` (${s.lichess.puzzles} on Lichess)` : "";
+      return s.due ? `${s.done} new so far today${li}` : `✓ ${s.done} new puzzles today${li}${s.credit ? " · counts for the plan" : ""}`;
+    }
+    case "endgame_session": return s.due ? `${s.done} so far` : "✓ session done today";
+    case "opening": return "✓ opening work done today";
+    case "calc": return "✓ calculation session done";
+    case "master": return "✓ master game studied";
+    case "game": return `✓ ${s.done} serious game${s.done === 1 ? "" : "s"} today`;
+    case "puzzles": return `${s.done} reviewed today`;
+    case "journal": return `${s.done} card${s.done === 1 ? "" : "s"} done today`;
     case "repertoire": return `${s.done} lines drilled today`;
     case "endgames": return `${s.done} endgame positions today`;
     case "themes": return `${s.done} library puzzles today`;

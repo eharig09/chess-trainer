@@ -34,11 +34,39 @@ def test_get_endpoints_answer(path):
 
 def test_today_lists_the_steps_in_order():
     d = client.get("/api/today").json()
-    keys = [s["key"] for s in d["steps"] if s["key"] != "weekly"]
-    middle = ["puzzles", "journal", "repertoire", "endgames", "themes", "slow"]
+    scheduled = {"weekly", "endgame_session", "opening", "calc", "master", "game"}    # only on their days
+    keys = [s["key"] for s in d["steps"] if s["key"] not in scheduled]
+    middle = ["puzzles", "slow", "journal", "repertoire", "endgames", "themes"]
     review = next(s for s in d["steps"] if s["key"] == "review")
     # a game from the last two days comes first, with what earlier reviews found right after it; otherwise last
     assert keys == (["review", "followups", *middle] if review["fresh"] else ["followups", *middle, "review"])
+    # every step says what kind of work it is; review and new tactics every day, and a week of seven days
+    assert all(s["kind"] in ("review", "new", "play", "plan") for s in d["steps"])
+    kinds = {s["key"]: s["kind"] for s in d["steps"]}
+    assert kinds["puzzles"] == "review" and kinds["slow"] == "new"
+    days = d["week"]["days"]
+    assert len(days) == 7 and sum(x["today"] for x in days) == 1
+    assert all(x["blocks"][0]["key"] == "tactics" for x in days)
+    assert sum(any(b["key"] == "endgame" for b in x["blocks"]) for x in days) == 3
+
+
+def test_new_puzzle_session_mixes_my_games_with_the_library():
+    from analysis import puzzle_library as lib
+    from analysis.common import connect
+    seen = set()
+    for _ in range(40):
+        p = client.get("/api/tactics/next?mode=slow").json()["puzzle"]
+        seen.add(p["source"])
+        if p["source"] == "library":
+            assert p["id"].startswith("lib:") and p["game_id"] is None and p["is_tactic"] and p["line"]
+            assert p["ext"]["origin"] == "library" and p["prev_uci"] and p["prev_fen"]
+            again = client.get(f"/api/tactics/puzzle/{p['id']}").json()
+            assert again["fen"] == p["fen"] and again["line"] == p["line"]
+    con = connect()
+    lib.ensure(con)
+    if con.execute("SELECT 1 FROM lib_puzzles LIMIT 1").fetchone():
+        assert "library" in seen
+    assert seen & {"mine", "opponent", "quiet"}
 
 
 def test_followups_from_reviewed_games():

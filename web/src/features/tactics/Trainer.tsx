@@ -39,7 +39,16 @@ export function numberedLine(fen: string, sans: string[]): string {
 /** One finished puzzle, for the streak and the end-of-session summary. */
 interface LogItem {
   id: string; correct: boolean; isTactic: boolean; decision: "tactic" | "quiet" | null; motifs: string[];
-  seconds: number; answer: string; gameId: string; ctx: string;
+  seconds: number; answer: string; gameId: string | null; ctx: string; url?: string | null;
+}
+
+/** Where a puzzle comes from, in a few words (my game, the library, or my Lichess puzzles). */
+function origin(p: Puzzle): string {
+  if (p.ext) {
+    const rated = p.ext.rating ? ` · rated ${p.ext.rating}` : "";
+    return p.ext.origin === "lichess" ? `A puzzle you missed on Lichess${rated}` : `Library puzzle (Lichess database)${rated}`;
+  }
+  return p.game ? `vs ${p.game.opponent} · ${p.game.date}` : "";
 }
 
 interface Props {
@@ -85,6 +94,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   const stopped = useRef<number | null>(null);
   const timers = useRef<number[]>([]);
   const unannounced = mode === "slow" || mode === "due";
+  const asks = unannounced && !p?.ext;      // "is there a tactic?" first: only for positions from my games
 
   const clearTimers = () => { timers.current.forEach(clearTimeout); timers.current = []; };
 
@@ -99,7 +109,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     setWrongMove(null); setFirstUci(null); setLineText(""); setHints(0); setShowForcing(false);
     setTicked(steps.map(() => false)); setResult(null); setGuess(null); setAnalysing(false);
     started.current = Date.now(); stopped.current = null; setElapsed(0);
-    setStage(unannounced ? "decide" : "solve");
+    setStage(unannounced && !pz.ext ? "decide" : "solve");    // library and Lichess puzzles are always tactics
   }, [mode, motif, steps, unannounced]);
 
   useEffect(() => {
@@ -145,15 +155,15 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     setBusy(true);
     try {
       const r = await api.tacticsAttempt(p.id, {
-        session_id: session, decision: unannounced ? decision : null, solved: solvedNow, first_uci: firstUci,
+        session_id: session, decision: asks ? decision : null, solved: solvedNow, first_uci: firstUci,
         seconds: seconds(), line_text: lineText.trim() || null, motif_guess: motifGuess, hints,
       });
       setResult(r);
       if (r.session) { setSessStats(r.session); setDay(r.session.day); }
       setLog((l) => [...l, {
-        id: p.id, correct: r.correct, isTactic: p.is_tactic, decision: unannounced ? decision : null, motifs: r.motif_labels,
+        id: p.id, correct: r.correct, isTactic: p.is_tactic, decision: asks ? decision : null, motifs: r.motif_labels,
         seconds: seconds(), answer: p.is_tactic ? numberedLine(p.fen, p.line_san.slice(0, 1)) : (p.best_moves[0] ?? ""),
-        gameId: p.game_id, ctx: p.game ? `vs ${p.game.opponent} · ${p.game.date}` : "",
+        gameId: p.game_id, ctx: origin(p), url: p.ext?.url,
       }]);
       setStage("result");
     } finally {
@@ -198,10 +208,10 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
           : `${c.san} is a sound move.`);
       } else {
         setWrongMove(uci);
-        const lost = c.expected !== undefined ? Math.max(0, c.expected - c.win) : p.win_best - c.win;
+        const lost = c.expected !== undefined ? Math.max(0, c.expected - c.win) : (p.win_best ?? c.win) - c.win;
         finish(false, p.is_tactic
           ? `${c.san} isn't it${lost >= 5 ? ` (your winning chances drop to ${Math.round(c.win)}%)` : ""}.`
-          : `${c.san} costs about ${Math.round(Math.max(0, p.win_best - c.win))}%: a forcing move that doesn't work, or a loose one.`);
+          : `${c.san} costs about ${Math.round(Math.max(0, (p.win_best ?? c.win) - c.win))}%: a forcing move that doesn't work, or a loose one.`);
       }
     } finally {
       setBusy(false);
@@ -222,7 +232,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   };
 
   function title() {
-    return mode === "slow" ? "Slow tactics session" : mode === "due" ? "Puzzles due" : mode === "missed" ? "Shots I missed"
+    return mode === "slow" ? "Slow session: new puzzles" : mode === "due" ? "Tactics review" : mode === "missed" ? "Shots I missed"
       : mode === "allowed" ? "Shots I allowed" : mode === "game" ? "Tactics from your game" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`;
   }
 
@@ -259,9 +269,13 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   if (stage === "result" && p.is_tactic && fen === p.fen && p.line[0])
     arrows.push({ from: p.line[0].slice(0, 2), to: p.line[0].slice(2, 4), kind: "good" });
   const ctx = p.game ? `vs ${p.game.opponent}${p.game.opp_elo ? ` (${p.game.opp_elo})` : ""} · ${p.game.date} · ${formatTc(p.game.time_control)}` : "";
+  const caption = p.ext ? <>{origin(p)}{p.ext.url && <> · <a href={p.ext.url} target="_blank" rel="noreferrer">on Lichess ↗</a></>}</>
+    : <>From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</>;
 
   let prompt: string;
   if (stage === "decide") prompt = `Is there a tactic for ${sideName(p.solver)}?`;
+  else if (p.ext) prompt = p.ext.origin === "lichess" ? "You missed this one on Lichess. Find the best move."
+    : p.review ? "A library puzzle you missed before. Find the best move." : "A new puzzle. Find the best move.";
   else if (unannounced) prompt = decision === "tactic" ? "Find it." : "Play a sound move.";
   else if (p.source === "opponent") prompt = `Your opponent's chance. After your ${p.prev_san}, find what ${sideName(p.solver)} could play.`;
   else prompt = mode === "missed" ? "You missed a tactic here. Find it." : "Find the tactic.";
@@ -286,7 +300,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
       {analysing && result ? (
         <AnalysisBoard id={p.id} startFen={p.fen} base={p.line} orientation={p.solver}
           extra={p.played_uci && p.played_uci !== p.line[0] ? [[p.played_uci]] : []} onClose={() => setAnalysing(false)}>
-          <ResultPanel p={p} r={result} feedback={feedback} decision={unannounced ? decision : null} guess={guess}
+          <ResultPanel p={p} r={result} feedback={feedback} decision={asks ? decision : null} guess={guess}
             onReplay={() => { setAnalysing(false); playSolution(); }} onNext={() => next(session)} onAnalyse={() => {}} analysing />
         </AnalysisBoard>
       ) : (
@@ -303,7 +317,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
           <PieceBoard drawable id={`pz-${p.id}`} fen={lm.boardFen} orientation={p.solver} movableColor={p.solver} askPromotion
             lastMove={lm.replaying ? null : lastMove} arrows={lm.replaying ? [] : arrows}
             onMove={stage === "solve" && !busy && !paused && !lm.replaying ? onMove : undefined} />
-          <p className="small muted">From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</p>
+          <p className="small muted">{caption}</p>
         </div>
 
         <aside className="study-side">
@@ -312,7 +326,8 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
             <span className={`timer${elapsed > 60 ? " slow" : ""}`} title="This puzzle. Slow is the point: take your time">⏱ {mmss(elapsed)}</span>
           </div>
           {p.prev_san && (stage === "decide" || stage === "solve") && step === 0 && (
-            <LastMove san={p.prev_san} who={p.source === "opponent" ? "yours" : mineSide ? "your opponent's" : "yours"} onReplay={lm.replay} />
+            <LastMove san={p.prev_san} who={p.ext ? "the opponent's" : p.source === "opponent" ? "yours" : mineSide ? "your opponent's" : "yours"}
+              onReplay={lm.replay} />
           )}
           <p className="prompt">{prompt}</p>
 
@@ -373,7 +388,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
           )}
 
           {stage === "result" && result && (
-            <ResultPanel p={p} r={result} feedback={feedback} decision={unannounced ? decision : null} guess={guess}
+            <ResultPanel p={p} r={result} feedback={feedback} decision={asks ? decision : null} guess={guess}
               onReplay={playSolution} onNext={() => next(session)} onAnalyse={() => setAnalysing(true)} analysing={analysing} />
           )}
         </aside>
@@ -389,7 +404,9 @@ function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext, onAnal
 }) {
   const mine = p.game?.my_color === p.solver;
   let story: string;
-  if (p.source === "mine") story = `In the game you played ${p.played_san}, so this was a missed shot.`;
+  if (p.ext) story = p.ext.origin === "lichess" ? "You missed this puzzle on Lichess, so it came back here for review."
+    : p.review ? "A library puzzle you missed before." : "A new puzzle from the Lichess database, picked near your library rating.";
+  else if (p.source === "mine") story = `In the game you played ${p.played_san}, so this was a missed shot.`;
   else if (p.source === "opponent")
     story = `Your ${p.prev_san} allowed this. Your opponent ${p.found ? `found it (${p.played_san})` : `missed it and played ${p.played_san}`}.`;
   else if (p.false_alarm) story = `In the game you played ${p.played_san} here: a capture or check that didn't work.`;
@@ -425,11 +442,13 @@ function ResultPanel({ p, r, feedback, decision, guess, onReplay, onNext, onAnal
         </span>
       )}
       <span className="small">{story}</span>
-      <span className="small muted">Next review: {r.due}</span>
+      <span className="small muted">{r.due ? `Next review: ${r.due}` : "Solved first time: a new puzzle doesn't come back for review."}
+        {r.rating && <> · library rating {r.rating.rating} ({r.rating.change >= 0 ? "+" : ""}{r.rating.change})</>}</span>
       <div className="row">
         <button className="primary" onClick={onNext} autoFocus>Next puzzle</button>
         {!analysing && <button onClick={onAnalyse}>Analyse other lines</button>}
-        <a className="small" href={`#/games/${p.game_id}`}>Open game review</a>
+        {p.game_id ? <a className="small" href={`#/games/${p.game_id}`}>Open game review</a>
+          : p.ext?.url && <a className="small" href={p.ext.url} target="_blank" rel="noreferrer">On Lichess ↗</a>}
       </div>
     </div>
   );
@@ -464,20 +483,24 @@ function SessionProgress({ day, slow, live, rule, log }: {
       </div>
     );
   }
-  const got = earned(secs, n, rule);
+  const li = day?.lichess;
+  const all = secs + (li?.seconds ?? 0);       // Lichess puzzle time counts toward the session (its count doesn't)
+  const got = earned(all, n, rule);
   const tGoal = (got + 1) * rule.minutes * 60, nGoal = (got + 1) * rule.puzzles;
   return (
     <div className="sess-progress" aria-label="Today's slow tactics">
       <div className="sp-item" title={`Today's slow sessions add up: every ${rule.minutes} minutes is a session for your plan`}>
         <span className="sp-label">Today</span>
-        <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * secs) / tGoal)}%` }} /></span>
-        <span className="sp-num num">{mmss(secs)} <span className="muted">/ {mmss(tGoal)}</span></span>
+        <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * all) / tGoal)}%` }} /></span>
+        <span className="sp-num num">{mmss(all)} <span className="muted">/ {mmss(tGoal)}</span></span>
       </div>
       <div className="sp-item" title={`Today's slow sessions add up: every ${rule.puzzles} puzzles is a session for your plan`}>
         <span className="sp-label">Puzzles</span>
         <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * n) / nGoal)}%` }} /></span>
         <span className="sp-num num">{n} <span className="muted">/ {nGoal}</span>{day ? <span className="muted"> · {day.solved} right</span> : null}</span>
       </div>
+      {li && li.puzzles > 0 && <span className="small muted" title="Timed from when you finished each one on Lichess">
+        incl. {li.puzzles} Lichess puzzle{li.puzzles === 1 ? "" : "s"} ({mmss(li.seconds)})</span>}
       {streak}
       {got > 0 && <span className="badge good">✓ {got} session{got === 1 ? "" : "s"} today for this week's plan</span>}
     </div>
@@ -493,7 +516,7 @@ function SessionSummary({ title, log, stats, day, slow, rule, unannounced, onExi
   const right = log.filter((x) => x.correct).length;
   const secs = stats?.seconds ?? log.reduce((a, x) => a + x.seconds, 0);
   const { best } = streaks(log);
-  const got = slow && day ? earned(day.seconds, day.attempted, rule) : 0;
+  const got = slow && day ? earned(day.seconds + (day.lichess?.seconds ?? 0), day.attempted, rule) : 0;
   const counted = got > 0;
   const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
   const dayLine = !slow
@@ -546,7 +569,8 @@ function SessionSummary({ title, log, stats, day, slow, rule, unannounced, onExi
                   <span className="small muted">{x.ctx}</span>
                 </span>
                 <span className="num small muted">{mmss(x.seconds)}</span>
-                <a className="small" href={`#/games/${x.gameId}`}>Game</a>
+                {x.gameId ? <a className="small" href={`#/games/${x.gameId}`}>Game</a>
+                  : x.url ? <a className="small" href={x.url} target="_blank" rel="noreferrer">Lichess ↗</a> : <span />}
               </li>
             ))}
           </ol>

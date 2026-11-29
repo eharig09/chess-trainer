@@ -284,15 +284,24 @@ def _history_due(con, today: str) -> int:
 
 @router.get("/today")
 def today_session(con=Depends(db)):
-    """Today's session: the due work in a sensible order, with what's already been done today (local time)."""
-    q = plan_queue(con)
-    done = lambda sql: con.execute(sql).fetchone()[0] or 0
-    local_today = "date(ts, 'localtime') = date('now', 'localtime')"
-    # puzzle practice outside the slow sessions (those are their own step)
-    puzzles_today = done(f"""SELECT COUNT(*) FROM puzzle_attempts a LEFT JOIN puzzle_sessions s ON s.id = a.session_id
-                             WHERE COALESCE(s.mode, '') != 'slow' AND {local_today.replace('ts', 'a.ts')}""")
+    """Today's session: the due work and the day's new material in a sensible order (analysis/schedule.py), with
+    what's already been done today (local time). Every step says whether it's review, new or play."""
+    from analysis import schedule
     from analysis.tactics import day_totals
-    slow_today = day_totals(con)    # today's slow sittings added up, and the plan sessions they've earned
+    q = plan_queue(con)
+    s = plan.ensure_initialized(con)
+    today = date.today()
+    t = today.isoformat()
+    info = plan.week_info(_start(s), today)
+    week = max(1, info["week"])
+    ws = date.fromisoformat(info["week_start"])
+    targets = plan.phase_targets(plan.phase_of(week), s.get("target_overrides"))
+    done = lambda sql, *a: con.execute(sql, a).fetchone()[0] or 0
+    local_today = "date(ts, 'localtime') = date('now', 'localtime')"
+    slow_today = day_totals(con)    # today's slow sittings added up (Lichess puzzle time included), and the credit
+    fresh_puzzles = schedule.new_puzzles(con, t)
+    reviewed_today = schedule.reviews_done(con, t)
+    review_room = max(0, schedule.REVIEW_PUZZLES_PER_DAY - reviewed_today)
     cards_today = done(f"SELECT COUNT(*) FROM journal_attempts WHERE {local_today}")
     drills_today = done(f"SELECT COUNT(*) FROM repertoire_activity WHERE kind = 'drill' AND {local_today}")
     endgames_today = done(f"SELECT COUNT(*) FROM endgame_attempts WHERE mode = 'test' AND {local_today}") + done(
@@ -312,47 +321,103 @@ def today_session(con=Depends(db)):
         f"SELECT COUNT(*) FROM endgame_attempts WHERE (study_id LIKE 'mine-%' OR study_id LIKE 'conv-%') AND {local_today}")
     rep_color = "black" if q["repertoire"]["black"] else "white" if q["repertoire"]["white"] else None
     g = q["unreviewed"][0] if q["unreviewed"] else None
-    fresh = bool(g) and g["date"] >= (date.today() - timedelta(days=2)).isoformat()   # played in the last two days
+    fresh = bool(g) and g["date"] >= (today - timedelta(days=2)).isoformat()   # played in the last two days
     when = None
     if g:
-        days = (date.today() - date.fromisoformat(g["date"])).days
+        days = (today - date.fromisoformat(g["date"])).days
         when = "today" if days <= 0 else "yesterday" if days == 1 else g["date"]
-    review_step = {"key": "review", "title": f"Review your game vs {g['opponent']} ({when})" if g else "Review your serious game",
+    review_step = {"key": "review", "kind": "review",
+                   "title": f"Review your game vs {g['opponent']} ({when})" if g else "Review your serious game",
                    "due": len(q["unreviewed"]), "done": 0, "minutes": 30, "game": g, "fresh": fresh,
                    "why": "Notes before the engine, then one lesson. The heart of the plan: what it finds becomes "
                           "your next training."}
-    followup_step = {"key": "followups", "title": "Train on your reviewed games", "due": len(fup_items), "done": fups_today,
-                     "minutes": 3 * len(fup_items), "items": fup_items, "href": fup_items[0]["href"] if fup_items else None,
+    followup_step = {"key": "followups", "kind": "review", "title": "Train on your reviewed games", "due": len(fup_items),
+                     "done": fups_today, "minutes": 3 * len(fup_items), "items": fup_items,
+                     "href": fup_items[0]["href"] if fup_items else None,
                      "why": "What your reviews found: the tactics you missed, the line you left, the ending that slipped."}
+    due_puzzles = min(q["tactics"], review_room)
+    new_left = max(0, schedule.NEW_PUZZLES_PER_DAY - fresh_puzzles["total"])
     steps = [
         *([review_step, followup_step] if fresh else [followup_step]),
-        {"key": "puzzles", "title": "Puzzles due for review", "due": q["tactics"], "done": puzzles_today, "minutes": 2 * min(q["tactics"], 10),
-         "why": "Positions you got wrong before, spaced out so they stick."},
-        {"key": "journal", "title": "Error journal cards", "due": q["journal"], "done": cards_today, "minutes": 2 * q["journal"],
-         "why": "Your own mistakes: find the right move this time."},
-        {"key": "repertoire", "title": "Repertoire lines", "due": q["repertoire"]["black"] + q["repertoire"]["white"],
-         "done": drills_today, "minutes": min(10, q["repertoire"]["black"] + q["repertoire"]["white"]), "color": rep_color,
+        {"key": "puzzles", "kind": "review", "title": "Tactics review", "due": due_puzzles, "done": reviewed_today,
+         "minutes": 2 * min(due_puzzles, 10), "waiting": q["tactics"], "cap": schedule.REVIEW_PUZZLES_PER_DAY,
+         "why": "Positions you got wrong before (from your games, the library and Lichess), spaced out so they stick."},
+        {"key": "slow", "kind": "new", "title": "New puzzles: slow session",
+         "due": 0 if (new_left == 0 or slow_today["credit"]) else new_left, "done": fresh_puzzles["total"],
+         "minutes": 15, "goal": schedule.NEW_PUZZLES_PER_DAY, "lichess": slow_today["lichess"], "credit": slow_today["credit"],
+         "why": "Positions you haven't seen: new ones from your games and library puzzles aimed at the motifs you "
+                "miss. No hints; write the line first. Puzzles you play on Lichess count too."},
+        {"key": "journal", "kind": "review", "title": "Error journal cards", "due": q["journal"], "done": cards_today,
+         "minutes": 2 * q["journal"], "why": "Your own mistakes: find the right move this time."},
+        {"key": "repertoire", "kind": "review", "title": "Repertoire lines",
+         "due": q["repertoire"]["black"] + q["repertoire"]["white"], "done": drills_today,
+         "minutes": min(10, q["repertoire"]["black"] + q["repertoire"]["white"]), "color": rep_color,
          "why": "Play your lines from memory."},
-        {"key": "endgames", "title": "Endgame reviews", "due": len(endgame_items), "done": endgames_today,
+    ]
+    eg = schedule.endgame_session(con, today, ws)
+    if eg:
+        items = schedule.endgame_items(con, eg["focus"])
+        steps.append({"key": "endgame_session", "kind": "review" if eg["focus"] == "test" else "new",
+                      "title": schedule.FOCUS.get(eg["focus"], "Endgame session") + (" (carried over)" if eg["carried"] else ""),
+                      "due": 0 if eg["complete"] else eg["need"] - eg["done"], "done": eg["done"], "need": eg["need"],
+                      "minutes": 15, "items": items, "href": items[0]["href"] if items else "#/endgames", "focus": eg["focus"],
+                      "why": {"learn": "New material: the next topic on the endgame path, then practise it.",
+                              "test": "Review: positions from topics you've learned and endings from your games, no hints.",
+                              "puzzles": "New positions: endgame puzzles from the library, near your rating.",
+                              None: "Extra endgame work today."}[eg["focus"]]})
+    op = schedule.opening_session(con, today, ws, week)
+    if op:
+        gap = op["gap"]
+        if gap:
+            club = f" (about {gap['club_pct']:.0f}% of club games there)" if gap.get("club_pct") else ""
+            why = (f"Your {op['color']} repertoire has no answer to {gap['label']} after {gap['line'] or 'the start'}{club}. "
+                   "Add your reply and a note on the plan.")
+        else:
+            why = f"Look over your {op['color']} repertoire's Gaps tab and add a reply."
+        steps.append({"key": "opening", "kind": "new", "title": "Opening study: prepare a gap" + (" (carried over)" if op["carried"] else ""),
+                      "due": 0 if op["done"] else 1, "done": int(op["done"]), "minutes": 20, "href": op["href"],
+                      "color": op["color"], "gap": gap, "why": why})
+    steps += [
+        {"key": "endgames", "kind": "review", "title": "Endgame reviews", "due": len(endgame_items), "done": endgames_today,
          "minutes": 4 * len(endgame_items), "study_id": due_studies[0] if due_studies else None,
-         "items": endgame_items, "href": endgame_items[0]["href"] if endgame_items else None, "next": next_topic,
+         "items": endgame_items, "href": endgame_items[0]["href"] if endgame_items else None, "next": None if eg else next_topic,
          "why": "Topics and studies you've mastered come back for a short check at growing intervals."},
-        {"key": "themes", "title": "Puzzle theme reviews", "due": len(theme_items), "done": themes_today,
+        {"key": "themes", "kind": "review", "title": "Puzzle theme reviews", "due": len(theme_items), "done": themes_today,
          "minutes": 3 * len(theme_items), "items": theme_items, "href": theme_items[0]["href"] if theme_items else None,
          "why": "Puzzle themes you've mastered: three puzzles to keep them."},
-        {"key": "slow", "title": "Slow tactics session", "due": 0 if slow_today["credit"] else 1, "done": slow_today["attempted"],
-         "minutes": 15, "why": "The plan's main tactics work: 15 minutes or 10 puzzles, no hints."},
-        *([] if fresh else [review_step]),
     ]
+    wd = today.weekday()
+    if targets.get("calc") and wd in schedule.CALC_DAYS:
+        n = done(f"SELECT COUNT(*) FROM drill_sessions WHERE kind = 'calc' AND {local_today.replace('ts', 'started_at')}")
+        steps.append({"key": "calc", "kind": "new", "title": "Calculation session", "due": 0 if n else 1, "done": n,
+                      "minutes": 20, "href": "#/think", "why": "Candidates, lines and an evaluation, without moving the pieces."})
+    if targets.get("master_game") and wd == schedule.MASTER_DAY:
+        n = done(f"SELECT COUNT(*) FROM master_attempts WHERE finished = 1 AND {local_today}")
+        steps.append({"key": "master", "kind": "new", "title": "Annotated master game", "due": 0 if n else 1, "done": n,
+                      "minutes": 25, "href": "#/themes", "why": "This week's positional theme, in a master game."})
+    if targets.get("serious_games") and wd in schedule.GAME_DAYS:
+        n_week = done(f"SELECT COUNT(*) FROM games g WHERE g.date BETWEEN ? AND ? AND {SERIOUS_SQL}",
+                      info["week_start"], info["week_end"])
+        n_today = done(f"SELECT COUNT(*) FROM games g WHERE g.date = ? AND {SERIOUS_SQL}", t)
+        if n_today or n_week < targets["serious_games"]:
+            steps.append({"key": "game", "kind": "play", "title": "Play a serious game", "due": 0 if n_today else 1,
+                          "done": n_today, "minutes": 50, "href": "#/warmup", "week_games": n_week,
+                          "target": targets["serious_games"],
+                          "why": "15+10 or slower, with the thinking routine. Sync afterwards and it comes up for review."})
+    if not fresh:
+        steps.append(review_step)
     from analysis import weekly
-    sug = weekly.suggestions(con, plan.current_week(con)) if hasattr(plan, "current_week") else None
+    sug = weekly.suggestions(con, week)
     if sug and sug["review_day"]:
         filled = con.execute("SELECT value FROM plan_weekly WHERE week=? AND field='next_focus'", (sug["week"],)).fetchone()
-        steps.append({"key": "weekly", "title": "Weekly review", "due": 0 if filled and filled[0].strip() else 1,
+        steps.append({"key": "weekly", "kind": "plan", "title": "Weekly review", "due": 0 if filled and filled[0].strip() else 1,
                       "done": 1 if filled and filled[0].strip() else 0, "minutes": 10, "week": sug["week"],
                       "why": "Sunday: fill in the plan's review sheet (most answers are suggested) and pick next week's focus."})
-    return {"steps": steps, "total_due": sum(1 for s in steps if s["due"]),
-            "minutes": sum(s["minutes"] for s in steps if s["due"])}
+    pending = [x for x in steps if x["due"]]
+    return {"steps": steps, "total_due": len(pending), "minutes": sum(x["minutes"] for x in pending),
+            "mix": {k: sum(1 for x in pending if x["kind"] == k) for k in ("review", "new", "play")},
+            "week": {"n": week, "start": info["week_start"], "end": info["week_end"],
+                     "days": schedule.rhythm(con, ws, today, targets)}}
 
 
 @router.get("/activity")

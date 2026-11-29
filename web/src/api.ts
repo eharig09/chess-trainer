@@ -317,6 +317,8 @@ export interface SyncResult {
   added: number; error: string | null; games: PlanGame[]; engine_started: boolean;
   /** A full sweep, and how many games Lichess sent (all of them, for a sweep). */
   full: boolean; checked: number;
+  /** My Lichess puzzle activity imported with the sync. */
+  puzzles?: { added: number; error: string | null };
 }
 
 export interface PlanGame {
@@ -439,11 +441,12 @@ export type TacticsMode = "slow" | "missed" | "allowed" | "motif" | "due" | "gam
 
 export interface Puzzle {
   id: string;
-  game_id: string;
-  ply: number;
+  /** null for library ("lib:") and Lichess ("li:") puzzles: they have no game of mine behind them. */
+  game_id: string | null;
+  ply: number | null;
   fen: string;
   solver: Side;
-  source: "mine" | "opponent" | "quiet";
+  source: "mine" | "opponent" | "quiet" | "library" | "lichess";
   is_tactic: boolean;
   found: boolean;
   line: string[];
@@ -454,10 +457,10 @@ export interface Puzzle {
   mate_in: number | null;
   phase: string;
   piece: string | null;
-  win_best: number;
+  win_best: number | null;
   false_alarm: boolean;
-  played_san: string;
-  played_uci: string;
+  played_san: string | null;
+  played_uci: string | null;
   prev_san: string | null;
   prev_uci: string | null;
   prev_fen: string | null;
@@ -468,12 +471,18 @@ export interface Puzzle {
   game: { date: string; opponent: string; opp_elo: number | null; speed: string; time_control: string;
     my_color: Side; result: string } | null;
   review: { streak: number; due: string } | null;
+  /** Library and Lichess puzzles: where it's from, its rating, and a link to it. */
+  ext?: { origin: "library" | "lichess"; rating: number | null; url: string | null };
 }
 
 export interface MissRate { key: string; label?: string; n: number; missed: number; rate: number | null }
 
 /** One day's tactics added up across sittings: the slow sessions (with the plan sessions earned) or the practice. */
-export interface TacticsDayTotals { sittings: number; seconds: number; attempted: number; solved: number; credit?: number }
+export interface TacticsDayTotals {
+  sittings: number; seconds: number; attempted: number; solved: number; credit?: number;
+  /** Slow days: the day's Lichess puzzles (their time counts toward the credit). */
+  lichess?: { puzzles: number; solved: number; seconds: number; sittings: number };
+}
 
 export interface TacticsSession {
   id: number; mode: string; started_at: string; seconds: number; attempted: number; solved: number; counted: boolean;
@@ -516,9 +525,12 @@ export interface PuzzleAttemptResult {
   line_len: number;
   motif_ok: boolean | null;
   motif_labels: string[];
-  due: string;
+  /** Next review; null when a new library or Lichess puzzle was solved first time (it doesn't come back). */
+  due: string | null;
   streak: number;
   session: TacticsSession | null;
+  /** A library puzzle's first try: my library rating after it. */
+  rating?: { rating: number; change: number } | null;
 }
 
 // ---------------------------------------------------------------- thinking routine & calculation

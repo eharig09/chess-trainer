@@ -19,10 +19,11 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 function describe(r: SyncResult): string {
   const engine = r.engine_started ? (r.added ? "; engine analysis started" : " Engine analysis restarted for positions it hadn't finished.") : "";
   if (r.error) return `${r.full ? "Sweep" : "Sync"} failed: ${r.error}`;
-  if (!r.full) return r.added ? `${plural(r.added, "new game")} imported${engine}.` : "Up to date.";
-  return r.added
+  const pz = r.puzzles?.added ? ` ${plural(r.puzzles.added, "Lichess puzzle")} added to today's tactics.` : "";
+  if (!r.full) return (r.added ? `${plural(r.added, "new game")} imported${engine}.` : pz ? "No new games." : "Up to date.") + pz;
+  return (r.added
     ? `Checked all ${r.checked} games on Lichess: ${plural(r.added, "missing game")} imported${engine}.`
-    : `Checked all ${r.checked} games on Lichess: nothing missing.${engine}`;
+    : `Checked all ${r.checked} games on Lichess: nothing missing.${engine}`) + pz;
 }
 
 export function SyncControl({ last, onSynced, auto = false }: { last: Last; onSynced?: (r: SyncResult) => void; auto?: boolean }) {

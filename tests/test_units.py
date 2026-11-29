@@ -138,12 +138,87 @@ def test_slow_sittings_add_up_across_the_day_and_practice_stays_apart():
             ("due", 2000, 20, 15), ("game", 100, 2, 1)]                        # practice: never a slow session
     con.executemany("INSERT INTO puzzle_sessions (mode, started_at, seconds, attempted, solved) VALUES (?, datetime('now'), ?, ?, ?)", rows)
     today = con.execute("SELECT date('now', 'localtime')").fetchone()[0]
-    assert tactics.day_totals(con) == {"sittings": 3, "seconds": 950, "attempted": 7, "solved": 5, "credit": 1}
+    assert tactics.day_totals(con) == {"sittings": 3, "seconds": 950, "attempted": 7, "solved": 5, "credit": 1,
+                                       "lichess": {"puzzles": 0, "solved": 0, "seconds": 0, "sittings": 0}}
     assert tactics.day_totals(con, slow=False)["attempted"] == 22
     assert tactics.week_sessions(con, today, today) == 1
     assert (tactics.credit(1799, 9), tactics.credit(1800, 0), tactics.credit(10, 25)) == (1, 2, 2)
     (d,) = tactics.recent_days(con)
     assert d["day"] == today and d["slow"]["credit"] == 1 and d["practice"]["modes"] == ["due", "game"]
+
+
+def _lichess_db():
+    con = sqlite3.connect(":memory:")
+    con.execute("""CREATE TABLE puzzle_sessions (id INTEGER PRIMARY KEY, mode TEXT, started_at TEXT, last_at TEXT,
+                   seconds REAL DEFAULT 0, attempted INTEGER DEFAULT 0, solved INTEGER DEFAULT 0)""")
+    con.execute("""CREATE TABLE puzzle_review (puzzle_id TEXT PRIMARY KEY, streak INTEGER NOT NULL DEFAULT 0,
+                   interval_days REAL NOT NULL DEFAULT 0, due TEXT NOT NULL, last_result TEXT, last_ts TEXT)""")
+    return con
+
+
+def _activity(when, pid, win):
+    from datetime import timezone
+    return {"date": int(when.replace(tzinfo=timezone.utc).timestamp() * 1000), "win": win,
+            "puzzle": {"id": pid, "rating": 1800, "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "lastMove": "g7g8",
+                       "solution": ["a1a8"], "themes": ["backRankMate", "mateIn1"]}}
+
+
+def test_lichess_puzzles_are_imported_timed_and_the_misses_come_back_for_review():
+    from datetime import datetime, timedelta
+    from analysis import lichess_puzzles as lp, tactics
+    con = _lichess_db()
+    noon = datetime(2026, 12, 2, 12, 0, 0)
+    # newest first, as Lichess sends them: a sitting of three (90 s and 150 s apart), then one alone an hour later;
+    # and one from before the plan, which is never imported
+    rows = [_activity(noon + timedelta(hours=1), "d", True), _activity(noon + timedelta(seconds=240), "c", True),
+            _activity(noon + timedelta(seconds=90), "b", False), _activity(noon, "a", True),
+            _activity(datetime(2026, 11, 1, 12), "old", False)]
+    calls = []
+
+    def fake_get(url, token):
+        calls.append(url)
+        return rows
+    assert lp.fetch(con, "2026-11-24", None) == {"added": 0, "error": "no Lichess token"}
+    assert lp.fetch(con, "2026-11-24", "tok", get=fake_get) == {"added": 4, "error": None}
+    assert lp.fetch(con, "2026-11-24", "tok", get=fake_get)["added"] == 0      # already there: stops at once
+    timed = lp.timed(con)
+    assert [(r["puzzle_id"], r["seconds"], r["sitting"]) for r in timed] == [
+        ("a", 120, 0), ("b", 90, 0), ("c", 150, 0), ("d", 60, 1)]     # first of a sitting: its median gap
+    day = timed[0]["day"]
+    assert lp.day_totals(con, day) == {"puzzles": 4, "solved": 3, "seconds": 420, "sittings": 2}
+    # the miss is due for review the next day, under its own id
+    assert con.execute("SELECT puzzle_id, due, streak FROM puzzle_review").fetchall() == [("li:b", "2026-12-03", 0)]
+    # Lichess time counts toward the day's slow session (15 minutes); the puzzle count doesn't
+    con.execute("INSERT INTO puzzle_sessions (mode, started_at, seconds, attempted, solved) VALUES ('slow', ?, 500, 2, 2)",
+                (f"{day} 12:00:00",))
+    assert tactics.day_totals(con, day)["credit"] == 1                       # 500 + 420 seconds
+    assert tactics.week_sessions(con, day, day) == 1
+    assert lp.latest(con, "b")["solution"] == "a1a8"
+
+
+def test_endgame_sessions_carry_over_and_count_by_local_day():
+    from datetime import date
+    from analysis import schedule
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE endgame_attempts (id INTEGER PRIMARY KEY, study_id TEXT, mode TEXT, ts TEXT)")
+    con.execute("CREATE TABLE practice_tutorial (topic TEXT PRIMARY KEY, completed_at TEXT)")
+    week = date(2026, 12, 1)                     # a plan week starting on a Tuesday
+    wed, thu, sat = date(2026, 12, 2), date(2026, 12, 3), date(2026, 12, 5)
+    assert schedule.endgame_session(con, week, week) is None              # Tuesday: no endgame day yet
+    s = schedule.endgame_session(con, wed, week)
+    assert (s["focus"], s["carried"], s["done"], s["complete"]) == ("test", False, 0, False)
+    s = schedule.endgame_session(con, thu, week)                          # Wednesday was missed: it carries over
+    assert (s["focus"], s["carried"]) == ("test", True)
+    con.executemany("INSERT INTO endgame_attempts (study_id, mode, ts) VALUES ('x', 'test', ?)",
+                    [("2026-12-03 12:00:00",)] * 3)
+    s = schedule.endgame_session(con, thu, week)
+    assert s["complete"] and s["done"] == 3
+    assert schedule.endgame_session(con, date(2026, 12, 4), week) is None  # caught up on Thursday: nothing Friday
+    s = schedule.endgame_session(con, sat, week)
+    assert s["focus"] == "puzzles" and not s["carried"]
+    con.execute("INSERT INTO practice_tutorial VALUES ('kp', '2026-12-05 12:00:00')")    # a tutorial is a session
+    assert schedule.endgame_session(con, sat, week)["complete"]
+    assert schedule.endgame_days(con, "2026-12-01", "2026-12-07") == {"2026-12-03", "2026-12-05"}
 
 
 def test_repertoire_drill_comes_in_mixed_order_and_changes_branch():
@@ -367,6 +442,7 @@ def test_lichess_sweep_checks_the_whole_history(tmp_path, monkeypatch):
         return Resp("".join(g for g in on_lichess if g.split('UTCTime "')[1][:8] >= cut).encode())
     monkeypatch.setattr(sync_mod.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(sync_mod, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(sync_mod.lichess_puzzles, "fetch", lambda *a, **k: {"added": 0, "error": None})   # its own test
     started = []
     monkeypatch.setattr(engine, "start_job", lambda: started.append(1) or True)
 

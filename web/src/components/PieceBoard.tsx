@@ -156,7 +156,9 @@ export function PieceBoard({
       onMouseDownCapture={onDown} onMouseMove={onOver} onMouseUpCapture={onUp}>
       <Chessboard
         options={{
-          id,
+          // the board looks its squares up with a CSS selector built from the id, so keep it to safe characters
+          // ("li:abc" crashed the page on the first move)
+          id: id.replace(/[^A-Za-z0-9_-]/g, "_"),
           position: fen,
           boardOrientation: shownOrientation,
           showNotation: showNotation && settings.coords,

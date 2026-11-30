@@ -85,7 +85,9 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
     setPuzzle(String(s.puzzle_rating_start)); setRep(s.repertoire); setTargets(initialTargets()); setState({ kind: "idle" });
   };
 
-  const end = /^\d{4}-\d{2}-\d{2}$/.test(start) ? addDays(start, 16 * 7 - 1) : null;
+  // weeks run Monday to Sunday, so the plan ends on the Sunday of its 16th week
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(start)
+    ? addDays(start, 16 * 7 - 1 - (new Date(start + "T12:00:00").getDay() + 6) % 7) : null;
   const startMoved = start !== s.start_date;
   const base = s.baseline ?? {};
 

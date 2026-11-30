@@ -216,18 +216,33 @@ def seed_repertoire(con) -> int:
 
 
 # ---------------------------------------------------------------------------------------- calendar
+# Plan weeks are calendar weeks, Monday to Sunday: Sunday's weekly review closes a week and Monday opens the next.
+# Week 1 runs from the start date to the first Sunday (a short week when the plan starts mid-week).
+def _anchor(start: date) -> date:
+    return start - timedelta(days=start.weekday())     # the Monday of the start date's week
+
+
+def plan_end(start: date) -> date:
+    return _anchor(start) + timedelta(days=WEEKS * 7 - 1)
+
+
+def week_of(start: date, day: date) -> int:
+    """The plan week containing `day`, clamped to 1..WEEKS."""
+    return max(1, min(WEEKS, (day - _anchor(start)).days // 7 + 1))
+
+
 def week_info(start: date, today: date) -> dict:
     days = (today - start).days
-    week = max(1, min(WEEKS, days // 7 + 1)) if days >= 0 else 0
-    ws = start + timedelta(days=(week - 1) * 7) if week else start
+    week = week_of(start, today) if days >= 0 else 0
+    a, b = week_range(start, week or 1)
     phase = next((p for p in PHASES if p["weeks"][0] <= week <= p["weeks"][1]), PHASES[0])
-    return {"week": week, "day": days + 1, "week_start": ws.isoformat(), "week_end": (ws + timedelta(days=6)).isoformat(),
-            "phase": phase["n"], "finished": days >= WEEKS * 7, "not_started": days < 0}
+    return {"week": week, "day": days + 1, "week_start": a, "week_end": b,
+            "phase": phase["n"], "finished": today > plan_end(start), "not_started": days < 0}
 
 
 def week_range(start: date, week: int) -> tuple[str, str]:
-    ws = start + timedelta(days=(week - 1) * 7)
-    return ws.isoformat(), (ws + timedelta(days=6)).isoformat()
+    monday = _anchor(start) + timedelta(days=(week - 1) * 7)
+    return max(monday, start).isoformat(), (monday + timedelta(days=6)).isoformat()
 
 
 def phase_of(week: int) -> dict:
@@ -353,4 +368,4 @@ def measures(con, where: str, params: list) -> dict:
 def current_week(con) -> int:
     """The plan week that contains today (1..WEEKS)."""
     start = date.fromisoformat(ensure_initialized(con)["start_date"])
-    return max(1, min(WEEKS, (date.today() - start).days // 7 + 1))
+    return week_of(start, date.today())

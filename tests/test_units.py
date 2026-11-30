@@ -196,6 +196,26 @@ def test_lichess_puzzles_are_imported_timed_and_the_misses_come_back_for_review(
     assert lp.latest(con, "b")["solution"] == "a1a8"
 
 
+def test_plan_weeks_run_monday_to_sunday_with_a_short_first_week():
+    from datetime import date
+    from analysis import plan, schedule
+    start = date(2026, 11, 24)                   # a Tuesday
+    assert plan.week_range(start, 1) == ("2026-11-24", "2026-11-29")
+    assert plan.week_range(start, 2) == ("2026-11-30", "2026-12-06")
+    sun, mon = plan.week_info(start, date(2026, 11, 29)), plan.week_info(start, date(2026, 11, 30))
+    assert (sun["week"], mon["week"], mon["week_start"], mon["week_end"], mon["day"]) == (1, 2, "2026-11-30", "2026-12-06", 7)
+    assert plan.plan_end(start) == date(2027, 3, 14)
+    assert not plan.week_info(start, date(2027, 3, 14))["finished"] and plan.week_info(start, date(2027, 3, 15))["finished"]
+    assert plan.week_info(start, date(2026, 11, 23))["not_started"]
+    assert plan.week_range(date(2026, 11, 30), 1) == ("2026-11-30", "2026-12-06")    # a Monday start: full weeks
+    con = sqlite3.connect(":memory:")
+    for t in ("endgame_attempts (study_id TEXT, mode TEXT, ts TEXT)", "practice_tutorial (topic TEXT, completed_at TEXT)",
+              "games (id TEXT, date TEXT, speed TEXT, time_control TEXT, base_seconds INT, increment INT)"):
+        con.execute(f"CREATE TABLE {t}")
+    days = schedule.rhythm(con, start, date(2026, 11, 26), {})
+    assert [d["date"] for d in (days[0], days[-1])] == ["2026-11-24", "2026-11-29"] and len(days) == 6
+
+
 def test_endgame_sessions_carry_over_and_count_by_local_day():
     from datetime import date
     from analysis import schedule

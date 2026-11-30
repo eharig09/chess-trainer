@@ -16,8 +16,8 @@ On set days (weekday numbers, Monday = 0)
   games     GAME_DAYS: a serious game (15+10 or slower) while the week's target isn't met.
   calc      CALC_DAYS, when the phase has a calculation target; master game on MASTER_DAY when it has one.
 
-Each step says whether it is review, new material, or play. The plan week starts on the plan's start date (a
-Tuesday), so "this week" here is the plan week, not the calendar week.
+Each step says whether it is review, new material, or play. Plan weeks are calendar weeks, Monday to Sunday;
+week 1 starts on the plan's start date, so it can be short (see plan.week_info).
 """
 from __future__ import annotations
 
@@ -182,7 +182,8 @@ def endgame_items(con, focus: str | None, phase: dict | None = None) -> list[dic
 def opening_session(con, today: date, week_start: date, week: int) -> dict | None:
     """Saturday's opening study, carried over to the rest of the plan week until it's done."""
     a, t = week_start.isoformat(), today.isoformat()
-    study_day = next((d for d in _days(week_start, week_start + timedelta(days=6)) if d.weekday() == OPENING_DAY), None)
+    sunday = week_start + timedelta(days=6 - week_start.weekday())
+    study_day = next((d for d in _days(week_start, sunday) if d.weekday() == OPENING_DAY), None)
     if not study_day or today < study_day:
         return None
     done_days = opening_days(con, study_day.isoformat(), t)
@@ -201,14 +202,16 @@ def opening_session(con, today: date, week_start: date, week: int) -> dict | Non
 
 # ---------------------------------------------------------------------------------------- the week at a glance
 def rhythm(con, week_start: date, today: date, targets: dict) -> list[dict]:
-    """The seven days of this plan week: what each one holds, and for days gone by, whether it happened."""
-    a, b = week_start.isoformat(), (week_start + timedelta(days=6)).isoformat()
+    """The days of this plan week, Monday to Sunday (week 1 starts on the plan's start date): what each one holds,
+    and for days gone by, whether it happened."""
+    sunday = week_start + timedelta(days=6 - week_start.weekday())
+    a, b = week_start.isoformat(), sunday.isoformat()
     eg = endgame_days(con, a, b)
     op = opening_days(con, a, b)
     from analysis.common import SERIOUS_SQL
     games = {r[0] for r in con.execute(f"SELECT DISTINCT g.date FROM games g WHERE g.date BETWEEN ? AND ? AND {SERIOUS_SQL}", (a, b))}
     out = []
-    for d in _days(week_start, week_start + timedelta(days=6)):
+    for d in _days(week_start, sunday):
         ds, wd = d.isoformat(), d.weekday()
         blocks = [{"key": "tactics", "label": "Tactics: review + new", "kind": "mix", "done": None}]
         if wd in ENDGAME_DAYS:

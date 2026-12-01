@@ -50,7 +50,7 @@ def sync(con, start_engine: bool = True, full: bool = False) -> dict:
     url = f"https://lichess.org/api/games/user/{USERNAME}?clocks=true&opening=false"
     if since:
         url += f"&since={since}"
-    headers = {"Accept": "application/x-chess-pgn", "User-Agent": "chess-trainer-local"}
+    headers = {"Accept": "application/x-chess-pgn", "User-Agent": "chess-lab-local"}
     if tok := explorer.token():
         headers["Authorization"] = f"Bearer {tok}"
     try:

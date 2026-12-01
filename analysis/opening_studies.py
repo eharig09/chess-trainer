@@ -332,7 +332,7 @@ def fetch_lichess(url: str, token: str | None = None) -> str:
     if not m:
         raise ValueError("That isn't a Lichess study link (lichess.org/study/…).")
     api = f"https://lichess.org/api/study/{m.group(1)}" + (f"/{m.group(2)}" if m.group(2) else "") + ".pgn"
-    headers = {"Accept": "application/x-chess-pgn", "User-Agent": "chess-trainer-local"}
+    headers = {"Accept": "application/x-chess-pgn", "User-Agent": "chess-lab-local"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:

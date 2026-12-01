@@ -1,4 +1,6 @@
-# Chess Trainer
+# Chess Lab
+
+<img src="packaging/logo.png" alt="Chess Lab logo" width="96">
 
 A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](PLAN.md) for the roadmap.
 
@@ -11,6 +13,7 @@ A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](
 | `data/ref/openings/` | Lichess chess-openings dataset (CC0) used for opening names |
 | `server/` | FastAPI API (`main.py`, `openings_api.py`, `endgames_api.py`, `plan_api.py`, `review_api.py`, `tactics_api.py`, `drills_api.py`, `lines_api.py`, `themes_api.py`, `repertoire_api.py`) + shared game filter (`filters.py`) |
 | `web/` | React + Vite front end |
+| `chess_lab.py`, `packaging/` | Desktop app: launcher, icon, PyInstaller spec, build script |
 | `engines/stockfish.exe` | Stockfish 19 (not committed) |
 
 ## First-time setup
@@ -63,6 +66,23 @@ cd web; npm run build; cd ..
 # Front-end development with hot reload → http://localhost:5173 (proxies /api to :8000)
 cd web; npm run dev
 ```
+
+## Desktop app (Chess Lab.exe)
+Double-click **Chess Lab** on the Desktop or in the Start menu. It starts the server and opens the app in its own
+window (Edge WebView2); closing the window stops it. It uses this project folder's data (database, Stockfish,
+`.env`, backups) through `dist\Chess Lab\home.txt`, so it and the source runs share one database.
+```powershell
+# Build (or rebuild after changing the code): web UI + dist\Chess Lab\Chess Lab.exe + Desktop/Start menu shortcuts
+powershell -ExecutionPolicy Bypass -File packaginguild.ps1
+
+# Run the desktop app from source instead
+.venv\Scripts\python chess_lab.py
+
+# The command-line tools, run through the packaged app
+& "dist\Chess Lab\Chess Lab.exe" --run-module analysis.sync     # output goes to logs\sync.log
+```
+The app serves on http://127.0.0.1:8765 (set `CHESS_LAB_PORT` to change it); opening it again while it's running
+opens a second window. Its errors go to `logs\chess-lab.log`. `CHESS_LAB_HOME` points it at another data folder.
 
 ## Optional: compare with players at your rating
 The Lichess Opening Explorer requires a (free) personal API token. Create one at

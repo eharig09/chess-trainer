@@ -33,7 +33,7 @@ def probe(con, board: chess.Board) -> dict | None:
     if time.time() < _cooldown_until:
         return None
     url = "https://tablebase.lichess.ovh/standard?" + urllib.parse.urlencode({"fen": board.fen()})
-    req = urllib.request.Request(url, headers={"User-Agent": "chess-trainer-local"})
+    req = urllib.request.Request(url, headers={"User-Agent": "chess-lab-local"})
     for attempt in range(2):
         try:
             with urllib.request.urlopen(req, timeout=10) as r:

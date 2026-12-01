@@ -1,4 +1,4 @@
-# Personal Chess Trainer — Development Plan
+# Chess Lab — Development Plan
 
 Goal: a personal training app built from my own Lichess games (`eharig09`) that targets four areas:
 **openings, tactics, endgames, and square identification**.

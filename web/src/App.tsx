@@ -96,7 +96,7 @@ export default function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  useEffect(() => { document.title = `${TITLES[route]} · Chess Trainer`; }, [route]);
+  useEffect(() => { document.title = `${TITLES[route]} · Chess Lab`; }, [route]);
   const { meta, offline } = useMeta();
   const badges = useBadges(route);
   // remembered; the first time, laptops start collapsed so the board gets the room
@@ -121,7 +121,7 @@ export default function App() {
       <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
         <nav className="nav">
           <div className="brand-row">
-            <div className="brand"><span className="brand-mark" aria-hidden>♞</span><span className="nav-text">Chess Trainer</span></div>
+            <div className="brand"><img className="brand-mark" src="/logo.png" alt="" aria-hidden /><span className="nav-text">Chess Lab</span></div>
             <button className="nav-toggle" onClick={() => setCollapsed(!collapsed)}
               title={collapsed ? "Show the sidebar" : "Collapse the sidebar (more room for the board)"}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>

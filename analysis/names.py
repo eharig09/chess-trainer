@@ -8,9 +8,9 @@ import csv
 
 import chess
 
-from analysis.common import DATA_DIR, connect
+from analysis.common import BUNDLE, connect
 
-OPENINGS_DIR = DATA_DIR / "ref" / "openings"
+OPENINGS_DIR = BUNDLE / "data" / "ref" / "openings"
 NAME_DEPTH = 40  # plies scanned per game
 
 

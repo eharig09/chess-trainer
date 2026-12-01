@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from analysis import explorer
-from analysis.common import ROOT
+from analysis.common import APP_NAME, BUNDLE, ROOT
 from analysis.engine import close_live_engine, status as engine_status
 from server.cache import cached
 from server.deps import db
@@ -44,7 +44,7 @@ async def lifespan(_app: FastAPI):
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs
 
 
-app = FastAPI(title="Chess Trainer", lifespan=lifespan)
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.include_router(repertoire_router)
 app.include_router(openings_router)
 app.include_router(endgames_router)
@@ -200,6 +200,6 @@ def client_error(e: ClientError):
 
 
 # ---------------------------------------------------------------- production build of the web app
-_dist = ROOT / "web" / "dist"
+_dist = BUNDLE / "web" / "dist"
 if _dist.exists():
     app.mount("/", StaticFiles(directory=_dist, html=True), name="web")

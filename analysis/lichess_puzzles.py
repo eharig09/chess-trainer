@@ -56,7 +56,7 @@ def _ts(ms: int) -> str:
 
 def _get(url: str, token: str) -> list[dict]:
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/x-ndjson",
-                                               "User-Agent": "chess-trainer-local"})
+                                               "User-Agent": "chess-lab-local"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return [json.loads(line) for line in r.read().decode("utf-8").splitlines() if line.strip()]
 

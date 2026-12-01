@@ -51,7 +51,7 @@ def lookup(con, board: chess.Board, speeds=SPEEDS, ratings=RATINGS) -> dict | No
         "ratings": ",".join(map(str, ratings)), "moves": 12, "topGames": 0, "recentGames": 0,
     })
     req = urllib.request.Request(f"https://explorer.lichess.ovh/lichess?{q}",
-                                 headers={"Authorization": f"Bearer {tok}", "User-Agent": "chess-trainer-local"})
+                                 headers={"Authorization": f"Bearer {tok}", "User-Agent": "chess-lab-local"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             data = json.loads(r.read())

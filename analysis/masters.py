@@ -25,7 +25,7 @@ def _get(url: str) -> bytes | None:
     tok = token()
     if not tok:
         return None
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {tok}", "User-Agent": "chess-trainer-local"})
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {tok}", "User-Agent": "chess-lab-local"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             return r.read()

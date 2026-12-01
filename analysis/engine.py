@@ -22,7 +22,7 @@ import time
 import chess
 import chess.engine
 
-from analysis.common import DATA_DIR, ROOT, STOCKFISH, connect
+from analysis.common import DATA_DIR, FROZEN, ROOT, STOCKFISH, connect
 
 
 def pending_positions(con) -> list[str]:
@@ -200,9 +200,12 @@ def start_job(workers: int = 3) -> bool:
     """Start the batch analysis in the background unless one is already running."""
     if job_running():
         return False
+    (ROOT / "logs").mkdir(exist_ok=True)
     log = open(ROOT / "logs" / "engine.log", "a", encoding="utf-8")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen([sys.executable, "-u", "-m", "analysis.engine", "--workers", str(workers)],
+    # the packaged app has no "python -m": Chess Lab.exe runs a module itself (see chess_lab.py)
+    cmd = [sys.executable, "--run-module"] if FROZEN else [sys.executable, "-u", "-m"]
+    subprocess.Popen(cmd + ["analysis.engine", "--workers", str(workers)],
                      cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
     return True
 

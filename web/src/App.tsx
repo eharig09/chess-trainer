@@ -8,6 +8,7 @@ import { PlanHub } from "./features/plan/PlanHub";
 import { RatingChart, type RatingPoint } from "./components/RatingChart";
 import { InlineLoading, PageLoading } from "./components/Loading";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import logoUrl from "./assets/logo.png";   // hashed file name: a new logo is never shown stale from a cache
 
 // every page except the home page loads its code on first visit
 const Endgames = lazy(() => import("./features/endgames/Endgames").then((m) => ({ default: m.Endgames })));
@@ -121,7 +122,7 @@ export default function App() {
       <div className={`shell${collapsed ? " nav-collapsed" : ""}`}>
         <nav className="nav">
           <div className="brand-row">
-            <div className="brand"><img className="brand-mark" src="/logo.png" alt="" aria-hidden /><span className="nav-text">Chess Lab</span></div>
+            <div className="brand"><img className="brand-mark" src={logoUrl} alt="" aria-hidden /><span className="nav-text">Chess <span className="brand-lab">Lab</span></span></div>
             <button className="nav-toggle" onClick={() => setCollapsed(!collapsed)}
               title={collapsed ? "Show the sidebar" : "Collapse the sidebar (more room for the board)"}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>

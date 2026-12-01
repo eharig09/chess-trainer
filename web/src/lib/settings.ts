@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 export type Theme = "system" | "light" | "dark";
-export type BoardTheme = "wood" | "blue" | "green" | "slate" | "indigo";
+export type BoardTheme = "lab" | "wood" | "blue" | "green" | "slate" | "indigo";
 export type Animation = "off" | "fast" | "normal" | "slow";
 
 export interface Settings {
@@ -13,9 +13,10 @@ export interface Settings {
   animation: Animation;
 }
 
-export const DEFAULTS: Settings = { theme: "system", board: "wood", coords: true, animation: "fast" };
+export const DEFAULTS: Settings = { theme: "system", board: "lab", coords: true, animation: "fast" };
 export const ANIMATION_MS: Record<Animation, number> = { off: 0, fast: 150, normal: 250, slow: 400 };
 export const BOARD_THEMES: { id: BoardTheme; label: string; light: string; dark: string }[] = [
+  { id: "lab", label: "Lab", light: "#c8d3e2", dark: "#5d7896" },
   { id: "wood", label: "Wood", light: "#ecdcc0", dark: "#b08a64" },
   { id: "blue", label: "Blue", light: "#dee3e6", dark: "#8ca2ad" },
   { id: "green", label: "Green", light: "#eeeed2", dark: "#769656" },
@@ -37,7 +38,7 @@ export function loadSettings(): Settings {
 export function applySettings(s: Settings = loadSettings()) {
   const root = document.documentElement;
   if (s.theme === "system") delete root.dataset.theme; else root.dataset.theme = s.theme;
-  if (s.board === "wood") delete root.dataset.board; else root.dataset.board = s.board;
+  if (s.board === "lab") delete root.dataset.board; else root.dataset.board = s.board;
 }
 
 export function saveSettings(patch: Partial<Settings>) {

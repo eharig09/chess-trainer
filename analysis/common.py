@@ -17,19 +17,20 @@ BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 
 def _home() -> Path:
     """Where my data lives (data/, engines/stockfish.exe, logs/, .env). From source: the project folder. The packaged
-    app uses CHESS_LAB_HOME if set, else the folder named in home.txt beside the exe (the build writes the project
-    folder there, so the app and the source share one database), else %LOCALAPPDATA%\\Chess Lab."""
+    app uses CHESS_LAB_HOME if set, else a home.txt beside the exe (an override), else the home.txt built into the
+    exe (the project folder it was built from, so the exe works wherever it's copied and shares the source's
+    database), else %LOCALAPPDATA%\\Chess Lab."""
     if not FROZEN:
         return Path(__file__).resolve().parent.parent
     if os.environ.get("CHESS_LAB_HOME"):
         return Path(os.environ["CHESS_LAB_HOME"])
-    marker = Path(sys.executable).with_name("home.txt")
-    try:
-        home = Path(marker.read_text(encoding="utf-8-sig").strip())
-        if home.is_dir():
-            return home
-    except OSError:
-        pass
+    for marker in (Path(sys.executable).with_name("home.txt"), BUNDLE / "home.txt"):
+        try:
+            home = Path(marker.read_text(encoding="utf-8-sig").strip())
+            if home.is_dir():
+                return home
+        except OSError:
+            pass
     return Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP_NAME
 
 

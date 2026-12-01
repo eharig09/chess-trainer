@@ -1,0 +1,70 @@
+/* ======================================================================
+   The Chess Lab look, from the logo (a neon-blue knight in a lab flask,
+   standing on a glowing board): a blue aura and faint grid behind the
+   page, a glowing wordmark, and a soft neon edge on what's active or
+   primary. Loaded last; only colours, shadows and backgrounds, never
+   layout. The glow tokens (tokens.css) are near zero in the light theme.
+   ====================================================================== */
+
+/* ---------- page backdrop */
+body { background: var(--aura), var(--bg); background-attachment: fixed; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px;
+  -webkit-mask-image: radial-gradient(ellipse 90% 70% at 30% 0%, #000 0%, transparent 75%);
+  mask-image: radial-gradient(ellipse 90% 70% at 30% 0%, #000 0%, transparent 75%);
+}
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+
+/* ---------- sidebar */
+.nav {
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+.brand-mark { box-shadow: var(--glow-sm); }
+.brand-lab { color: var(--accent-text); text-shadow: var(--glow-text); }
+
+.nav a[aria-current="page"] { box-shadow: var(--edge); }
+.nav a[aria-current="page"]::before {     /* neon bar at the sidebar's edge */
+  content: ""; position: absolute; left: -0.65rem; top: 22%; bottom: 22%; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--accent); box-shadow: var(--glow-sm);
+}
+.nav-collapsed .nav a[aria-current="page"]::before { left: -0.5rem; }
+.nav a[aria-current="page"] .nav-icon { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.nav-badge { background: var(--accent-grad); box-shadow: var(--glow-sm); }
+@media (max-width: 900px) {
+  .nav a[aria-current="page"]::before { left: 22%; right: 22%; top: auto; bottom: -0.4rem; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+}
+
+/* ---------- buttons and controls */
+button.primary, a.button.primary {
+  background: var(--accent-grad); border-color: transparent; box-shadow: var(--glow-sm);
+}
+button.primary:hover:not(:disabled), a.button.primary:hover {
+  background: var(--accent-grad); border-color: transparent; box-shadow: var(--glow); filter: brightness(1.1);
+}
+:where(button[aria-pressed="true"]) { box-shadow: var(--glow-sm); }
+.seg > button[aria-pressed="true"], .tabs > button[aria-selected="true"],
+.seg > button[aria-pressed="true"]:hover, .tabs > button[aria-selected="true"]:hover {
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--accent-line), var(--edge);
+}
+:where(input:not([type]), input[type="text"], input[type="number"], input[type="date"], input[type="search"], select, textarea):focus {
+  box-shadow: var(--ring), var(--glow-sm);
+}
+
+/* ---------- surfaces */
+.card, .tile { box-shadow: var(--shadow), var(--edge); }
+.card.feature { box-shadow: var(--shadow), var(--glow); }
+.due-today a.has { box-shadow: var(--edge); }
+.due-today a.has:hover, .due-today a:hover { box-shadow: var(--glow); }
+.eyebrow { letter-spacing: 0.12em; text-shadow: var(--glow-text); }
+.hint { box-shadow: inset 3px 0 0 var(--accent), -2px 0 12px -4px color-mix(in srgb, var(--accent) 50%, transparent); border-left-color: transparent; }
+
+/* ---------- progress: lit like the flask's rim */
+.progress div, .progress span { background: var(--accent-grad); box-shadow: var(--glow-sm); }
+.wk.now { background: var(--accent-grad); box-shadow: var(--glow-sm); }
+
+/* ---------- boards: framed in a faint neon edge, like the board in the logo */
+.piece-board > div:first-child, .board { box-shadow: var(--shadow), var(--glow); }

@@ -68,21 +68,27 @@ cd web; npm run dev
 ```
 
 ## Desktop app (Chess Lab.exe)
-Double-click **Chess Lab** on the Desktop or in the Start menu. It starts the server and opens the app in its own
-window (Edge WebView2); closing the window stops it. It uses this project folder's data (database, Stockfish,
-`.env`, backups) through `dist\Chess Lab\home.txt`, so it and the source runs share one database.
+`dist\Chess Lab.exe` is one self-contained file: copy it anywhere (the Desktop, say) and double-click it. It starts
+the server and opens the app in its own window (Edge WebView2); closing the window stops it. Wherever it is, it uses
+this project folder's data (database, Stockfish, `.env`, backups), whose path is built into the exe, so it and the
+source runs share one database.
 ```powershell
-# Build (or rebuild after changing the code): web UI + dist\Chess Lab\Chess Lab.exe + Desktop/Start menu shortcuts
-powershell -ExecutionPolicy Bypass -File packaginguild.ps1
+# Build (or rebuild after changing the code). Close Chess Lab first. Builds the web UI and dist\Chess Lab.exe,
+# replaces a Chess Lab.exe on the Desktop with the new build (or makes a Desktop shortcut), adds a Start menu shortcut
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+
+# New logo: regenerate every icon from it, then rebuild
+.venv\Scripts\python packaging\make_icons.py "path\to\logo.png"
 
 # Run the desktop app from source instead
 .venv\Scripts\python chess_lab.py
 
 # The command-line tools, run through the packaged app
-& "dist\Chess Lab\Chess Lab.exe" --run-module analysis.sync     # output goes to logs\sync.log
+& "dist\Chess Lab.exe" --run-module analysis.sync     # output goes to logs\sync.log
 ```
 The app serves on http://127.0.0.1:8765 (set `CHESS_LAB_PORT` to change it); opening it again while it's running
-opens a second window. Its errors go to `logs\chess-lab.log`. `CHESS_LAB_HOME` points it at another data folder.
+opens a second window. Its errors go to `logs\chess-lab.log`. `CHESS_LAB_HOME`, or a `home.txt` beside the exe
+holding a folder path, points it at another data folder.
 
 ## Optional: compare with players at your rating
 The Lichess Opening Explorer requires a (free) personal API token. Create one at

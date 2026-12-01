@@ -4,7 +4,7 @@
 
 Crops to the logo (the empty black margin would make it tiny at taskbar sizes), rounds the corners and writes:
 packaging/logo.png (1024 px), packaging/chess_lab.ico (exe and window icon, 16-256 px),
-web/public/logo.png (sidebar) and web/public/favicon.png. Rebuild the exe afterwards (packaging\\build.ps1).
+web/src/assets/logo.png (sidebar) and web/src/assets/favicon.png. Rebuild the exe afterwards (packaging\\build.ps1).
 """
 from __future__ import annotations
 
@@ -36,9 +36,10 @@ def main() -> None:
 
     tile.save(HERE / "logo.png", optimize=True)
     tile.save(HERE / "chess_lab.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-    (ROOT / "web" / "public").mkdir(parents=True, exist_ok=True)
-    tile.resize((256, 256), Image.LANCZOS).save(ROOT / "web" / "public" / "logo.png", optimize=True)
-    tile.resize((64, 64), Image.LANCZOS).save(ROOT / "web" / "public" / "favicon.png", optimize=True)
+    web = ROOT / "web" / "src" / "assets"     # imported by the app, so Vite hashes the names (no stale caches)
+    web.mkdir(parents=True, exist_ok=True)
+    tile.resize((256, 256), Image.LANCZOS).save(web / "logo.png", optimize=True)
+    tile.resize((64, 64), Image.LANCZOS).save(web / "favicon.png", optimize=True)
     print(f"logo area {lit}, cropped to {box}")
 
 

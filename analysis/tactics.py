@@ -331,10 +331,11 @@ def report(con, where: str = "1=1", params: tuple = ()) -> dict:
 
 
 def credit(seconds: float, attempted: int) -> int:
-    """Slow sessions earned by a day's slow work: it adds up across the day's sittings, and every 15 minutes or
-    every ten puzzles of it is one session. `seconds` includes the day's Lichess puzzle time; `attempted` counts
-    only the app's slow puzzles."""
-    return max(int(seconds // SESSION_MIN_SECONDS), attempted // SESSION_MIN_PUZZLES)
+    """The slow session a day's slow work earns (0 or 1): it adds up across the day's sittings, and 15 minutes or ten
+    puzzles of it is the day's session. A day counts once, however long it runs (decided 2026-12-01: the weekly
+    target is days of slow tactics, so one long day can't fill the week). `seconds` includes the day's Lichess
+    puzzle time; `attempted` counts only the app's slow puzzles."""
+    return int(seconds >= SESSION_MIN_SECONDS or attempted >= SESSION_MIN_PUZZLES)
 
 
 def day_totals(con, day: str | None = None, slow: bool = True) -> dict:

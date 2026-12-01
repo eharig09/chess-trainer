@@ -692,8 +692,11 @@ export const api = {
   repGames: (limit = 15) => get<RepGame[]>(`/api/repertoire/games?limit=${limit}`),
   repMoments: (color: Side) => get<{ lines: Record<string, RepMoment[]>; pending: number }>(`/api/repertoire/moments?color=${color}`),
   repGaps: (color: Side) => get<{ gaps: RepGap[]; my_games: number; club_missing: number }>(`/api/repertoire/gaps?color=${color}`),
-  repDrillNext: (color: Side, after?: number, any = false) =>
-    get<{ line: RepertoireItem | null; due: number }>(`/api/repertoire/drill/next?color=${color}${after ? `&after=${after}` : ""}${any ? "&any=true" : ""}`),
+  /** `due`: this colour's part of today's share (`cap` lines a day); `waiting`: due lines held over for a later day,
+   *  which `extra` drills anyway. */
+  repDrillNext: (color: Side, after?: number, any = false, extra = false) =>
+    get<{ line: RepertoireItem | null; due: number; waiting: number; cap: number }>(
+      `/api/repertoire/drill/next?color=${color}${after ? `&after=${after}` : ""}${any ? "&any=true" : ""}${extra ? "&extra=true" : ""}`),
   repDrillDone: (repId: number, ok: boolean, practice = false) =>
     send<{ streak: number; due: string | null; practice: boolean }>("POST", `/api/repertoire/drill/${repId}`, { ok, practice }),
   analyse: (fen: string) => send<{ lines: AnalysisLine[] }>("POST", "/api/lines/analyse", { fen }),
@@ -714,7 +717,7 @@ export const api = {
     first_uci: string | null; seconds: number; line_text: string | null; motif_guess: string | null; hints: number }) =>
     send<PuzzleAttemptResult>("POST", `/api/tactics/puzzle/${id}/attempt`, a),
   plan: () => get<PlanOverview>("/api/plan"),
-  planQueue: () => get<{ tactics: number; library?: number; endgames: number; journal: number; repertoire: Record<Side, number>;
+  planQueue: () => get<{ tactics: number; library?: number; endgames: number; journal: number; repertoire: Record<Side, number>; repertoire_waiting?: number;
     unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[]; history: number }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
   activity: () => get<Activity>("/api/activity"),

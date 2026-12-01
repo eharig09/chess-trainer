@@ -460,9 +460,10 @@ function streaks(log: LogItem[]) {
   return { cur, best };
 }
 
-/** Slow sessions earned by a day's slow work: every N minutes or N puzzles of it (the server's rule, mirrored). */
+/** The slow session a day's slow work earns, 0 or 1: N minutes or N puzzles of it (the server's rule, mirrored).
+ *  A day counts once toward the weekly target, however long it runs. */
 function earned(secs: number, n: number, rule: { minutes: number; puzzles: number }) {
-  return Math.max(Math.floor(secs / (rule.minutes * 60)), Math.floor(n / rule.puzzles));
+  return secs >= rule.minutes * 60 || n >= rule.puzzles ? 1 : 0;
 }
 
 /** Today's progress, added up across sittings. Slow work: toward the next plan session (every N minutes or N puzzles
@@ -486,15 +487,15 @@ function SessionProgress({ day, slow, live, rule, log }: {
   const li = day?.lichess;
   const all = secs + (li?.seconds ?? 0);       // Lichess puzzle time counts toward the session (its count doesn't)
   const got = earned(all, n, rule);
-  const tGoal = (got + 1) * rule.minutes * 60, nGoal = (got + 1) * rule.puzzles;
+  const tGoal = rule.minutes * 60, nGoal = rule.puzzles;
   return (
     <div className="sess-progress" aria-label="Today's slow tactics">
-      <div className="sp-item" title={`Today's slow sessions add up: every ${rule.minutes} minutes is a session for your plan`}>
+      <div className="sp-item" title={`Today's slow sittings add up: ${rule.minutes} minutes makes today's session for your plan`}>
         <span className="sp-label">Today</span>
         <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * all) / tGoal)}%` }} /></span>
         <span className="sp-num num">{mmss(all)} <span className="muted">/ {mmss(tGoal)}</span></span>
       </div>
-      <div className="sp-item" title={`Today's slow sessions add up: every ${rule.puzzles} puzzles is a session for your plan`}>
+      <div className="sp-item" title={`Today's slow sittings add up: ${rule.puzzles} puzzles makes today's session for your plan`}>
         <span className="sp-label">Puzzles</span>
         <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * n) / nGoal)}%` }} /></span>
         <span className="sp-num num">{n} <span className="muted">/ {nGoal}</span>{day ? <span className="muted"> · {day.solved} right</span> : null}</span>
@@ -502,7 +503,8 @@ function SessionProgress({ day, slow, live, rule, log }: {
       {li && li.puzzles > 0 && <span className="small muted" title="Timed from when you finished each one on Lichess">
         incl. {li.puzzles} Lichess puzzle{li.puzzles === 1 ? "" : "s"} ({mmss(li.seconds)})</span>}
       {streak}
-      {got > 0 && <span className="badge good">✓ {got} session{got === 1 ? "" : "s"} today for this week's plan</span>}
+      {got > 0 && <span className="badge good" title="A day counts once toward the weekly target; keep going for the practice">
+        ✓ today counts for this week's plan</span>}
     </div>
   );
 }
@@ -525,7 +527,7 @@ function SessionSummary({ title, log, stats, day, slow, rule, unannounced, onExi
       ? `Today's ${day.sittings} slow sittings add up to ${mmss(day.seconds)} and ${plural(day.attempted, "puzzle")}: `
       : `Today's slow work: ${mmss(day.seconds)} and ${plural(day.attempted, "puzzle")}: `;
   const creditLine = !slow ? "" : counted
-    ? `${plural(got, "session")} toward this week's tactics target.`
+    ? "today counts as one session toward this week's tactics target (a day counts once)."
     : `it counts once the day reaches ${rule.minutes} minutes or ${rule.puzzles} puzzles.`;
   const tactics = log.filter((x) => x.isTactic && x.decision);
   const quiet = log.filter((x) => !x.isTactic && x.decision);

@@ -345,7 +345,7 @@ function stepDue(s: Step): string {
   switch (s.key) {
     case "puzzles": return `${s.due} due today${s.waiting && s.waiting > s.due ? ` (${s.waiting - s.due} more wait for tomorrow: ${s.cap} a day)` : ""}`;
     case "journal": return `${s.due} card${s.due === 1 ? "" : "s"} due`;
-    case "repertoire": return `${s.due} line${s.due === 1 ? "" : "s"} due (${s.color})`;
+    case "repertoire": return `${s.due} line${s.due === 1 ? "" : "s"} due${s.color ? ` (${s.color})` : ""}${s.waiting ? ` (${s.waiting} more wait for the next days: ${s.cap} a day)` : ""}`;
     case "endgames": return `${s.due} to review`;
     case "themes": return `${s.due} theme${s.due === 1 ? "" : "s"} to review`;
     case "slow": return `${s.due} more new puzzle${s.due === 1 ? "" : "s"} today, or 15 minutes`;

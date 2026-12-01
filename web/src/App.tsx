@@ -7,6 +7,7 @@ import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
 import { PlanHub } from "./features/plan/PlanHub";
 import { RatingChart, type RatingPoint } from "./components/RatingChart";
 import { InlineLoading, PageLoading } from "./components/Loading";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 // every page except the home page loads its code on first visit
 const Endgames = lazy(() => import("./features/endgames/Endgames").then((m) => ({ default: m.Endgames })));
@@ -155,6 +156,7 @@ export default function App() {
         {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
         {tip && <div className="nav-tip" role="tooltip" style={{ top: tip.y }}>{tip.label}</div>}
         <main>
+          <ErrorBoundary resetKey={route}>
           <Suspense fallback={<PageLoading />}>
           {route === "plan" && <PlanHub />}
           {route === "games" && <GamesRoute />}
@@ -173,6 +175,7 @@ export default function App() {
           {route === "warmup" && <Warmup />}
           {route === "history" && <ChessHistory />}
           </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </FilterProvider>

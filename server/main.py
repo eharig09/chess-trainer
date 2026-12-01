@@ -176,6 +176,29 @@ def square_stats(mode: str | None = None, orientation: str | None = None, days: 
     return {"squares": {r["target"]: dict(r) for r in squares}, "sessions": [dict(r) for r in sessions]}
 
 
+# ---------------------------------------------------------------- page crashes
+class ClientError(BaseModel):
+    message: str = Field(max_length=2000)
+    stack: str | None = Field(default=None, max_length=8000)
+    component: str | None = Field(default=None, max_length=8000)
+    url: str = Field(max_length=500)
+
+
+CLIENT_ERROR_LOG = ROOT / "logs" / "client-errors.log"
+
+
+@app.post("/api/client-error")
+def client_error(e: ClientError):
+    """A page that crashed in the browser (the error boundary in App.tsx): appended to logs/client-errors.log, which
+    outlives server restarts, so a crash can be looked at later."""
+    from datetime import datetime
+    CLIENT_ERROR_LOG.parent.mkdir(exist_ok=True)
+    with CLIENT_ERROR_LOG.open("a", encoding="utf-8") as f:
+        f.write(f"=== {datetime.now().isoformat(timespec='seconds')} {e.url}\n{e.message}\n{e.stack or ''}\n"
+                f"{('components:' + e.component) if e.component else ''}\n")
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------- production build of the web app
 _dist = ROOT / "web" / "dist"
 if _dist.exists():

@@ -210,8 +210,9 @@ def plan_queue(con=Depends(db)):
     """Everything waiting for me today, across the app (for the 'Due today' card)."""
     today = date.today().isoformat()
     one = lambda sql, *a: con.execute(sql, a).fetchone()[0] or 0
-    rep_due = {c: one("""SELECT COUNT(*) FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
-                         WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", c, today) for c in ("white", "black")}
+    from analysis import repertoire as rp
+    rep_counts = {c: rp.drill_counts(con, c) for c in ("white", "black")}     # today's share; the rest waits
+    rep_due = {c: v["due"] for c, v in rep_counts.items()}
     since = (date.today() - timedelta(days=14)).isoformat()
     unreviewed = [dict(r) for r in con.execute(
         f"""SELECT g.id, g.date, g.opponent, g.my_color, g.result FROM games g LEFT JOIN game_reviews r ON r.game_id = g.id
@@ -232,6 +233,7 @@ def plan_queue(con=Depends(db)):
         "practice_due": due_sets,
         "journal": one("SELECT COUNT(*) FROM journal WHERE due IS NOT NULL AND due <= ?", today),
         "repertoire": rep_due,
+        "repertoire_waiting": sum(v["waiting"] for v in rep_counts.values()),
         "unreviewed": unreviewed,
         "history": _history_due(con, today),
     }
@@ -286,6 +288,7 @@ def _history_due(con, today: str) -> int:
 def today_session(con=Depends(db)):
     """Today's session: the due work and the day's new material in a sensible order (analysis/schedule.py), with
     what's already been done today (local time). Every step says whether it's review, new or play."""
+    from analysis import repertoire as rp
     from analysis import schedule
     from analysis.tactics import day_totals
     q = plan_queue(con)
@@ -352,7 +355,8 @@ def today_session(con=Depends(db)):
         {"key": "repertoire", "kind": "review", "title": "Repertoire lines",
          "due": q["repertoire"]["black"] + q["repertoire"]["white"], "done": drills_today,
          "minutes": min(10, q["repertoire"]["black"] + q["repertoire"]["white"]), "color": rep_color,
-         "why": "Play your lines from memory."},
+         "waiting": q["repertoire_waiting"], "cap": rp.LINES_PER_DAY,
+         "why": "Play your lines from memory. Lines you slipped on come first."},
     ]
     eg = schedule.endgame_session(con, today, ws)
     if eg:

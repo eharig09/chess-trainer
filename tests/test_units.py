@@ -142,7 +142,10 @@ def test_slow_sittings_add_up_across_the_day_and_practice_stays_apart():
                                        "lichess": {"puzzles": 0, "solved": 0, "seconds": 0, "sittings": 0}}
     assert tactics.day_totals(con, slow=False)["attempted"] == 22
     assert tactics.week_sessions(con, today, today) == 1
-    assert (tactics.credit(1799, 9), tactics.credit(1800, 0), tactics.credit(10, 25)) == (1, 2, 2)
+    # a day counts once, however long it runs
+    assert [tactics.credit(*a) for a in ((899, 9), (900, 0), (1799, 9), (1800, 0), (10, 25))] == [0, 1, 1, 1, 1]
+    con.execute("INSERT INTO puzzle_sessions (mode, started_at, seconds, attempted) VALUES ('slow', datetime('now'), 3600, 30)")
+    assert tactics.week_sessions(con, today, today) == 1
     (d,) = tactics.recent_days(con)
     assert d["day"] == today and d["slow"]["credit"] == 1 and d["practice"]["modes"] == ["due", "game"]
 
@@ -216,6 +219,32 @@ def test_plan_weeks_run_monday_to_sunday_with_a_short_first_week():
     assert [d["date"] for d in (days[0], days[-1])] == ["2026-11-24", "2026-11-29"] and len(days) == 6
 
 
+def test_repertoire_backlog_spreads_over_days_with_slipped_lines_first():
+    from analysis import repertoire as rp
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE repertoire (id INTEGER PRIMARY KEY, color TEXT, path TEXT)")
+    con.execute("CREATE TABLE repertoire_drill (rep_id INTEGER PRIMARY KEY, streak INTEGER, due TEXT, last_result TEXT, last_ts TEXT)")
+    con.execute("CREATE TABLE repertoire_activity (id INTEGER PRIMARY KEY, kind TEXT, ref TEXT, ts TEXT DEFAULT (datetime('now')))")
+    for i in range(1, 21):           # 20 lines due at once: 1-5 slipped, 6-20 known (streak 2), 16-20 overdue longer
+        con.execute("INSERT INTO repertoire VALUES (?, ?, ?)", (i, "black" if i % 2 else "white", f"e2e4 c7c6 x{i}"))
+        con.execute("INSERT INTO repertoire_drill (rep_id, streak, due) VALUES (?, ?, date('now', ?))",
+                    (i, 0 if i <= 5 else 2, "-3 days" if i > 15 else "+0 days"))
+    con.execute("INSERT INTO repertoire_drill (rep_id, streak, due) VALUES (99, 3, '2999-01-01')")   # not due
+    share = rp.todays_share(con)
+    assert len(share) == rp.LINES_PER_DAY == 12
+    assert [r["id"] for r in share[:10]] == [1, 2, 3, 4, 5, 16, 17, 18, 19, 20]     # slips, then the longest overdue
+    b, w = rp.drill_counts(con, "black"), rp.drill_counts(con, "white")
+    assert b["due"] + w["due"] == 12 and b["waiting"] + w["waiting"] == 8
+    ids = {r["id"] for r in share}
+    assert all(rp.drill_next(con, "black")["id"] in ids for _ in range(20))
+    for r in share:                  # the day's twelve drilled: nothing more today, unless I keep going
+        rp.drill_result(con, r["id"], True)
+    assert rp.todays_share(con) == [] and rp.drill_next(con, "white") is None
+    assert rp.drill_next(con, "white", extra=True)["id"] not in ids
+    assert rp.drill_counts(con, "white")["waiting"] + rp.drill_counts(con, "black")["waiting"] == 8
+
+
 def test_endgame_sessions_carry_over_and_count_by_local_day():
     from datetime import date
     from analysis import schedule
@@ -252,7 +281,7 @@ def test_repertoire_drill_comes_in_mixed_order_and_changes_branch():
     con.executemany("INSERT INTO repertoire (color, path) VALUES ('black', ?)", [(x,) for x in lines])
     con.execute("INSERT INTO repertoire_drill VALUES (5, 3, '2999-01-01')")            # not due: never picked
     firsts = {repertoire.drill_next(con, "black")["id"] for _ in range(60)}
-    assert firsts == {1, 2, 3, 4} and repertoire.drill_due(con, "black") == 4        # random, not the order added
+    assert firsts == {1, 2, 3, 4} and repertoire.drill_counts(con, "black")["due"] == 4        # random, not the order added
     for _ in range(20):                                                                 # after a Caro-Kann line, a different branch
         assert repertoire.drill_next(con, "black", after=1)["id"] == 4
     assert repertoire.drill_next(con, "black", after=4)["id"] in (1, 2, 3)
@@ -274,7 +303,7 @@ def test_random_repertoire_practice_reaches_lines_not_due_without_pushing_them_o
     assert repertoire.drill_result(con, 1, True, practice=True)["due"] == "2999-01-01"  # clean practice: schedule untouched
     tomorrow = (date.today() + timedelta(days=1)).isoformat()
     r = repertoire.drill_result(con, 2, False, practice=True)                           # a slip: back tomorrow
-    assert (r["streak"], r["due"]) == (0, tomorrow) and repertoire.drill_due(con, "white") == 0
+    assert (r["streak"], r["due"]) == (0, tomorrow) and repertoire.drill_counts(con, "white")["due"] == 0
     kinds = [k for (k,) in con.execute("SELECT kind FROM repertoire_activity ORDER BY id")]
     assert kinds == ["practice", "practice"]                                            # not counted as due drills
 

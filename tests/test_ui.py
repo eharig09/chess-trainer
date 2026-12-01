@@ -42,6 +42,66 @@ def browser():
         br.close()
 
 
+def _fake_trainer(page, puzzle, posted=None):
+    """Serve one puzzle to the tactics trainer with every write faked (session, check, attempt, crash report)."""
+    import json
+    day = {"sittings": 0, "seconds": 0, "attempted": 0, "solved": 0, "credit": 0,
+           "lichess": {"puzzles": 0, "solved": 0, "seconds": 0, "sittings": 0}}
+    served = []
+    ok = lambda body: (lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    page.route("**/api/sync*", ok({"added": 0, "error": None, "games": [], "puzzles": {"added": 0, "error": None}}))
+    page.route("**/api/tactics/session", ok({"id": 0, "day": day}))
+    page.route("**/api/tactics/next*", lambda r: (served.append(1), r.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"puzzle": puzzle if len(served) == 1 else None})))[1])
+    page.route("**/api/tactics/puzzle/*/check", ok({"ok": False, "mate": False, "san": "Kf1", "win": 10.0, "expected": 90.0}))
+    page.route("**/api/tactics/puzzle/*/attempt", ok({
+        "correct": True, "decision_ok": None, "line_match": None, "line_written": [], "line_len": 1, "motif_ok": None,
+        "motif_labels": [], "due": None, "streak": 1, "session": None}))
+    page.route("**/api/client-error", lambda r: ((posted if posted is not None else []).append(r.request.post_data_json), ok({"ok": True})(r))[1])
+
+
+EXT_PUZZLE = {   # a Lichess-shaped puzzle: its id has a colon, it has no game and no previous position
+    "id": "li:uiTest", "game_id": None, "ply": None, "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", "solver": "white",
+    "source": "lichess", "is_tactic": True, "found": False, "line": ["a1a8"], "line_san": ["Ra8#"], "motifs": [],
+    "motif_labels": [], "gain": None, "mate_in": 1, "phase": "endgame", "piece": None, "win_best": None,
+    "false_alarm": False, "played_san": None, "played_uci": None, "prev_san": None, "prev_uci": None, "prev_fen": None,
+    "best_moves": [], "forcing": ["Ra8#"], "time_trouble": False, "clock": None, "game": None, "review": None,
+    "ext": {"origin": "lichess", "rating": 1500, "url": "https://lichess.org/training/uiTest"}}
+
+
+def test_a_move_on_a_lichess_puzzle_keeps_the_page(browser):
+    """Lichess ids ("li:...") once made the board build an invalid selector, and the first move blanked the page."""
+    page = browser.new_page(viewport={"width": 1366, "height": 900})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _fake_trainer(page, EXT_PUZZLE)
+    page.goto(URL + "#/tactics/due")
+    page.wait_for_selector(".study-side .prompt", timeout=15000)
+    assert page.get_by_role("button", name="Yes, there's a tactic").count() == 0      # a Lichess puzzle is always a tactic
+    _drag(page, "a1a8")
+    page.wait_for_selector(".study-side .banner", timeout=5000)
+    assert "Solved" in page.locator(".study-side .banner").inner_text()
+    page.close()
+    assert errors == []
+
+
+def test_a_page_that_crashes_shows_a_way_back_and_reports_it(browser):
+    page = browser.new_page(viewport={"width": 1366, "height": 900})
+    posted = []
+    _fake_trainer(page, {**EXT_PUZZLE, "forcing": None}, posted)     # broken data: showing the list throws
+    page.goto(URL + "#/tactics/due")
+    page.wait_for_selector(".study-side .prompt", timeout=15000)
+    page.get_by_role("button", name="check my list").click()
+    page.wait_for_selector("[role=alert]", timeout=5000)
+    assert "Something went wrong" in page.locator("[role=alert]").inner_text()
+    page.wait_for_timeout(300)
+    assert posted and posted[0]["url"] == "#/tactics/due" and posted[0]["message"]
+    page.get_by_role("link", name="Back to Today").click()          # another page clears it
+    page.wait_for_selector(".today-steps", timeout=15000)
+    assert page.locator("[role=alert]").count() == 0
+    page.close()
+
+
 @pytest.mark.parametrize("route", list(PAGES))
 def test_page_loads_without_errors(browser, route):
     page = browser.new_page(viewport={"width": 1366, "height": 768})

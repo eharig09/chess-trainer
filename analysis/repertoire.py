@@ -98,14 +98,51 @@ DEFAULT_FIELD = {"mine": "reminder", "theirs": "sidelines", "line_end": "placeme
 MIX_PLIES = 4     # lines sharing their first four moves are the same branch: don't drill them back to back
 
 
-def drill_next(con, color: str, after: int | None = None, any_line: bool = False) -> dict | None:
-    """A line due today, picked at random so the drill comes in mixed order rather than the order lines were added.
+LINES_PER_DAY = 12   # repertoire lines drilled a day; the rest of what's due waits for the next days
+
+
+def _due(con, color: str | None = None) -> list[dict]:
+    return [dict(r) for r in con.execute(
+        """SELECT r.*, d.streak, d.due FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
+           WHERE (? IS NULL OR r.color = ?) AND (d.due IS NULL OR d.due <= ?)""",
+        (color, color, date.today().isoformat()))]
+
+
+def drilled_today(con) -> int:
+    try:
+        return con.execute("""SELECT COUNT(*) FROM repertoire_activity
+                              WHERE kind = 'drill' AND date(ts, 'localtime') = date('now', 'localtime')""").fetchone()[0]
+    except Exception:      # no activity table yet (older or test databases)
+        return 0
+
+
+def todays_share(con) -> list[dict]:
+    """Today's due lines, both colours, up to what's left of the day's LINES_PER_DAY: lines I slipped on (and new ones)
+    first, then the longest overdue. When a lot comes due at once, the rest spreads over the next days."""
+    room = max(0, LINES_PER_DAY - drilled_today(con))
+    rows = sorted(_due(con), key=lambda r: (r["streak"] or 0, r["due"] or "", r["id"]))
+    return rows[:room]
+
+
+def drill_counts(con, color: str) -> dict:
+    """{due: this colour's lines in today's share, waiting: its due lines held over for a later day}."""
+    share = sum(1 for r in todays_share(con) if r["color"] == color)
+    return {"due": share, "waiting": len(_due(con, color)) - share, "cap": LINES_PER_DAY}
+
+
+def drill_next(con, color: str, after: int | None = None, any_line: bool = False, extra: bool = False) -> dict | None:
+    """A line from today's share, picked at random so the drill comes in mixed order rather than the order lines were
+    added. With `extra`, any due line of that colour (keeping going past the day's share).
     With `any_line`, any line of that colour (a practice drill on demand, due or not).
     After a line (`after`), one from a different branch when there is one, so neighbours don't prompt each other."""
-    today = date.today().isoformat()
-    due = [dict(r) for r in con.execute(
-        """SELECT r.*, d.streak, d.due FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
-           WHERE r.color=? AND (? OR d.due IS NULL OR d.due <= ?)""", (color, any_line, today))]
+    if any_line:
+        due = [dict(r) for r in con.execute(
+            "SELECT r.*, d.streak, d.due FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id WHERE r.color=?",
+            (color,))]
+    elif extra:
+        due = _due(con, color)
+    else:
+        due = [r for r in todays_share(con) if r["color"] == color]
     if not due:
         return None
     prev = con.execute("SELECT path FROM repertoire WHERE id=?", (after,)).fetchone() if after else None
@@ -128,11 +165,6 @@ def key_moves(con, color: str) -> dict[str, int]:
         return {}
     import json
     return {r["path"]: sum(1 for m in json.loads(r["data"]) if m["kind"] == "key") for r in rows}
-
-
-def drill_due(con, color: str) -> int:
-    return con.execute("""SELECT COUNT(*) FROM repertoire r LEFT JOIN repertoire_drill d ON d.rep_id = r.id
-                          WHERE r.color=? AND (d.due IS NULL OR d.due <= ?)""", (color, date.today().isoformat())).fetchone()[0]
 
 
 def drill_result(con, rep_id: int, ok: bool, practice: bool = False) -> dict:

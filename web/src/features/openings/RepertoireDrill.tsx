@@ -60,6 +60,9 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
   const [line, setLine] = useState<RepertoireItem | null>(null);
   const [seq, setSeq] = useState<string[]>([]);       // the line as it is being played (another order spliced in)
   const [due, setDue] = useState(0);
+  const [waiting, setWaiting] = useState(0);          // due lines held over for a later day (cap a day)
+  const [cap, setCap] = useState(12);
+  const [extra, setExtra] = useState(false);          // keep going past today's share
   const [path, setPath] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState(0);
   const [wrong, setWrong] = useState<Wrong | null>(null);
@@ -82,12 +85,12 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
       return;
     }
     if (only) { begin(only); return; }
-    const r = await api.repDrillNext(color, lastId.current, anyLine);
+    const r = await api.repDrillNext(color, lastId.current, anyLine, extra);
     lastId.current = r.line?.id;
-    setDue(r.due);
+    setDue(r.due); setWaiting(r.waiting ?? 0); setCap(r.cap ?? 12);
     begin(r.line);
     setEmpty(!r.line);
-  }, [color, anyLine]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [color, anyLine, extra]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { next(); }, [next]);
 
   const myTurn = (path.length % 2 === 0) === (color === "white");
@@ -109,13 +112,19 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
       due: anyLine && mistakes === 0 ? "" : r.due ?? "" }));
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const lines = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
   if (empty) return (
     <div className="card">
-      <p>{anyLine ? `You have no ${color} lines yet.` : `No ${color} lines are due for a drill today.`}</p>
-      {!anyLine && <p className="small muted">You can still practise: any of your lines, in random order. A clean run won't change
-        when a line is next due; a slip brings it back tomorrow.</p>}
+      <p>{anyLine ? `You have no ${color} lines yet.`
+        : waiting ? `That's today's share of your ${color} lines done.` : `No ${color} lines are due for a drill today.`}</p>
+      {!anyLine && waiting > 0 && <p className="small muted">{lines(waiting)} more {waiting === 1 ? "is" : "are"} due but
+        held over: you drill {cap} lines a day, the ones you slipped on first, so a big batch spreads over the next few days.
+        You can keep going now if you have the time.</p>}
+      {!anyLine && !waiting && <p className="small muted">You can still practise: any of your lines, in random order. A clean
+        run won't change when a line is next due; a slip brings it back tomorrow.</p>}
       <div className="row">
-        {!anyLine && <button className="primary" onClick={() => setAnyLine(true)}>Practise random {color} lines</button>}
+        {!anyLine && waiting > 0 && <button className="primary" onClick={() => setExtra(true)}>Keep going: {lines(waiting)} waiting</button>}
+        {!anyLine && <button className={waiting ? "" : "primary"} onClick={() => setAnyLine(true)}>Practise random {color} lines</button>}
         <button onClick={onExit}>Back</button>
       </div>
     </div>
@@ -179,7 +188,8 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
         <p className="small muted">{practice ? "Practice from the explorer: nothing is recorded."
           : only ? "The line you left in your game."
           : anyLine ? `Random practice from all your ${color} lines (${due} due). A clean run won't change when a line is next due; a slip brings it back tomorrow.`
-          : `${due} line${due === 1 ? "" : "s"} due.`}{" "}
+          : extra ? `Keeping going past today's share: ${lines(waiting)} held over.`
+          : `${lines(due)} left in today's share${waiting ? ` (${waiting} more wait for the next days: ${cap} a day)` : ""}.`}{" "}
           Play your moves from memory; your opponent follows the line. Harmless move orders are accepted.</p>
         {!practice && !lineMoments.length && moments.pending > 0 &&
           <p className="small muted">The engine is still checking your lines, so other move orders in this one aren't recognised yet.</p>}

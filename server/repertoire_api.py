@@ -90,8 +90,11 @@ def gaps(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
 
 
 @router.get("/drill/next")
-def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None = None, any: bool = False, con=Depends(db)):
-    return {"line": rp.drill_next(con, color, after, any_line=any), "due": rp.drill_due(con, color)}
+def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None = None, any: bool = False,
+               extra: bool = False, con=Depends(db)):
+    """The next line to drill. `due` is this colour's part of today's share (rp.LINES_PER_DAY a day); `waiting` is
+    what's due but held over for a later day, which `extra` drills anyway."""
+    return {"line": rp.drill_next(con, color, after, any_line=any, extra=extra), **rp.drill_counts(con, color)}
 
 
 class DrillIn(BaseModel):

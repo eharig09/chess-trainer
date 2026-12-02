@@ -60,8 +60,12 @@ def _mine_study(row) -> Study:
 
 
 GEN_IDEAS = {
-    "square": ("Count the pawn's moves to queen and the king's moves to the queening square.",
-               "Draw the square of the pawn: if the defending king can step into it, the pawn is caught."),
+    "square": ("Count the pawn's moves to queen and the king's moves to the queening square; a pawn on its starting "
+               "square can jump two.",
+               "Draw the square of the pawn: if the defending king can step into it, the pawn is caught.",
+               "Kings can't stand next to each other: the attacking king can shoulder the defender off its path.",
+               "If the attacking king is near the pawn, catching up isn't enough: get in front of it.",
+               "A king walking diagonally can chase a pawn and support its own at the same time (Réti)."),
     "kp": ("Key squares: get the attacking king two squares in front of the pawn (one, from the 5th rank on).",
            "The defender holds with the opposition: kings facing each other with one square between, the attacker to move."),
     "rookpawn": ("With a rook's pawn the defending king draws once it reaches the corner in front of the pawn.",
@@ -70,8 +74,13 @@ GEN_IDEAS = {
            "Against rook and bishop pawns watch for stalemate in the corner."),
     "mate_kq": ("Box the king in with the queen a knight's move away, then bring your king.", "Never leave the king without moves: stalemate."),
     "mate_kr": ("Use the rook to cut the king off rank by rank; bring your king opposite theirs.", "Waiting moves with the rook keep the box."),
-    "lucena": ("Get your king out from in front of the pawn, then build a bridge with the rook on the 4th rank.",),
-    "philidor": ("Keep your rook on the 6th rank until the pawn advances, then check from behind.",),
+    "lucena": ("Winning: get your king out from in front of the pawn, then build a bridge with the rook on the 4th rank.",
+               "Winning: keep the defending king cut off; one file is enough.",
+               "Defending: check from the long side, at least three files from the pawn, so the king can't hide.",
+               "Defending: if your king isn't cut off, bring it to the pawn."),
+    "philidor": ("Defending: keep your rook on your third rank until the pawn advances, then check from behind.",
+                 "Defending: keep your king in front of the pawn; a passive rook on the back rank usually loses.",
+                 "Winning: if the defending rook is passive, bring your king up beside the pawn and cut the king off."),
     "race": ("Count: how many moves does each pawn need to queen? Who moves first?",
              "If both queen, look for the first check: a new queen can often be won with a skewer.",
              "Can your king step into the square of the enemy pawn and still let your own pawn run?"),
@@ -86,13 +95,20 @@ def _gen_study(row) -> Study:
     meta = json.loads(row["meta"] or "{}")
     goal = row["goal"]
     verb = {"mate": "Mate", "win": "Win it", "draw": "Hold the draw"}[goal]
+    optimal = meta.get("optimal")
+    if optimal:
+        about = (f"Perfect play mates in {optimal} moves; you have {meta['max_moves']}, so every move should "
+                 "tighten the box.")
+    elif meta.get("from_quiz"):
+        about = "You answered the question; now prove it on the board."
+    else:
+        about = "A random position of this kind, checked with the tablebase."
     return Study(
         id=row["id"], title=f"{fam.get('title', 'Endgame')}: new position", fen=row["fen"], goal=goal,
-        summary=(f"{verb}. " + ("You answered the question; now prove it on the board." if meta.get("from_quiz")
-                                else "A random position of this kind, checked with the tablebase.")),
+        summary=f"{verb}. {about}",
         ideas=GEN_IDEAS.get(row["family"], ("Play actively with your king.",)),
         hints=("What is the most active move for your king?", "Check what your opponent threatens first."),
-        difficulty=2, max_moves=40 if goal != "draw" else 40, hold_moves=15,
+        difficulty=2, max_moves=meta.get("max_moves") or 40, hold_moves=15,
         source="Generated · tablebase checked",
     )
 
@@ -354,21 +370,30 @@ def conversion_list(con=Depends(db)):
 
 class QuizAnswer(BaseModel):
     answer: str
+    prove: bool = False      # a test: play out my answer, not the right one (and learn which it was afterwards)
 
 
 @router.post("/quiz/{qid}/answer")
 def quiz_answer(qid: str, a: QuizAnswer, con=Depends(db)):
-    """The endgame path's judging step: check the answer (positions come from /api/practice/endgames/{topic}/next)."""
+    """The endgame path's judging step: check the answer (positions come from /api/practice/endgames/{topic}/next).
+    With `prove`, the play-out is the side and goal my answer commits me to; the page keeps the verdict hidden
+    until it's played."""
     r = con.execute("SELECT * FROM endgame_generated WHERE id=? AND kind='quiz'", (qid,)).fetchone()
     if not r:
         raise HTTPException(404, "no such quiz")
     meta = json.loads(r["meta"])
     correct = a.answer.lower() == meta["answer"].lower()
+    play_id, goal = meta["play_id"], meta["task_goal"]
+    if a.prove:
+        got = drills.proof_play(con, r, a.answer)
+        if got is None:
+            raise HTTPException(503, "Couldn't set up the play-out (the tablebase may be busy); try again.")
+        play_id, _, goal = got
     con.execute("INSERT INTO endgame_quiz_attempts (quiz_id, family, answer, correct) VALUES (?,?,?,?)",
                 (qid, r["family"], a.answer, int(correct)))
     con.commit()
     return {"correct": correct, "answer": meta["answer"], "explanation": meta["explanation"], "zone": meta["zone"],
-            "play_id": meta["play_id"], "task_goal": meta["task_goal"]}
+            "marks": meta.get("marks") or {}, "play_id": play_id, "task_goal": goal}
 
 
 @router.post("/variant/{study_id}")

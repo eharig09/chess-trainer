@@ -39,6 +39,9 @@ async def lifespan(_app: FastAPI):
     start_daily()        # today's backup of data/trainer.db if missing, then hourly checks
     from analysis.rep_prep import start_worker
     start_worker()       # engine-checks new repertoire lines, fetches club stats for my positions
+    import threading
+    from analysis import kpk
+    threading.Thread(target=kpk.warm, name="kpk", daemon=True).start()   # solves K+P v K for the endgame drills
     yield
     close_play_engine()
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs

@@ -1,5 +1,7 @@
-// Endgame drill: judge the position (win / draw, can the king catch it?), then play it out against perfect
-// defence, on the same board. Every position counts toward the topic's mastery; the next one comes by itself.
+// Endgame drill: judge the position (win / draw, can the king hold?), then play it out against perfect defence, on
+// the same board. In a test the play-out proves my judgement: I play the side and goal my answer commits me to, and
+// only learn whether I was right once it's played (a wrong answer fails on the board). In training the answer and
+// its explanation come first, then I play the right side. Every test position counts toward the topic's mastery.
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type DrillItem, type EndgameQuizResult, type MasteryStatus, type StudyDetail } from "../../api";
@@ -22,6 +24,7 @@ const sanOf = (fen: string, uci: string) => {
 
 /** The side the question is about (the square: the king that has to catch the pawn; otherwise the pawn's side). */
 function judgeOrientation(item: DrillItem): "white" | "black" {
+  if (item.side) return item.side;
   const placement = (item.fen ?? "").split(" ")[0];
   const pawnSide = /p/.test(placement) && !/P/.test(placement) ? "black" : "white";
   if (item.family === "qp") return "white";
@@ -49,16 +52,26 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
   const [offTrack, setOffTrack] = useState<string | null>(null);      // train: a move that gave the result away
   const [hint, setHint] = useState<{ level: number; from: string; uci: string; san: string; text: string } | null>(null);
   const [readout, setReadout] = useState<string | null>(null);
+  const [claim, setClaim] = useState<string | null>(null);          // my answer, while I prove it
+  const [review, setReview] = useState(false);                      // after a test: show the position I judged
   const started = useRef(Date.now());
-  const flashCls = useResultFlash(phase === "judged" && quiz ? quiz.correct : phase === "done" ? played : null, `${phase}-${item?.id ?? item?.study_id}`);
+  // the next position, fetched while I work on this one (setting one up can take a few tablebase lookups)
+  const ahead = useRef<{ topic: string; next: Promise<DrillItem> } | null>(null);
+  const flashCls = useResultFlash(phase === "judged" && quiz ? quiz.correct : phase === "done" ? played && quiz?.correct !== false : null, `${phase}-${item?.id ?? item?.study_id}`);
 
   const load = useCallback(async () => {
     setPhase("loading"); setQuiz(null); setStudy(null); setMoves([]); setLog([]); setStatusText(""); setPlayed(null); setEvent(null); setError(null);
-    setOffTrack(null); setHint(null); setReadout(null);
+    setOffTrack(null); setHint(null); setReadout(null); setClaim(null); setReview(false);
     try {
-      const it = await api.practiceEndgameNext(topic);
+      const pending = ahead.current?.topic === topic ? ahead.current.next : null;
+      ahead.current = null;
+      const it = (pending && (await pending.catch(() => null))) || (await api.practiceEndgameNext(topic));
       setItem(it);
-      setMastery(it.status);
+      // a fetched-ahead position carries the mastery from before my last answer; the answer's own result is newer
+      setMastery((m) => (pending && m ? m : it.status));
+      const next = api.practiceEndgameNext(topic);
+      next.catch(() => {});
+      ahead.current = { topic, next };
       started.current = Date.now();
       if (it.kind === "judge") setPhase("judge");
       else { setStudy(await api.endgameStudy(it.study_id!)); setPhase("play"); }
@@ -74,10 +87,13 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
     if (!item?.id || phase !== "judge" || busy) return;
     setBusy(true);
     try {
-      const r = await api.quizAnswer(item.id, opt);
+      const r = await api.quizAnswer(item.id, opt, !train);
+      const s = await api.endgameStudy(r.play_id);
       setQuiz(r);
-      setPhase("judged");
-      setStudy(await api.endgameStudy(r.play_id));
+      setClaim(opt);
+      setStudy(s);
+      setPhase(train ? "judged" : "play");
+      started.current = Date.now();
     } finally {
       setBusy(false);
     }
@@ -99,7 +115,8 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
     const clean = judged !== false && ok;
     setSession((s) => ({ n: s.n + 1, clean: s.clean + (clean ? 1 : 0) }));
     if (r) { setMastery(r); setEvent(r.event ?? null); }
-    if (!(r?.event === "mastered" || r?.event === "lost")) auto.start(clean ? 3 : 6);
+    // after a miss, stay: the explanation is worth reading and the judged position worth another look
+    if (clean && !(r?.event === "mastered" || r?.event === "lost")) auto.start(5);
   };
 
   const fen = useMemo(() => (study ? fenAfter(study.fen, moves) : item?.fen ?? null), [study, moves, item]);
@@ -145,7 +162,10 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
   };
 
   const marks: Record<string, SquareMark> = {};
-  if (quiz && (phase === "judged")) for (const sq of quiz.zone) marks[sq] = "zone";
+  if (quiz && (phase === "judged" || review)) {
+    for (const sq of quiz.zone) marks[sq] = "zone";
+    for (const [sq, m] of Object.entries(quiz.marks ?? {})) marks[sq] = m;
+  }
   if (hint && phase === "play") marks[hint.from] = "pick";
   const hintArrows: BoardArrow[] = hint && hint.level >= 2 && phase === "play" ? [{ from: hint.uci.slice(0, 2), to: hint.uci.slice(2, 4), kind: "info" }] : [];
   const orientation = study ? study.color : item ? judgeOrientation(item) : "white";
@@ -172,8 +192,8 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
       {fen && phase !== "loading" && phase !== "error" && (
         <div className="study">
           <div className={`study-board ${flashCls}`}>
-            <PieceBoard id={`drill-${topic}`} fen={phase === "judge" || phase === "judged" ? item!.fen! : fen} orientation={orientation}
-              marks={marks} arrows={hintArrows} lastMove={phase === "play" || phase === "done" ? lastMove : null} drawable
+            <PieceBoard id={`drill-${topic}`} fen={phase === "judge" || phase === "judged" || review ? item!.fen! : fen} orientation={orientation}
+              marks={marks} arrows={hintArrows} lastMove={(phase === "play" || phase === "done") && !review ? lastMove : null} drawable
               onMove={phase === "play" && myTurn && !busy ? onMove : undefined} movableColor={study?.color} askPromotion />
           </div>
           <aside className="study-side">
@@ -207,7 +227,10 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
                 <p className="small muted">{study.goal === "draw" ? `Hold for ${study.hold_moves} moves, or until a draw is certain.`
                   : study.goal === "mate" ? "The defence is perfect: no stalemates." : train ? "Perfect defence; a move that gives the result away can be taken back."
                   : "Perfect defence: one move that throws the result away ends the attempt."}
-                  {quiz ? ` You judged it ${quiz.correct ? "right" : "wrong"}.` : ""}</p>
+                  {quiz && train ? ` You judged it ${quiz.correct ? "right" : "wrong"}.` : ""}</p>
+                {claim && !train && phase === "play" && (
+                  <p className="small"><strong>You said: {claim}.</strong> Prove it on the board; you'll see whether you were right afterwards.</p>
+                )}
                 {log.length > 0 && (
                   <ol className="drill-log">
                     {log.map((x, i) => <li key={i} className={`${x.mine ? "mine" : "theirs"}${x.bad ? " bad" : ""}`}>{x.san}</li>)}
@@ -236,9 +259,18 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
             )}
 
             {phase === "done" && (
-              <div className={`banner ${played ? "good" : "bad"}`}>
-                <strong>{played ? (quiz && !quiz.correct ? "✓ Played well, but the judgement was wrong" : "✓ Clean") : "✗ Not this time"}</strong>
+              <div className={`banner ${played && quiz?.correct !== false ? "good" : "bad"}`}>
+                <strong>{!quiz ? (played ? "✓ Clean" : "✗ Not this time")
+                  : train ? (played ? (quiz.correct ? "✓ Clean" : "✓ Played well, but the judgement was wrong") : "✗ Not this time")
+                  : quiz.correct ? (played ? `✓ Right: ${quiz.answer}, and proved on the board` : `✓ Right (${quiz.answer}), but the play-out slipped`)
+                  : `✗ It's ${quiz.answer}, not ${claim}`}</strong>
                 <span className="small">{statusText}</span>
+                {quiz && !train && <span className="small">{quiz.explanation}</span>}
+                {quiz && !train && (
+                  <button className="link small" onClick={() => { auto.stop(); setReview((v) => !v); }}>
+                    {review ? "Back to the final position" : "See the position you judged"}
+                  </button>
+                )}
                 {event === "mastered" && <span className="mastered-note">🎯 Topic mastered: 8 clean out of the last 10. It comes back for a short review in a week.</span>}
                 {event === "kept" && <span className="small good-ink">Review passed: still mastered.</span>}
                 {event === "lost" && <span className="small bad-ink">Review missed: back to practising until it's 8 of 10 again.</span>}

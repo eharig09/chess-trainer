@@ -61,6 +61,25 @@ TUTORIALS: dict[str, list[dict]] = {
                  "king-and-pawn ending. Always check whether the other king can help.",
          "fen": "8/8/8/8/8/6k1/1P6/K7 b - - 0 1", "orientation": "black", "claim": "loss",
          "marks": {"zone": square_zone("b2", "right", from_rank=3)}},
+        {"title": "Get in the king's way",
+         "text": "The other king can also block. Black's king on e6 is inside the square of the b4 pawn, so pushing "
+                 "the pawn only draws. But kings can never stand next to each other: White to move, put your king "
+                 "between the black king and the pawn's path.",
+         "fen": "3K4/8/4k3/8/1P6/8/8/8 w - - 0 1", "orientation": "white", "claim": "win",
+         "marks": {"zone": square_zone("b4", "right")},
+         "task": {"move": "d8c7", "right": "Kc7! guards b6, b7, b8 and c6, so the black king can't get near the "
+                                           "pawn's path (for example Kd5 b5 Kc5 b6, and the pawn is protected). "
+                                           "This shouldering costs the defender the tempo it needed."}},
+        {"title": "Two targets at once: Réti's study",
+         "text": "Réti, 1921. White's king is far outside the square of the h-pawn, and Black's king is about to take "
+                 "the c6 pawn. It looks lost, but a king moving diagonally gets closer to two places at once. White "
+                 "to move: head for both the h-pawn and your own c-pawn.",
+         "fen": "7K/8/k1P5/7p/8/8/8/8 w - - 0 1", "orientation": "white", "claim": "draw",
+         "marks": {"zone": ["h5", "h4", "h3", "h2", "h1", "g5", "g4", "g3", "g2", "g1", "f5", "f4", "f3", "f2",
+                            "f1", "e5", "e4", "e3", "e2", "e1", "d5", "d4", "d3", "d2", "d1"]},
+         "task": {"move": "h8g7", "right": "Kg7! h4 Kf6! Now if h3, Ke7 and the c-pawn queens too. If Black takes "
+                                           "time to stop the c-pawn (Kb6), Ke5! and the king is in the square of the "
+                                           "h-pawn: Kf4 catches it. The Réti manoeuvre."}},
     ],
     "kp": [
         {"title": "Key squares",

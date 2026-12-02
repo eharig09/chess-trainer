@@ -228,7 +228,7 @@ def test_repertoire_backlog_spreads_over_days_with_slipped_lines_first():
     con.execute("CREATE TABLE repertoire_activity (id INTEGER PRIMARY KEY, kind TEXT, ref TEXT, ts TEXT DEFAULT (datetime('now')))")
     for i in range(1, 21):           # 20 lines due at once: 1-5 slipped, 6-20 known (streak 2), 16-20 overdue longer
         con.execute("INSERT INTO repertoire VALUES (?, ?, ?)", (i, "black" if i % 2 else "white", f"e2e4 c7c6 x{i}"))
-        con.execute("INSERT INTO repertoire_drill (rep_id, streak, due) VALUES (?, ?, date('now', ?))",
+        con.execute("INSERT INTO repertoire_drill (rep_id, streak, due) VALUES (?, ?, date('now', 'localtime', ?))",
                     (i, 0 if i <= 5 else 2, "-3 days" if i > 15 else "+0 days"))
     con.execute("INSERT INTO repertoire_drill (rep_id, streak, due) VALUES (99, 3, '2999-01-01')")   # not due
     share = rp.todays_share(con)
@@ -627,3 +627,184 @@ def test_gaps_rank_unprepared_replies_and_skip_transpositions():
     assert found["2.c4"]["club_pct"] == 28.0                     # 40% x 70%
     assert found["1.c4"]["mine"] == 1 and found["1.c4"]["club_pct"] == 10.0
     assert [x["label"] for x in g["gaps"]] == ["1.c4", "2.c4", "2.Nc3"]     # 1.c4: 1 of my 4 games and 10% of club games
+
+
+# ---------------------------------------------------------------- endgame drills: K+P v K solver and the square
+def test_kpk_solver_knows_the_textbook_results():
+    from analysis import kpk
+    cases = {
+        "8/8/8/7k/2P5/8/8/7K b - - 0 1": ("draw", chess.BLACK),     # steps into the square
+        "8/8/8/7k/2P5/8/8/7K w - - 0 1": ("win", chess.WHITE),      # the pawn runs first
+        "8/4k3/8/4K3/4P3/8/8/8 b - - 0 1": ("win", chess.WHITE),    # opposition, Black to move
+        "8/4k3/8/4K3/4P3/8/8/8 w - - 0 1": ("draw", chess.WHITE),
+        "7k/8/6K1/7P/8/8/8/8 b - - 0 1": ("draw", chess.BLACK),     # rook's pawn, the corner
+        "8/8/8/8/8/6k1/1P6/K7 b - - 0 1": ("loss", chess.BLACK),    # the white king escorts it
+        "3K4/8/4k3/8/1P6/8/8/8 w - - 0 1": ("win", chess.WHITE),    # Kc7 shoulders the black king
+        "8/8/8/8/8/2k5/1p6/1K6 w - - 0 1": ("loss", chess.WHITE),   # a black pawn (solved mirrored)
+    }
+    for fen, (want, color) in cases.items():
+        assert kpk.outcome(chess.Board(fen), color) == want, fen
+    assert kpk.outcome(chess.Board("8/8/8/8/8/2k5/1q6/1K6 w - - 0 1"), chess.WHITE) is None
+
+
+def test_square_count_is_turn_aware():
+    b = chess.Board("8/8/8/7k/2P5/8/8/7K b - - 0 1")
+    pawn = chess.parse_square("c4")
+    assert endgame_drills.square_margin(b, pawn, chess.BLACK) == 0      # Black to move: just in time (Kg5)
+    b.turn = chess.WHITE
+    assert endgame_drills.square_margin(b, pawn, chess.BLACK) == 1      # White to move: a move short
+    assert endgame_drills.queening_moves(chess.parse_square("b2"), chess.WHITE) == 5
+    assert endgame_drills.queening_moves(chess.parse_square("b3"), chess.WHITE) == 5
+    assert endgame_drills.queening_moves(chess.parse_square("g7"), chess.BLACK) == 5
+
+
+def test_square_scenarios_build_the_positions_they_promise():
+    from analysis import kpk
+    rng = random.Random(3)
+    seen = {s: 0 for s in endgame_drills.SQUARE_SCENARIOS}
+    for _ in range(600):
+        scenario = rng.choice(list(endgame_drills.SQUARE_SCENARIOS))
+        made = endgame_drills.square_board(rng, scenario, rng.choice([True, False]))
+        if made is None:
+            continue
+        b, defender = made
+        assert b.is_valid() and not b.is_game_over(), b.fen()
+        atk = not defender
+        pawn = next(iter(b.pieces(chess.PAWN, atk)))
+        margin = endgame_drills.square_margin(b, pawn, defender)
+        ak = b.king(atk)
+        if scenario == "count":
+            assert -1 <= margin <= 2 and chess.square_distance(ak, pawn) >= 4
+        elif scenario in ("shoulder", "escort"):
+            assert margin <= 0                       # in time by the count; the other king is what's in question
+            assert kpk.is_kpk(b)
+        else:
+            assert margin >= 1 and len(b.pieces(chess.PAWN, defender)) == 1
+        seen[scenario] += 1
+    assert all(n > 20 for n in seen.values()), seen
+
+
+def test_square_explanation_only_mentions_the_double_step_from_the_start():
+    b = chess.Board("8/8/8/8/8/1P6/8/K5k1 w - - 0 1")       # b3: 5 moves, but no jump
+    d = endgame_drills.describe_square(b, chess.BLACK, "count", "loss")
+    assert "jump" not in d["explanation"] and "5 moves" in d["explanation"]
+    b = chess.Board("8/8/8/8/8/8/1P6/K5k1 w - - 0 1")
+    assert "jump two" in endgame_drills.describe_square(b, chess.BLACK, "count", "loss")["explanation"]
+
+
+def _drill_db():
+    from analysis.common import SCHEMA
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    return con
+
+
+def test_king_and_pawn_drills_work_without_the_tablebase(monkeypatch):
+    from analysis import tablebase
+    monkeypatch.setattr(tablebase, "probe", lambda con, b: None)      # offline: everything comes from the solver
+    con = _drill_db()
+    critical = 0
+    for seed in range(12):
+        for topic in ("kp", "rookpawn"):
+            item = endgame_drills.drill_item(con, topic, seed=seed)
+            assert item and item["kind"] == "judge", (topic, seed)
+            meta = con.execute("SELECT meta FROM endgame_generated WHERE id=?", (item["id"],)).fetchone()[0]
+            critical += "Who moves decides it" in meta
+    assert critical >= 8          # most of them are positions where the move decides the result
+    for seed in range(8):         # the square too (a Réti question needs the tablebase, so it falls back offline)
+        item = endgame_drills.drill_item(con, "square", seed=seed)
+        assert item and item["side"] in ("white", "black"), seed
+
+
+def test_square_weights_favour_the_kinds_i_get_wrong():
+    import json
+    con = _drill_db()
+    for i, (scenario, ok) in enumerate([("reti", 0), ("reti", 0), ("count", 1), ("count", 1)]):
+        con.execute("INSERT INTO endgame_generated (id, family, kind, fen, goal, meta) VALUES (?,?,?,?,?,?)",
+                    (f"q{i}", "square", "quiz", "8/8/8/8/8/8/8/8 w - - 0 1", "yes", json.dumps({"scenario": scenario})))
+        con.execute("INSERT INTO endgame_quiz_attempts (quiz_id, family, answer, correct) VALUES (?,?,?,?)",
+                    (f"q{i}", "square", "Yes", ok))
+    w = endgame_drills.square_weights(con)
+    base = endgame_drills.SQUARE_SCENARIOS
+    assert w["reti"] == 3 * base["reti"] and w["count"] == base["count"] and w["shoulder"] == base["shoulder"]
+
+
+def test_other_endgame_generators_vary_what_decides_the_result():
+    rng = random.Random(5)
+    races, rook_files, behind, philidor_ranks = [], set(), 0, set()
+    for _ in range(3000):
+        b = endgame_drills.gen_board("race", rng)
+        if b:
+            nw = min(endgame_drills.queening_moves(p, chess.WHITE) for p in b.pieces(chess.PAWN, chess.WHITE))
+            nb = min(endgame_drills.queening_moves(p, chess.BLACK) for p in b.pieces(chess.PAWN, chess.BLACK))
+            races.append(abs(nw - nb) <= 1)
+        b = endgame_drills.gen_board("lucena", rng)
+        if b:
+            assert b.is_valid() and not b.is_check()
+            pawn, pc = endgame_drills._pawn_of(b)
+            rook = next(iter(b.pieces(chess.ROOK, not pc)))
+            rook_files.add(abs(chess.square_file(rook) - chess.square_file(pawn)))
+            behind += chess.square_file(rook) == chess.square_file(pawn)
+        b = endgame_drills.gen_board("philidor", rng)
+        if b:
+            pawn, pc = endgame_drills._pawn_of(b)
+            rook = next(iter(b.pieces(chess.ROOK, not pc)))
+            philidor_ranks.add(endgame_drills._rel_rank(rook, not pc))
+            assert endgame_drills._rel_rank(pawn, pc) in (4, 5, 6)
+    assert sum(races) / len(races) > 0.85                 # close races
+    assert {0, 1, 2, 3, 4} <= rook_files and behind        # short side, long side and behind
+    assert {1, 3} <= philidor_ranks                        # passive and the Philidor rank
+
+
+def test_opposition_and_race_count_texts():
+    b = chess.Board("8/4k3/8/4K3/4P3/8/8/8 w - - 0 1")
+    assert "direct opposition" in endgame_drills.opposition(b) and "White has to give way" in endgame_drills.opposition(b)
+    assert endgame_drills.opposition(chess.Board("4k3/8/8/8/4K3/4P3/8/8 b - - 0 1")).startswith("The kings stand in distant")
+    assert endgame_drills.opposition(chess.Board("8/3k4/8/4K3/4P3/8/8/8 w - - 0 1")) is None
+    race = chess.Board("8/8/7k/6p1/8/8/2PK4/8 w - - 0 1")
+    text = endgame_drills.describe_race(race, None)
+    assert "(c2) needs 5 moves" in text and "(g5) needs 4 moves" in text and "Black queens first, just" in text
+
+
+def test_queen_against_pawn_is_judged_for_the_queens_side():
+    b = chess.Board("8/8/5Q2/6K1/8/8/7p/6k1 w - - 0 1")
+    d = endgame_drills.describe("qp", b, "win")
+    assert d["answer"] == "Win" and d["task_color"] == chess.WHITE and "White's king is 3 moves from the pawn" in d["explanation"]
+    assert endgame_drills.describe("qp", b, "draw")["task_color"] == chess.BLACK
+
+
+def test_mate_limit_and_stored_details_stay_current():
+    assert endgame_drills.mate_limit(8) == 12 and endgame_drills.mate_limit(14) == 21
+    con = _drill_db()
+    a = endgame_drills._store(con, "mate_kq", "play", "8/8/8/3k4/8/8/8/KQ6 w - - 0 1", "mate", {})
+    b = endgame_drills._store(con, "mate_kq", "play", "8/8/8/3k4/8/8/8/KQ6 w - - 0 1", "mate", {"max_moves": 13})
+    assert a == b and con.execute("SELECT meta FROM endgame_generated WHERE id=?", (a,)).fetchone()[0] == '{"max_moves": 13}'
+
+
+def test_a_test_play_out_proves_my_answer_not_the_right_one(monkeypatch):
+    from analysis import tablebase
+    W, B = chess.WHITE, chess.BLACK
+    ct = endgame_drills.claim_task
+    assert ct("square", "Yes", B, "draw", "No") == (W, "win")       # said the pawn queens: play the pawn's side
+    assert ct("square", "No", W, "win", "Yes") == (B, "draw")       # said it holds: defend
+    assert ct("kp", "Draw", B, "draw", "Win") == (W, "win")
+    assert ct("kp", "Win", W, "win", "Draw") == (B, "draw")
+    assert ct("race", "White wins", W, "win", "Draw") == (B, "draw")
+    assert ct("race", "Draw", B, "draw", "White wins") == (W, "win")
+    assert ct("kp", "Win", W, "win", "Win") == (W, "win")
+
+    monkeypatch.setattr(tablebase, "probe", lambda con, b: None)
+    con = _drill_db()
+    item = endgame_drills.drill_item(con, "kp", seed=4)
+    row = con.execute("SELECT * FROM endgame_generated WHERE id=?", (item["id"],)).fetchone()
+    import json
+    meta = json.loads(row["meta"])
+    wrong = "Draw" if meta["answer"] == "Win" else "Win"
+    sid, color, goal = endgame_drills.proof_play(con, row, wrong)
+    assert sid != meta["play_id"] and goal == ("draw" if wrong == "Draw" else "win")
+    play = con.execute("SELECT * FROM endgame_generated WHERE id=?", (sid,)).fetchone()
+    assert chess.Board(play["fen"]).turn == color
+    if goal == "win":                 # a win that isn't there ends after a few moves, not 40
+        assert json.loads(play["meta"])["max_moves"] == endgame_drills.PROOF_MOVES
+    assert endgame_drills.proof_play(con, row, meta["answer"])[0] == meta["play_id"]

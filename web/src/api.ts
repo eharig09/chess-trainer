@@ -228,6 +228,8 @@ export interface StudyDetail extends StudySummary {
 /** The judging step's answer (the endgame path). */
 export interface EndgameQuizResult {
   correct: boolean; answer: string; explanation: string; zone: string[]; play_id: string; task_goal: string;
+  /** Squares to point out after answering: "bad" (guarded by the other king), "good" (key squares). */
+  marks?: Record<string, "good" | "bad">;
 }
 export type Verdict = {
   kind: "best" | "good" | "inaccuracy" | "mistake";
@@ -359,6 +361,8 @@ export interface LibSet { id: string; title: string; count: number; status: Mast
 export interface DrillItem {
   topic: string; kind: "judge" | "play"; status: MasteryStatus;
   id?: string; fen?: string; question?: string; options?: string[]; title?: string; family?: string; study_id?: string;
+  /** The side the question is about, when the server says (the board is shown from its side). */
+  side?: "white" | "black";
 }
 export interface LibPuzzle {
   id: string; fen: string; moves: string[]; rating: number; themes: string[]; game_url: string | null; opening: string | null;
@@ -763,7 +767,9 @@ export const api = {
   /** Import new games from Lichess; `full` sweeps the whole history for any game that's missing. */
   sync: (full = false) => send<SyncResult>("POST", `/api/sync${full ? "?full=true" : ""}`),
   endgameBooks: () => get<EndgameBook[]>("/api/endgames/books"),
-  quizAnswer: (id: string, answer: string) => send<EndgameQuizResult>("POST", `/api/endgames/quiz/${id}/answer`, { answer }),
+  /** `prove`: a test, where the play-out is the side my answer commits me to (and the verdict waits until it's played). */
+  quizAnswer: (id: string, answer: string, prove = false) =>
+    send<EndgameQuizResult>("POST", `/api/endgames/quiz/${id}/answer`, { answer, prove }),
   endgameVariant: (studyId: string) => send<{ id: string }>("POST", `/api/endgames/variant/${encodeURIComponent(studyId)}`),
   endgameStudy: (id: string) => get<StudyDetail>(`/api/endgames/studies/${encodeURIComponent(id)}`),
   endgamePlay: (study_id: string, moves: string[], mode: "train" | "test") =>

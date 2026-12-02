@@ -243,6 +243,11 @@ def status(con, board: chess.Board, start: chess.Board, me: chess.Color, goal: s
             a = assess(con, board, me)
             if a.outcome in ("draw", "win"):
                 return "success", f"You held for {hold_moves} moves. The draw is safe."
+        if heavy_count(board, opp) > heavy_count(start, opp):
+            # the opponent has queened: once that's a lost position there's nothing left to hold
+            a = assess(con, board, me)
+            if a.outcome == "loss":
+                return "failed", "The pawn queened and the position is lost."
         return "ongoing", ""
 
     if goal == "convert":

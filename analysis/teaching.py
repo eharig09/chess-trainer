@@ -13,15 +13,14 @@ from __future__ import annotations
 
 import json
 import random
-import threading
 from datetime import date
 
 import chess
 import chess.engine
 
-from analysis.common import STOCKFISH
 from analysis.drills import checks as legal_checks
 from analysis.endgame_books import STUDIES
+from analysis.engine import SharedEngine
 
 COACHING_QUESTIONS = [
     "What changed after that move?",
@@ -287,33 +286,23 @@ NO_QUEENS = "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1"
 
 
 # ---------------------------------------------------------------------------------------- a weak engine to play
-_play_engine: chess.engine.SimpleEngine | None = None
-_play_lock = threading.Lock()
+_play = SharedEngine("play", {"Threads": 1, "Hash": 16})
 
 
 def engine_move(fen: str, level: int) -> chess.Move | None:
-    global _play_engine
     board = chess.Board(fen)
     if board.is_game_over():
         return None
     skill, secs = LEVELS.get(level, LEVELS[2])
-    with _play_lock:
-        if _play_engine is None:
-            _play_engine = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
-            _play_engine.configure({"Threads": 1, "Hash": 16})
-        _play_engine.configure({"Skill Level": skill})
-        return _play_engine.play(board, chess.engine.Limit(time=secs)).move
+
+    def move(eng: chess.engine.SimpleEngine) -> chess.Move | None:
+        eng.configure({"Skill Level": skill})
+        return eng.play(board, chess.engine.Limit(time=secs)).move
+    return _play.run(move)
 
 
 def close_play_engine() -> None:
-    global _play_engine
-    with _play_lock:
-        if _play_engine is not None:
-            try:
-                _play_engine.quit()
-            except Exception:
-                pass
-            _play_engine = None
+    _play.close()
 
 
 # ---------------------------------------------------------------------------------------- plan

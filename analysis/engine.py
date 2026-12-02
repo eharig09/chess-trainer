@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -23,6 +24,8 @@ import chess
 import chess.engine
 
 from analysis.common import DATA_DIR, FROZEN, ROOT, STOCKFISH, connect
+
+log = logging.getLogger("chess_lab.engine")
 
 
 def pending_positions(con) -> list[str]:
@@ -82,8 +85,17 @@ def analyse_epd(eng: chess.engine.SimpleEngine, epd: str, nodes: int, multipv: i
             top.get("nodes", 0), top.get("depth", 0), name)
 
 
+# Stockfish is a console program: started from the windowed Chess Lab.exe without this flag, Windows gives each new
+# engine process its own console window (one pops up whenever an engine starts or is restarted).
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def open_stockfish() -> chess.engine.SimpleEngine:
+    return chess.engine.SimpleEngine.popen_uci(str(STOCKFISH), creationflags=NO_WINDOW)
+
+
 def worker(jobs: queue.Queue, results: queue.Queue, nodes: int, multipv: int, hash_mb: int) -> None:
-    eng = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
+    eng = open_stockfish()
     eng.configure({"Threads": 1, "Hash": hash_mb})
     try:
         while (epd := jobs.get()) is not None:
@@ -93,25 +105,64 @@ def worker(jobs: queue.Queue, results: queue.Queue, nodes: int, multipv: int, ha
 
 
 # ------------------------------------------------------------------ on-demand analysis (used by the API)
-_live_engine: chess.engine.SimpleEngine | None = None
-_live_lock = threading.Lock()
+class SharedEngine:
+    """One Stockfish kept running between calls and shared by the server's threads (one call at a time).
+
+    If the process has exited, or dies during a call, it's replaced by a fresh one and the call is tried once more,
+    so a lost engine never leaves analysis broken until the app restarts. Each replacement is logged with the old
+    process's exit code."""
+
+    def __init__(self, name: str, options: dict):
+        self.name, self.options = name, options
+        self._engine: chess.engine.SimpleEngine | None = None
+        self._lock = threading.Lock()
+
+    def run(self, fn):
+        """fn(engine) on the running engine (started if needed); returns what fn returns."""
+        with self._lock:
+            for attempt in range(2):
+                if self._engine is not None and self._engine.returncode.done():
+                    self._drop("had exited")
+                if self._engine is None:
+                    self._engine = open_stockfish()
+                    self._engine.configure(self.options)
+                try:
+                    return fn(self._engine)
+                except chess.engine.EngineTerminatedError:
+                    if attempt:
+                        raise
+                    self._drop("stopped during a call")
+
+    def _drop(self, why: str) -> None:
+        eng, self._engine = self._engine, None
+        code = eng.returncode.result() if eng.returncode.done() else "still running"
+        log.warning("Stockfish (%s) %s (exit code: %s); starting a new one", self.name, why, code)
+        try:
+            eng.close()
+        except Exception:
+            pass
+
+    def close(self) -> None:
+        """Stop the engine (on server shutdown, so reloads don't hang)."""
+        with self._lock:
+            if self._engine is not None:
+                try:
+                    self._engine.quit()
+                except Exception:
+                    pass
+                self._engine = None
+
+
+_live = SharedEngine("live analysis", {"Threads": 2, "Hash": 64})
 
 
 def close_live_engine() -> None:
     """Stop the on-demand engine (called on server shutdown so reloads don't hang)."""
-    global _live_engine
-    with _live_lock:
-        if _live_engine is not None:
-            try:
-                _live_engine.quit()
-            except Exception:
-                pass
-            _live_engine = None
+    _live.close()
 
 
 def ensure_evals(con, epds: list[str], nodes: int = 1_000_000, multipv: int = 3) -> int:
     """Analyse any of `epds` not yet in the cache (same settings as the batch job). Returns how many ran."""
-    global _live_engine
     wanted = list(dict.fromkeys(epds))
     if not wanted:
         return 0
@@ -127,11 +178,7 @@ def ensure_evals(con, epds: list[str], nodes: int = 1_000_000, multipv: int = 3)
     missing = [e for e in wanted if e not in have]
     if not missing:
         return 0
-    with _live_lock:
-        if _live_engine is None:
-            _live_engine = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
-            _live_engine.configure({"Threads": 2, "Hash": 64})
-        rows = [analyse_epd(_live_engine, e, nodes, multipv) for e in missing]
+    rows = _live.run(lambda eng: [analyse_epd(eng, e, nodes, multipv) for e in missing])
     con.executemany("INSERT OR REPLACE INTO evals (epd,cp,mate,best_uci,multipv,nodes,depth,engine) "
                     "VALUES (?,?,?,?,?,?,?,?)", rows)
     con.commit()
@@ -145,7 +192,6 @@ def display_lines(con, epd: str, nodes: int = 600_000, multipv: int = 3) -> list
     """Engine lines to show for a position. Uses the cached eval when its lines are long enough; otherwise
     analyses again with the live engine and keeps the result in engine_lines. The evals table (which game
     reviews are built on) is never changed here."""
-    global _live_engine
     ensure_evals(con, [epd], nodes=nodes, multipv=multipv)
     r = con.execute("SELECT multipv FROM evals WHERE epd=?", (epd,)).fetchone()
     lines = json.loads(r[0] or "[]") if r else []
@@ -155,12 +201,8 @@ def display_lines(con, epd: str, nodes: int = 600_000, multipv: int = 3) -> list
     d = con.execute("SELECT multipv FROM engine_lines WHERE epd=?", (epd,)).fetchone()
     if d:
         return json.loads(d[0])
-    with _live_lock:
-        if _live_engine is None:
-            _live_engine = chess.engine.SimpleEngine.popen_uci(str(STOCKFISH))
-            _live_engine.configure({"Threads": 2, "Hash": 64})
-        # a new "game" makes python-chess send ucinewgame: a clean hash, so the lines come back whole
-        row = analyse_epd(_live_engine, epd, nodes, multipv, game=object())
+    # a new "game" makes python-chess send ucinewgame: a clean hash, so the lines come back whole
+    row = _live.run(lambda eng: analyse_epd(eng, epd, nodes, multipv, game=object()))
     deeper = json.loads(row[4] or "[]")
     if not deeper:
         return lines
@@ -202,7 +244,7 @@ def start_job(workers: int = 3) -> bool:
         return False
     (ROOT / "logs").mkdir(exist_ok=True)
     log = open(ROOT / "logs" / "engine.log", "a", encoding="utf-8")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    flags = NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     # the packaged app has no "python -m": Chess Lab.exe runs a module itself (see chess_lab.py)
     cmd = [sys.executable, "--run-module"] if FROZEN else [sys.executable, "-u", "-m"]
     subprocess.Popen(cmd + ["analysis.engine", "--workers", str(workers)],

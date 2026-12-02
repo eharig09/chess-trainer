@@ -101,16 +101,19 @@ export function EnginePanel({ fen, myColor, onPlay, onArrows }: {
   const [hover, setHover] = useState<{ line: number; k: number } | null>(null);
   const [show, setShow] = useState(true);
   const [open, setOpen] = useState<Set<number>>(new Set());
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => { setHover(null); setOpen(new Set()); }, [fen]);
   useEffect(() => { onArrows?.(show && lines ? engineArrows(lines, hover) : []); }, [lines, hover, show]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onArrows?.([]), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let alive = true;
     setBusy(true);
+    setFailed(false);
     setLines(null);       // no stale arrows from the previous position
-    api.analyse(fen).then((r) => alive && setLines(r.lines)).catch(() => alive && setLines([])).finally(() => alive && setBusy(false));
+    api.analyse(fen).then((r) => alive && setLines(r.lines)).catch(() => alive && setFailed(true)).finally(() => alive && setBusy(false));
     return () => { alive = false; };
-  }, [fen]);
+  }, [fen, attempt]);
 
   const best = lines?.[0];
   const forMe = (l: AnalysisLine) => (myColor === "white" ? l.win_white : 100 - l.win_white);
@@ -177,7 +180,13 @@ export function EnginePanel({ fen, myColor, onPlay, onArrows }: {
           </div>
         );
       })}
-      {lines && lines.length === 0 && <p className="small muted">No engine lines (game over?).</p>}
+      {lines && lines.length === 0 && <p className="small muted">No engine lines: the game is over in this position.</p>}
+      {failed && (
+        <p className="small muted">
+          The engine couldn't analyse this position.{" "}
+          <button className="link" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </p>
+      )}
     </div>
   );
 }

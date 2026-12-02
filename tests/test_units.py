@@ -808,3 +808,32 @@ def test_a_test_play_out_proves_my_answer_not_the_right_one(monkeypatch):
     if goal == "win":                 # a win that isn't there ends after a few moves, not 40
         assert json.loads(play["meta"])["max_moves"] == endgame_drills.PROOF_MOVES
     assert endgame_drills.proof_play(con, row, meta["answer"])[0] == meta["play_id"]
+
+
+def test_trapped_piece_includes_a_piece_taken_on_its_only_escape_square():
+    from analysis import motifs
+    # 8...c4: the d3 bishop's only move is Bxc4, and dxc4 wins it
+    assert "trappedPiece" in motifs.tag("r1bqk2r/pp3ppp/2n1pn2/2pp4/3PP3/P1PB1P2/2P1N1PP/R1BQK2R b KQkq - 2 8",
+                                        ["c5c4", "d3c4", "d5c4"])
+    # 4.c3: the d4 knight has no safe square, Nc6 dxc6
+    assert "trappedPiece" in motifs.tag("r1bqkbnr/pppp1ppp/8/3Pp3/3nP3/8/PPP2PPP/RNBQKBNR w KQkq - 1 4",
+                                        ["c2c3", "d4c6", "d5c6"])
+    # not trapped: a piece that blocks a check, and a fork
+    assert "trappedPiece" not in motifs.tag("5r1k/p1p3pp/Q7/3p3q/3P4/2B5/PP4RP/6K1 b - - 0 27",
+                                            ["h5d1", "c3e1", "d1e1", "a6f1", "f8f1"])
+    assert "trappedPiece" not in motifs.tag("r2qkbnr/ppp1pppp/6b1/8/1npP2P1/2N1P3/PP3PBP/R1BQK1NR w KQkq - 3 7",
+                                            ["d1a4", "c7c6", "a4b4"])
+
+
+def test_stored_puzzles_are_retagged_once_per_tagger_version():
+    import json
+    from analysis import motifs
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE plan_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    con.execute("CREATE TABLE puzzles (id TEXT PRIMARY KEY, fen TEXT, line TEXT, motifs TEXT)")
+    con.execute("INSERT INTO puzzles VALUES ('p', 'r1bqk2r/pp3ppp/2n1pn2/2pp4/3PP3/P1PB1P2/2P1N1PP/R1BQK2R b KQkq - 2 8', "
+                "'[\"c5c4\", \"d3c4\", \"d5c4\"]', '[\"quietMove\"]')")
+    assert motifs.retag_stored(con) == 1
+    assert "trappedPiece" in json.loads(con.execute("SELECT motifs FROM puzzles").fetchone()[0])
+    con.execute("UPDATE puzzles SET motifs='[]'")
+    assert motifs.retag_stored(con) == 0      # already at this version

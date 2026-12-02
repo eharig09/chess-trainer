@@ -227,17 +227,43 @@ def hanging_piece(boards, line, solver) -> bool:
     return t is not None and t.piece_type != chess.PAWN and not b.attackers(not solver, mv.to_square) and len(line) <= 3
 
 
+def _escapes(b: chess.Board, m: chess.Move) -> bool:
+    """Does move m get the piece to safety: a square the other side doesn't attack, or one only attacked by
+    pieces worth at least as much and defended; or a capture worth at least the piece (a trade)?"""
+    piece = b.piece_at(m.from_square)
+    worth = VALUE[piece.piece_type]
+    if b.is_capture(m) and not b.is_en_passant(m) and VALUE[b.piece_type_at(m.to_square)] >= worth:
+        return True
+    a = b.copy(stack=False)
+    a.push(m)
+    attackers = a.attackers(not piece.color, m.to_square)
+    if not attackers:
+        return True
+    if any(VALUE[a.piece_type_at(s)] < worth for s in attackers):
+        return False
+    return bool(a.attackers(piece.color, m.to_square))
+
+
 def trapped_piece(boards, line, solver) -> bool:
+    """A piece (knight or more) is won because it had no safe square on the opponent's turn: either it stayed and
+    was taken, or it ran to its only square and was taken there (bishop trapped by a pawn: ...c4, Bxc4 dxc4)."""
     for i, sq, t in _solver_captures(boards, line, solver):
         if i == 0 or t is None or VALUE[t.piece_type] < 3:
             continue
-        b = boards[i]
-        # the piece had nowhere safe to go on the opponent's previous turn
-        prev = boards[i - 1]
-        if prev.piece_at(sq) != t:
+        prev, reply = boards[i - 1], line[i - 1]
+        if prev.is_check():
+            continue                  # blocking a check or answering it: forced, not trapped
+        if prev.piece_at(sq) == t:
+            origin = sq
+        elif (reply.to_square == sq and prev.piece_at(reply.from_square) == t
+              and prev.piece_type_at(sq) in (None, chess.PAWN)):
+            origin = reply.from_square   # (taking a piece there would be a lure or a trade, not a trap)
+        else:
             continue
-        dests = [m.to_square for m in prev.legal_moves if m.from_square == sq]
-        if dests and all(prev.is_attacked_by(solver, d) for d in dests):
+        if not prev.is_attacked_by(solver, origin):
+            continue                  # nothing threatened it: it was lured, not trapped
+        moves = [m for m in prev.legal_moves if m.from_square == origin]
+        if moves and not any(_escapes(prev, m) for m in moves):
             return True
     return False
 
@@ -335,6 +361,29 @@ def tag(fen: str, line_uci: list[str]) -> list[str]:
     if "mate" in tags:
         tags.append(f"mateIn{(len(line) + 1) // 2}")
     return tags
+
+
+# Bump when a tagger changes: puzzles already stored are re-tagged once at startup (retag_stored).
+VERSION = 2
+
+
+def retag_stored(con) -> int:
+    """Re-tag the puzzles from my games if they were tagged by an older version. Returns how many changed."""
+    import json
+    key = "motif_tagger_version"
+    r = con.execute("SELECT value FROM plan_settings WHERE key=?", (key,)).fetchone()
+    if r and int(r[0]) >= VERSION:
+        return 0
+    changed = []
+    for pid, fen, line, old in con.execute("SELECT id, fen, line, motifs FROM puzzles WHERE line IS NOT NULL").fetchall():
+        new = tag(fen, json.loads(line))
+        if new != json.loads(old or "[]"):
+            changed.append((json.dumps(new), pid))
+    con.executemany("UPDATE puzzles SET motifs=? WHERE id=?", changed)
+    con.execute("INSERT INTO plan_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(VERSION)))
+    con.commit()
+    return len(changed)
 
 
 def label(tag_: str) -> str:

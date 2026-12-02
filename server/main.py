@@ -4,7 +4,7 @@ Dev:  .venv/Scripts/python -m uvicorn server.main:app --reload --port 8000
 """
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -42,6 +42,10 @@ async def lifespan(_app: FastAPI):
     import threading
     from analysis import kpk
     threading.Thread(target=kpk.warm, name="kpk", daemon=True).start()   # solves K+P v K for the endgame drills
+    from analysis import motifs
+    from analysis.common import connect
+    with closing(connect()) as con:
+        motifs.retag_stored(con)   # puzzles tagged by an older motif tagger get today's tags
     yield
     close_play_engine()
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs

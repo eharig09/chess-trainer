@@ -837,3 +837,77 @@ def test_stored_puzzles_are_retagged_once_per_tagger_version():
     assert "trappedPiece" in json.loads(con.execute("SELECT motifs FROM puzzles").fetchone()[0])
     con.execute("UPDATE puzzles SET motifs='[]'")
     assert motifs.retag_stored(con) == 0      # already at this version
+
+
+def _safety_db(tmp_path):
+    """A game where my 21.Qh5?? hangs the queen to ...Nxh5, with cached evals so no engine is needed."""
+    import json
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    before = chess.Board("6k1/8/5n2/8/8/8/5PPP/3Q2K1 w - - 0 21")
+    mine, theirs = chess.Move.from_uci("d1h5"), chess.Move.from_uci("f6h5")
+    after = before.copy(); after.push(mine)
+    final = after.copy(); final.push(theirs)
+    con.execute("INSERT INTO games (id, date, my_color, opponent, time_control) VALUES ('g', '2026-12-01', 'white', 'x', '600+0')")
+    for ply, b, mv, is_mine in ((41, before, mine, 1), (42, after, theirs, 0)):
+        nb = b.copy(); nb.push(mv)
+        con.execute("INSERT INTO moves (game_id, ply, san, uci, fen_before, epd_before, epd_after, is_mine) VALUES (?,?,?,?,?,?,?,?)",
+                    ("g", ply, b.san(mv), mv.uci(), b.fen(), b.epd(), nb.epd(), is_mine))
+    con.execute("""INSERT INTO puzzles (id, game_id, ply, source, found, fen, solver, line, prev_uci, motifs)
+                   VALUES ('g-42', 'g', 42, 'opponent', 1, ?, 'black', '["f6h5"]', 'd1h5', '["hangingPiece"]')""", (after.fen(),))
+    ev = lambda epd, cp, best, pv: con.execute(
+        "INSERT INTO evals (epd, cp, best_uci, multipv, nodes) VALUES (?,?,?,?,1)",
+        (epd, cp, best, json.dumps([{"uci": best, "cp": cp, "mate": None, "pv": pv}])))
+    ev(before.epd(), 500, "d1d8", ["d1d8", "g8g7"])
+    ev(after.epd(), -400, "f6h5", ["f6h5", "g2g3"])
+    ev(final.epd(), -400, "g2g3", ["g2g3"])
+    con.commit()
+    return con
+
+
+def test_blunder_check_grades_the_punishing_reply(tmp_path):
+    from analysis import safety
+    con = _safety_db(tmp_path)
+    assert ("g", 41) in safety.unsafe_keys(con)
+    item = safety.safety_position(con)
+    assert item["move"]["san"] == "Qh5" and item["fen"].startswith("6k1/8/5n2")
+    r = safety.safety_answer(con, "g", 41, True, "f6h5", 4.0)
+    assert r["unsafe"] and r["correct"] and r["reply"]["ok"]
+    assert r["line_san"] == ["Nxh5"] and r["better"]["san"] == "Qd8+" and r["opponent_found"]
+    r = safety.safety_answer(con, "g", 41, False, None, 2.0)          # called it safe: wrong
+    assert r["unsafe"] and not r["correct"]
+    assert safety.summary(con)["safety"]["missed_blunders"] == 1
+
+
+def test_scan_counts_pieces_not_pawns(tmp_path):
+    from analysis import safety
+    # the e5 knight is attacked by the d4 pawn and the d3 bishop by the knight; the h7 pawn hangs to the bishop but
+    # pawns don't count
+    b = chess.Board("4k3/7p/8/4n3/3P4/3B4/8/4K3 w - - 0 1")
+    assert sorted(chess.square_name(s) for s in safety.hanging_pieces(b)) == ["d3", "e5"]
+
+
+def test_master_notes_mark_a_slip_and_the_better_move(tmp_path):
+    import json
+    from analysis import master_notes as mn
+    from analysis.common import connect
+    con = connect(tmp_path / "m.db")
+    b = chess.Board("6k1/8/5n2/8/8/8/5PPP/3Q2K1 w - - 0 1")
+    moves = []
+    for u in ("d1h5", "f6h5"):
+        mv = chess.Move.from_uci(u)
+        moves.append({"ply": len(moves) + 1, "san": b.san(mv), "uci": u, "fen_before": b.fen(), "notes": []})
+        b.push(mv)
+    lines = {moves[0]["fen_before"]: [("d1d8", 500, ["d1d8", "g8g7"]), ("d1d4", 450, ["d1d4"])],
+             moves[1]["fen_before"]: [("f6h5", -400, ["f6h5", "g2g3"]), ("g8f8", 900, ["g8f8"])],
+             b.fen(): [("g2g3", -400, ["g2g3"])]}
+    for fen, ls in lines.items():
+        con.execute("INSERT INTO evals (epd, cp, best_uci, multipv) VALUES (?,?,?,?)",
+                    (chess.Board(fen).epd(), ls[0][1], ls[0][0],
+                     json.dumps([{"uci": u, "cp": cp, "mate": None, "pv": pv} for u, cp, pv in ls])))
+    a = mn.annotate(con, moves, 0)
+    slip, punish = a["moves"][1], a["moves"][2]
+    assert slip["symbol"] == "??" and slip["kind"] == "mistake" and "Qd8+" in slip["notes"][-1]
+    # taking the queen is the reply that punishes it (a recapture on h5, so not an "only move" though)
+    assert punish["key"] and punish["kind"] == "tactic" and "Punishes the previous move." in punish["notes"]
+    assert len(a["curve"]) == 2 and a["curve"][0] < 20

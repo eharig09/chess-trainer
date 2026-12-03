@@ -180,9 +180,18 @@ def move_notes(b: chess.Board, mv: chess.Move, ply: int, prev: chess.Move | None
             out.append(("activity", f"Rook to the {fk} {chess.FILE_NAMES[chess.square_file(mv.to_square)]}-file."))
         elif seventh(mv.to_square, color) and not seventh(mv.from_square, color):
             out.append(("activity", "Rook to the 7th rank."))
-    if ply <= 24 and mv.from_square in undeveloped(b, color):
-        out.append(("activity", f"Develops the {NAME[p.piece_type]}."))
-    if is_break(b, mv) and not (prev and b.is_capture(mv) and prev.to_square == mv.to_square):
+    # development: said once, when the last minor piece comes out (or still isn't out by move 12), and castling
+    home = undeveloped(b, color)
+    if ply <= 40 and mv.from_square in home and len(home) == 1:
+        out.append(("activity", f"{side} has all four minor pieces out (move {(ply + 1) // 2})."))
+    if b.is_castling(mv):
+        out.append(("activity", f"{side} castles: the king is safe and a rook heads for the centre."))
+    if ply in (23, 24):
+        left = undeveloped(after, color)
+        if len(left) >= 2:
+            out.append(("activity", f"Move 12 and {side} still has {len(left)} minor pieces at home."))
+    # a pawn break proper: a pawn move that challenges an enemy pawn (captures of pawns are exchanges, not breaks)
+    if is_break(b, mv) and not b.is_capture(mv):
         out.append(("structure", f"Pawn break: {b.san(mv)} challenges the pawn chain."))
     # pawn weaknesses: created by this move (present right after it) and still there once the position settles
     # (two and four plies later), so mid-trade states don't count and later moves don't get credited here

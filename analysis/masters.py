@@ -62,7 +62,19 @@ def fetch_theme(con, theme: str, per_start: int = 6) -> int:
     return added
 
 
+_games: dict[str, dict] = {}       # parsed and annotated games (a game's moves never change)
+
+
 def game(con, gid: str) -> dict | None:
+    if gid in _games:
+        return dict(_games[gid])
+    g = _game(con, gid)
+    if g is not None:
+        _games[gid] = g
+    return None if g is None else dict(g)
+
+
+def _game(con, gid: str) -> dict | None:
     r = con.execute("SELECT * FROM master_games WHERE id=?", (gid,)).fetchone()
     if not r and gid.startswith("hist-"):     # history games are stored on first use
         from analysis import history

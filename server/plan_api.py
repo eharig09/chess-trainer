@@ -338,10 +338,22 @@ def today_session(con=Depends(db)):
                      "done": fups_today, "minutes": 3 * len(fup_items), "items": fup_items,
                      "href": fup_items[0]["href"] if fup_items else None,
                      "why": "What your reviews found: the tactics you missed, the line you left, the ending that slipped."}
+    from analysis import safety
+    sd = safety.today_counts(con)
+    scan_step = {"key": "scan", "kind": "new", "title": "Scan: anything hanging?",
+                 "due": 0 if sd["scan"] >= safety.DAILY_SCAN else 1, "done": sd["scan"], "minutes": 2,
+                 "why": "Warm-up: eight positions on a timer, click every loose piece, yours and theirs. Free pieces are "
+                        "the tactic you miss and hand over most."}
+    safety_step = {"key": "safety", "kind": "review", "title": "Is my move safe?",
+                   "due": max(0, safety.DAILY_SAFETY - sd["safety"]), "done": sd["safety"], "minutes": 8,
+                   "why": "Your own moves: safe, or did it hand them a tactic? Show the punishment. Most of the points "
+                          "you lose go this way; misses come back the next day."}
     due_puzzles = min(q["tactics"], review_room)
     new_left = max(0, schedule.NEW_PUZZLES_PER_DAY - fresh_puzzles["total"])
     steps = [
+        scan_step,
         *([review_step, followup_step] if fresh else [followup_step]),
+        safety_step,
         {"key": "puzzles", "kind": "review", "title": "Tactics review", "due": due_puzzles, "done": reviewed_today,
          "minutes": 2 * min(due_puzzles, 10), "waiting": q["tactics"], "cap": schedule.REVIEW_PUZZLES_PER_DAY,
          "why": "Positions you got wrong before (from your games, the library and Lichess), spaced out so they stick."},

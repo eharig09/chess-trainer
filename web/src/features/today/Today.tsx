@@ -12,11 +12,13 @@ import { Cards } from "../review/Journal";
 import { Trainer } from "../tactics/Trainer";
 import { PageLoading } from "../../components/Loading";
 import { SyncControl } from "../../components/SyncControl";
+import { SafetyCheck } from "../think/SafetyCheck";
+import { Scan } from "../think/Scan";
 
 type StepKind = "review" | "new" | "play" | "plan";
 interface Step {
   key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "followups" | "weekly"
-    | "endgame_session" | "opening" | "calc" | "master" | "game";
+    | "endgame_session" | "opening" | "calc" | "master" | "game" | "scan" | "safety";
   kind: StepKind;
   title: string; due: number; done: number; minutes: number; why: string;
   /** Tactics review: how many are due in all, and the day's cap (the rest wait for tomorrow). */
@@ -45,7 +47,7 @@ interface TodayData {
 }
 const KIND_LABEL: Record<StepKind, string> = { review: "Review", new: "New", play: "Play", plan: "Plan" };
 
-const INLINE = new Set(["puzzles", "journal", "repertoire", "slow"]);
+const INLINE = new Set(["puzzles", "journal", "repertoire", "slow", "scan", "safety"]);
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export function Today() {
@@ -123,6 +125,8 @@ export function Today() {
     return <Trainer key={running} mode={running === "puzzles" ? "due" : "slow"} motif={null} guessable={tov.guessable}
       steps={tov.slow_puzzle} rule={tov.session_rule} onExit={back} />;
   }
+  if (running === "scan") return <Scan onExit={back} />;
+  if (running === "safety") return <SafetyCheck onExit={back} />;
   if (running === "journal" && cards) {
     return (
       <section className="page wide">
@@ -356,6 +360,8 @@ function stepDue(s: Step): string {
     case "review": return s.game ? `${s.due > 1 ? `${s.due} games waiting · ` : ""}first: vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
     case "followups": return `${s.due} thing${s.due === 1 ? "" : "s"} to train`;
     case "weekly": return "most answers are suggested";
+    case "scan": return "one round of 8 positions, about 2 minutes";
+    case "safety": return `${s.due} more move${s.due === 1 ? "" : "s"} to check today`;
   }
 }
 
@@ -377,6 +383,8 @@ function doneText(s: Step): string {
     case "themes": return `${s.done} library puzzles today`;
     case "weekly": return "✓ next week's focus is set";
     case "followups": return `${s.done} done today`;
+    case "scan": return s.due ? `${s.done} positions so far` : `✓ ${s.done} positions scanned today`;
+    case "safety": return `${s.done} moves checked today`;
     default: return "";
   }
 }

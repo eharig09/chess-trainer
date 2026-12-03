@@ -1,0 +1,62 @@
+"""Blunder check ("Is my move safe?") and the hanging-piece scan, on positions from my games (analysis/safety.py)."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from analysis import safety
+from server.deps import db
+
+router = APIRouter(prefix="/api/safety")
+
+
+@router.get("/summary")
+def summary(con=Depends(db)):
+    return {**safety.summary(con), "daily": {"safety": safety.DAILY_SAFETY, "scan": safety.DAILY_SCAN}}
+
+
+@router.get("/position")
+def position(con=Depends(db)):
+    p = safety.safety_position(con)
+    if not p:
+        raise HTTPException(404, "No positions yet: sync and analyse some games first.")
+    return p
+
+
+class SafetyIn(BaseModel):
+    game_id: str
+    ply: int
+    said_unsafe: bool
+    reply_uci: str | None = Field(default=None, pattern="^[a-h][1-8][a-h][1-8][qrbn]?$")
+    seconds: float | None = None
+
+
+@router.post("/answer")
+def answer(a: SafetyIn, con=Depends(db)):
+    try:
+        return safety.safety_answer(con, a.game_id, a.ply, a.said_unsafe, a.reply_uci, a.seconds)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/scan/position")
+def scan_position(con=Depends(db)):
+    p = safety.scan_position(con)
+    if not p:
+        raise HTTPException(404, "No positions yet: sync some games first.")
+    return p
+
+
+class ScanIn(BaseModel):
+    game_id: str
+    ply: int
+    picked: list[str] = Field(default_factory=list)
+    seconds: float | None = None
+
+
+@router.post("/scan/answer")
+def scan_answer(a: ScanIn, con=Depends(db)):
+    try:
+        return safety.scan_answer(con, a.game_id, a.ply, a.picked, a.seconds)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, type DrillSummary } from "../../api";
+import { api, type DrillSummary, type SafetySummary } from "../../api";
 import { Routine } from "./Routine";
+import { SafetyCheck } from "./SafetyCheck";
+import { Scan } from "./Scan";
 import { Worksheet } from "./Worksheet";
 
-type Mode = "routine" | "calc" | null;
+type Mode = "routine" | "calc" | "safe" | "scan" | null;
+const MODES = ["routine", "calc", "safe", "scan"];
 
 const ROUTINE_STEPS: [string, string][] = [
   ["changed", "What did the last move change?"], ["checks", "Every legal check"], ["candidates", "Candidate moves"],
@@ -15,22 +18,30 @@ const CALC_PARTS: [string, string][] = [
 
 const modeFromHash = (): Mode => {
   const sub = window.location.hash.replace(/^#\/think\/?/, "").split(/[/?]/)[0];
-  return sub === "routine" || sub === "calc" ? sub : null;
+  return MODES.includes(sub) ? (sub as Mode) : null;
 };
 
 export function Think() {
   const [mode, setMode] = useState<Mode>(modeFromHash);
   const [sum, setSum] = useState<DrillSummary | null>(null);
+  const [safe, setSafe] = useState<SafetySummary | null>(null);
   useEffect(() => {
     const on = () => setMode(modeFromHash());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  useEffect(() => { if (!mode) api.drillSummary().then(setSum).catch(() => setSum(null)); }, [mode]);
+  useEffect(() => {
+    if (mode) return;
+    api.drillSummary().then(setSum).catch(() => setSum(null));
+    api.safetySummary().then(setSafe).catch(() => setSafe(null));
+  }, [mode]);
 
   const exit = () => { window.location.hash = "#/think"; };
   if (mode === "routine") return <Routine onExit={exit} />;
   if (mode === "calc") return <Worksheet onExit={exit} />;
+  if (mode === "safe") return <SafetyCheck onExit={exit} />;
+  if (mode === "scan") return <Scan onExit={exit} />;
+  const sf = safe?.safety, sc = safe?.scan;
 
   return (
     <section className="page wide">
@@ -44,6 +55,27 @@ export function Think() {
         </div>
       </header>
       <div className="mode-grid two">
+        <div className="card mode feature">
+          <h3>Is my move safe?</h3>
+          <p className="small">A move you played, drawn on the board. Safe, or not? If not, show the reply that punishes
+            it. Half really handed your opponent a tactic ({safe?.pool ?? "…"} such moves in your games); half were sound.</p>
+          {sf && sf.n > 0 ? (
+            <p className="small muted">Last {sf.n}: {Math.round((100 * sf.ok) / sf.n)}% right · unsafe moves called safe:{" "}
+              {sf.missed_blunders}/{sf.n_unsafe} · false alarms: {sf.false_alarms}/{sf.n_safe}
+              {sf.wrong_reply ? ` · right instinct, wrong reply: ${sf.wrong_reply}` : ""}.</p>
+          ) : <p className="small muted">Ten a day is on your plan.</p>}
+          <a className="button primary" href="#/think/safe">Check my moves</a>
+        </div>
+        <div className="card mode feature">
+          <h3>Scan: anything hanging?</h3>
+          <p className="small">Eight positions, {12} seconds each: click every piece, yours or theirs, that's hanging. A
+            two-minute warm-up for the "is anything loose?" habit.</p>
+          {sc && sc.n > 0 ? (
+            <p className="small muted">Last {sc.n}: {Math.round((100 * sc.ok) / sc.n)}% clean · missed: {sc.missed_mine} of
+              yours, {sc.missed_theirs} of theirs · wrongly picked: {sc.extra}.</p>
+          ) : <p className="small muted">One round a day is on your plan.</p>}
+          <a className="button primary" href="#/think/scan">Start a scan</a>
+        </div>
         <div className="card mode feature">
           <h3>Thinking routine</h3>
           <ol className="procedure static">

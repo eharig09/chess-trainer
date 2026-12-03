@@ -591,6 +591,28 @@ export interface ThemeAttemptResult {
   correct: boolean; exact: boolean; san: string; best_san: string; best_uci: string; played_san: string;
   played_uci: string; game_loss: number; loss: number; note: string;
 }
+// ---- blunder check and scan (analysis/safety.py)
+export interface SafetyGame { date: string; opponent: string; opp_elo: number | null; time_control: string; my_color: Side }
+export interface SafetyItem {
+  game_id: string; ply: number; fen: string; color: Side; game: SafetyGame;
+  move: { uci: string; san: string; label: string }; last_move: { uci: string; label: string } | null;
+}
+export interface SafetyResult {
+  unsafe: boolean; correct: boolean; said_unsafe: boolean; win_before: number | null; win_after: number | null;
+  reply: { uci: string; san: string; my_win_after: number | null; ok: boolean } | null;
+  better?: { uci: string; san: string }; line?: string[]; line_san?: string[]; line_text?: string; motifs?: string[];
+  opponent_found?: boolean; opponent_played?: string | null; their_best?: { uci: string; san: string };
+}
+export interface ScanItem {
+  game_id: string; ply: number; fen: string; color: Side; seconds: number; game: SafetyGame;
+  last_move: { uci: string; label: string } | null;
+}
+export interface ScanResult { correct: boolean; found: string[]; missed: string[]; extra: string[]; details: string[] }
+export interface SafetySummary {
+  safety: { n: number; ok: number; missed_blunders: number; false_alarms: number; wrong_reply: number; n_unsafe: number; n_safe: number };
+  scan: { n: number; ok: number; missed_mine: number; missed_theirs: number; extra: number; hanging: number };
+  today: { safety: number; scan: number }; daily: { safety: number; scan: number }; pool: number;
+}
 export interface MasterMove { ply: number; san: string; uci: string; fen_before: string; notes: { theme: string; text: string }[] }
 export interface MasterGame extends Omit<MasterGameRow, "best" | "finished"> {
   start_line: string; moves: MasterMove[]; start_ply: number; result: string; event: string; date: string;
@@ -600,6 +622,20 @@ export interface MasterGame extends Omit<MasterGameRow, "best" | "finished"> {
 export interface MasterGuess {
   exact: boolean; points: number; guess_san: string; master_san: string; diff: number | null;
   master_win?: number | null; guess_win?: number | null;
+  /** The master went wrong and the guess matches the engine's best instead. */
+  better?: boolean; best_san?: string | null; refutation?: string | null;
+}
+export type MasterMomentKind = "only" | "tactic" | "punish" | "mistake";
+export interface MasterMoment {
+  symbol: string; key: boolean; kind: MasterMomentKind | null; loss: number; notes: string[]; best: string; best_san: string;
+  /** Not a key moment, but the best move stands out from the rest: worth a guess. */
+  choice: boolean;
+}
+export interface MasterNotes {
+  progress: { done: number; total: number; running: boolean } | null;
+  moves: Record<string, MasterMoment>;
+  /** White's win% after each ply from the end of the book on (null: not analysed yet). */
+  curve: (number | null)[];
 }
 
 // ---------------------------------------------------------------- repertoire workflow
@@ -684,7 +720,16 @@ export const api = {
     get<ThemeExample>(`/api/themes/example?theme=${theme}${kind ? `&kind=${kind}` : ""}`),
   themeAttempt: (id: string, uci: string) => send<ThemeAttemptResult>("POST", `/api/themes/example/${id}/attempt`, { uci }),
   fetchMasters: (theme: string) => send<{ added: number }>("POST", `/api/themes/${theme}/masters/fetch`),
+  safetySummary: () => get<SafetySummary>("/api/safety/summary"),
+  safetyPosition: () => get<SafetyItem>("/api/safety/position"),
+  safetyAnswer: (b: { game_id: string; ply: number; said_unsafe: boolean; reply_uci?: string | null; seconds?: number }) =>
+    send<SafetyResult>("POST", "/api/safety/answer", b),
+  scanPosition: () => get<ScanItem>("/api/safety/scan/position"),
+  scanAnswer: (b: { game_id: string; ply: number; picked: string[]; seconds?: number }) =>
+    send<ScanResult>("POST", "/api/safety/scan/answer", b),
   masterGame: (id: string) => get<MasterGame>(`/api/masters/${id}`),
+  masterAnalyse: (id: string) => send<{ done: number; total: number; running: boolean }>("POST", `/api/masters/${id}/analyse`),
+  masterNotes: (id: string) => get<MasterNotes>(`/api/masters/${id}/notes`),
   masterGuess: (id: string, ply: number, uci: string) => send<MasterGuess>("POST", `/api/masters/${id}/guess`, { ply, uci }),
   masterFinish: (id: string, b: { side: Side; guessed: number; exact: number; points: number; max_points: number; finished: boolean }) =>
     send<{ ok: boolean; counted: boolean }>("POST", `/api/masters/${id}/finish`, b),

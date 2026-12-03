@@ -8,6 +8,7 @@ import chess
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from analysis import master_notes as mn
 from analysis import masters as ms
 from analysis import themes as th
 from analysis.common import win_pct
@@ -132,6 +133,23 @@ def master_game(gid: str, con=Depends(db)):
     return g
 
 
+@router.post("/masters/{gid}/analyse")
+def master_analyse(gid: str, con=Depends(db)):
+    """Start the engine pass over the game (background); poll /notes for what's ready."""
+    g = ms.game(con, gid)
+    if not g:
+        raise HTTPException(404, "game not available")
+    return mn.start(gid, g["moves"], g["start_ply"])
+
+
+@router.get("/masters/{gid}/notes")
+def master_notes(gid: str, con=Depends(db)):
+    g = ms.game(con, gid)
+    if not g:
+        raise HTTPException(404, "game not available")
+    return {"progress": mn.progress(gid), **mn.annotate(con, g["moves"], g["start_ply"])}
+
+
 class MasterGuessIn(BaseModel):
     ply: int
     uci: str
@@ -152,8 +170,15 @@ def master_guess(gid: str, gi: MasterGuessIn, con=Depends(db)):
     wm, wg = _win_after(con, b, master, b.turn), _win_after(con, b, mv, b.turn)
     diff = None if wm is None or wg is None else round(wm - wg, 1)
     pts = 1 if diff is not None and diff <= SAME_AS_MASTER else 0
-    return {"exact": False, "points": pts, "guess_san": b.san(mv), "master_san": m["san"], "diff": diff,
-            "master_win": None if wm is None else round(wm, 1), "guess_win": None if wg is None else round(wg, 1)}
+    fb = mn.guess_feedback(con, b, mv)
+    # where the master went wrong, matching the engine's best (within the same margin) is worth full points
+    better = (diff is not None and diff <= -5 and fb.get("best_win") is not None
+              and wg is not None and fb["best_win"] - wg <= SAME_AS_MASTER)
+    if better:
+        pts = 2
+    return {"exact": False, "points": pts, "guess_san": b.san(mv), "master_san": m["san"], "diff": diff, "better": better,
+            "master_win": None if wm is None else round(wm, 1), "guess_win": None if wg is None else round(wg, 1),
+            "best_san": fb.get("best_san"), "refutation": fb.get("refutation") if diff is not None and diff >= 10 else None}
 
 
 class FinishIn(BaseModel):

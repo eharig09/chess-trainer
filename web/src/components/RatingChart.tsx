@@ -18,6 +18,7 @@ export function RatingChart({ points, target, planStart, label }: {
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
+  const games = points.some((p) => p.opponent);       // game ratings (vs a day-by-day puzzle rating)
 
   const shown = useMemo(() => {
     if (!points.length) return [];
@@ -28,7 +29,7 @@ export function RatingChart({ points, target, planStart, label }: {
   }, [points, range, planStart]);
   useEffect(() => setHover(null), [range, points]);
 
-  if (!points.length) return <p className="muted">No rated games at this speed yet.</p>;
+  if (!points.length) return <p className="muted">{/puzzle/i.test(label) ? "No puzzle rating history yet: it needs your Lichess token." : "No rated games at this speed yet."}</p>;
 
   const x0 = day(shown[0].date), x1 = Math.max(day(shown[shown.length - 1].date), x0 + 1);
   const vals = shown.map((p) => p.rating);
@@ -138,7 +139,7 @@ export function RatingChart({ points, target, planStart, label }: {
             <strong className="num">{hp.rating}</strong>
             {hp.diff !== null && <span className={hp.diff >= 0 ? "good-ink" : "bad-ink"}> {hp.diff >= 0 ? "+" : ""}{hp.diff}</span>}
             <span className="small muted"> · {shortDate(hp.date)}</span>
-            <div className="small">{hp.result} vs {hp.opponent}</div>
+            {hp.opponent && <div className="small">{hp.result} vs {hp.opponent}</div>}
           </div>
         )}
       </div>
@@ -146,11 +147,12 @@ export function RatingChart({ points, target, planStart, label }: {
       {table && (
         <div className="rc-table">
           <table className="table compact">
-            <thead><tr><th>Date</th><th className="num">Rating</th><th className="num">Change</th><th>Result</th><th>Opponent</th></tr></thead>
+            <thead><tr><th>Date</th><th className="num">Rating</th><th className="num">Change</th>{games && <><th>Result</th><th>Opponent</th></>}</tr></thead>
             <tbody>
               {[...shown].reverse().map((p) => (
                 <tr key={p.id}><td className="date">{shortDate(p.date)}</td><td className="num">{p.rating}</td>
-                  <td className="num">{p.diff === null ? "–" : (p.diff > 0 ? `+${p.diff}` : p.diff)}</td><td>{p.result}</td><td>{p.opponent}</td></tr>
+                  <td className="num">{p.diff === null ? "–" : (p.diff > 0 ? `+${p.diff}` : p.diff)}</td>
+                  {games && <><td>{p.result}</td><td>{p.opponent}</td></>}</tr>
               ))}
             </tbody>
           </table>

@@ -199,6 +199,42 @@ def test_lichess_puzzles_are_imported_timed_and_the_misses_come_back_for_review(
     assert lp.latest(con, "b")["solution"] == "a1a8"
 
 
+def test_puzzle_rating_is_live_with_todays_change_and_survives_a_lost_connection(monkeypatch):
+    import urllib.error
+    from datetime import date, timedelta
+    from analysis import lichess_puzzles as lp
+    con = _lichess_db()
+    monkeypatch.setattr(lp, "_rating", {"at": 0.0, "data": None})
+    y = date.today() - timedelta(days=1)
+    state = {"rating": 1990, "down": False}
+    calls = []
+
+    def get(url, token):
+        calls.append(url)
+        if state["down"]:
+            raise urllib.error.URLError("offline")
+        if url.endswith("rating-history"):
+            return [{"name": "blitz", "points": [[2020, 0, 1, 1200]]},
+                    {"name": "puzzle", "points": [[2026, 10, 29, 1951], [y.year, y.month - 1, y.day, 1990]]}]
+        return {"perfs": {"puzzle": {"games": 1628, "rating": state["rating"], "rd": 63}}}
+
+    r = lp.puzzle_rating(con, "tok", get=get)
+    assert r["rating"] == 1990 and r["today_change"] == 0 and len(calls) == 2
+    assert lp.rating_history(con)[-1]["day"] == y.isoformat()          # nothing played today yet: no point for today
+    state["rating"] = 2004
+    assert lp.puzzle_rating(con, "tok", get=get)["rating"] == 1990 and len(calls) == 2      # reused for a minute
+    r = lp.puzzle_rating(con, "tok", force=True, get=get)
+    assert r["rating"] == 2004 and r["today_change"] == 14
+    assert [h["day"] for h in lp.rating_history(con)][-2:] == [y.isoformat(), date.today().isoformat()]
+    state["down"] = True
+    r = lp.puzzle_rating(con, "tok", force=True, get=get)
+    assert r["rating"] == 2004 and r["error"] == "<urlopen error offline>"
+    # without the token: the rating only, no history request
+    state["down"] = False
+    lp.puzzle_rating(con, None, force=True, get=get)
+    assert not calls[-1].endswith("rating-history")
+
+
 def test_plan_weeks_run_monday_to_sunday_with_a_short_first_week():
     from datetime import date
     from analysis import plan, schedule
@@ -492,6 +528,7 @@ def test_lichess_sweep_checks_the_whole_history(tmp_path, monkeypatch):
     monkeypatch.setattr(sync_mod.urllib.request, "urlopen", fake_open)
     monkeypatch.setattr(sync_mod, "RAW_DIR", tmp_path)
     monkeypatch.setattr(sync_mod.lichess_puzzles, "fetch", lambda *a, **k: {"added": 0, "error": None})   # its own test
+    monkeypatch.setattr(sync_mod.lichess_puzzles, "puzzle_rating", lambda *a, **k: {"rating": None})
     started = []
     monkeypatch.setattr(engine, "start_job", lambda: started.append(1) or True)
 

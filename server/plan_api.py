@@ -51,6 +51,15 @@ def plan_overview(con=Depends(db)):
     }
 
 
+@router.get("/plan/puzzle-rating")
+def puzzle_rating(force: bool = False, con=Depends(db)):
+    """My Lichess puzzle rating right now (Lichess is asked at most once a minute unless `force`)."""
+    from analysis import explorer, lichess_puzzles
+    s = plan.get_settings(con)
+    r = lichess_puzzles.puzzle_rating(con, explorer.token(), force=force)
+    return {**r, "start": s.get("puzzle_rating_start")}
+
+
 @router.get("/plan/week/{week}")
 def plan_week(week: int, con=Depends(db)):
     if not 1 <= week <= plan.WEEKS:

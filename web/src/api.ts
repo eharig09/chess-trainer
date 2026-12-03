@@ -298,6 +298,11 @@ export interface PlanOverview {
   last_sync: { ts: string; added: number; error: string | null } | null;
   engine_running: boolean;
 }
+/** My Lichess puzzle rating right now; `error` set (and the last known rating kept) when Lichess can't be reached. */
+export interface PuzzleRating {
+  rating: number | null; rd: number | null; provisional: boolean; games: number | null; fetched_at: string | null;
+  error: string | null; today_change: number | null; history_days: number; start: number | null;
+}
 /** An annotated opening study: built in (my repertoire) or imported from Lichess / PGN. */
 export interface OpeningStudyInfo {
   id: string; title: string; about: string | null; source: "built-in" | "lichess" | "pgn"; url: string | null;
@@ -769,6 +774,7 @@ export const api = {
   planQueue: () => get<{ tactics: number; library?: number; endgames: number; journal: number; repertoire: Record<Side, number>; repertoire_waiting?: number;
     unreviewed: { id: string; date: string; opponent: string; my_color: Side; result: string }[]; history: number }>("/api/plan/queue"),
   planWeek: (w: number) => get<PlanWeek>(`/api/plan/week/${w}`),
+  puzzleRating: (force = false) => get<PuzzleRating>(`/api/plan/puzzle-rating${force ? "?force=true" : ""}`),
   activity: () => get<Activity>("/api/activity"),
   practiceEndgames: () => get<{ topics: DrillTopic[]; puzzles: LibSet[]; rating: { rating: number; games: number }; rule: { window: number; need: number } }>("/api/practice/endgames"),
   practiceTutorial: (topic: string) => get<Tutorial>(`/api/practice/endgames/${topic}/tutorial`),

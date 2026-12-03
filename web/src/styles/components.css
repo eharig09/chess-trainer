@@ -160,6 +160,10 @@ kbd {
 }
 .tile-num { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .tile-label { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+.live-dot { display: inline-block; width: 6px; height: 6px; margin-left: 0.4em; border-radius: 50%; vertical-align: middle;
+  background: var(--good); animation: live-pulse 2.4s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 .tiles.compact { margin: 0; }
 .tiles.compact .tile { min-width: 90px; padding: 0.5rem 0.7rem; box-shadow: none; }
 .tiles.compact .tile-num { font-size: 1.35rem; }

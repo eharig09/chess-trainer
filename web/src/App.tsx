@@ -254,7 +254,7 @@ function ResultTile({ label, wdl }: { label: string; wdl: WDL }) {
 }
 
 function RatingCard() {
-  const [speed, setSpeed] = useState<"rapid" | "blitz">("rapid");
+  const [speed, setSpeed] = useState<"rapid" | "blitz" | "puzzle">("rapid");
   const [pts, setPts] = useState<RatingPoint[] | null>(null);
   const [plan, setPlan] = useState<{ start: string; target: [number, number] } | null>(null);
   useEffect(() => { setPts(null); api.ratings(speed).then(setPts).catch(() => setPts([])); }, [speed]);
@@ -268,10 +268,11 @@ function RatingCard() {
         <div className="seg compact" role="group" aria-label="Speed">
           <button aria-pressed={speed === "rapid"} onClick={() => setSpeed("rapid")}>Rapid</button>
           <button aria-pressed={speed === "blitz"} onClick={() => setSpeed("blitz")}>Blitz</button>
+          <button aria-pressed={speed === "puzzle"} onClick={() => setSpeed("puzzle")}>Puzzles</button>
         </div>
       </div>
       {pts === null ? <InlineLoading label="Loading…" /> : (
-        <RatingChart key={speed} points={pts} label={speed === "rapid" ? "Rapid" : "Blitz"}
+        <RatingChart key={speed} points={pts} label={speed === "rapid" ? "Rapid" : speed === "blitz" ? "Blitz" : "Lichess puzzle"}
           target={speed === "rapid" ? plan?.target : undefined} planStart={plan?.start} />
       )}
     </div>

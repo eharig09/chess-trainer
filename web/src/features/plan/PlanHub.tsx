@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type TrackerRow } from "../../api";
+import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type PuzzleRating, type TrackerRow } from "../../api";
 import { formatTc } from "../../filters";
 import { PlanSettings } from "./PlanSettings";
 import { PageLoading } from "../../components/Loading";
-import { SyncControl } from "../../components/SyncControl";
+import { SyncControl, syncedAt } from "../../components/SyncControl";
 
 // Manual counters (things the app can't see yet): stored as w<week>-<item>-<n> checks.
 const MANUAL = new Set(["tactics", "calc", "master_game", "repertoire", "teaching", "endgame"]);
@@ -120,11 +120,7 @@ export function PlanHub() {
       <div className="tiles">
         <RatingTile label="Rapid" base={base.rapid?.rating} now={cur.rapid?.rating} target={`${ov.settings.target_rapid[0]}–${ov.settings.target_rapid[1]}`} />
         <RatingTile label="Blitz" base={base.blitz?.rating} now={cur.blitz?.rating} />
-        <div className="tile">
-          <span className="tile-label">Puzzle (start)</span>
-          <span className="tile-num">{ov.ratings.puzzle_start}</span>
-          <span className="muted small">from your plan</span>
-        </div>
+        <PuzzleTile start={ov.ratings.puzzle_start} refresh={ov.last_sync?.ts} />
         {ov.engine_running && (
           <div className="tile">
             <span className="tile-label">Engine analysis</span>
@@ -299,6 +295,51 @@ function RatingTile({ label, base, now, target }: { label: string; base?: number
         start {base ?? "–"}
         {diff !== null && diff !== 0 && <> · {diff > 0 ? `+${diff}` : diff}</>}
         {target && <> · target {target}</>}
+      </span>
+    </div>
+  );
+}
+
+const PUZZLE_POLL_MS = 60_000;
+
+/** My Lichess puzzle rating, live: asked for when the page opens, every minute while it's visible, when I come
+ * back to the window, and after a sync. */
+function PuzzleTile({ start, refresh }: { start: number; refresh?: string }) {
+  const [r, setR] = useState<PuzzleRating | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const pull = () => {
+      if (document.visibilityState !== "visible") return;
+      api.puzzleRating().then((x) => { if (alive) { setR(x); setFailed(false); } }).catch(() => alive && setFailed(true));
+    };
+    pull();
+    const id = window.setInterval(pull, PUZZLE_POLL_MS);
+    document.addEventListener("visibilitychange", pull);
+    window.addEventListener("focus", pull);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", pull);
+      window.removeEventListener("focus", pull);
+    };
+  }, [refresh]);
+
+  const now = r?.rating ?? null;
+  const diff = now != null ? now - start : null;
+  const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+  const stale = failed || !!r?.error;
+  return (
+    <div className="tile" title={r?.fetched_at ? `From Lichess, ${syncedAt(r.fetched_at)}${r.rd ? ` · deviation ${r.rd}` : ""}${r.games ? ` · ${r.games} puzzles` : ""}` : undefined}>
+      <span className="tile-label">Puzzle{stale ? "" : <span className="live-dot" aria-label="live" />}</span>
+      <span className="tile-num">{now ?? (r || failed ? start : "…")}{r?.provisional ? "?" : ""}</span>
+      <span className="muted small">
+        start {start}
+        {diff !== null && diff !== 0 && <> · {signed(diff)}</>}
+        {r?.today_change != null && r.today_change !== 0 && (
+          <> · <span className={r.today_change > 0 ? "good-ink" : "bad-ink"}>{signed(r.today_change)} today</span></>
+        )}
+        {stale && <> · {now == null ? "Lichess unreachable" : "last known"}</>}
       </span>
     </div>
   );

@@ -12,14 +12,21 @@ How it counts:
   * a puzzle I failed on Lichess comes back for review here, the day after (id "li:<puzzle id>").
 
 Only activity since the plan started is imported.
+
+My puzzle rating itself comes from my Lichess profile (puzzle_rating): fetched live, at most once a minute, with
+the daily rating history (needs the token) kept in lichess_puzzle_rating for the chart and today's change.
 """
 from __future__ import annotations
 
 import json
 import statistics
+import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
+
+from analysis.common import USERNAME
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS lichess_puzzles (
@@ -34,6 +41,10 @@ CREATE TABLE IF NOT EXISTS lichess_puzzles (
     PRIMARY KEY (puzzle_id, ts)
 );
 CREATE INDEX IF NOT EXISTS lichess_puzzles_ts ON lichess_puzzles(ts);
+CREATE TABLE IF NOT EXISTS lichess_puzzle_rating (
+    day     TEXT PRIMARY KEY,          -- YYYY-MM-DD, as Lichess's rating history dates it
+    rating  INTEGER NOT NULL           -- my puzzle rating at the end of that day (today: right now)
+);
 """
 API = "https://lichess.org/api/puzzle/activity"
 PAGE = 200
@@ -155,6 +166,80 @@ def seconds_by_day(con, a: str, b: str) -> dict[str, float]:
     for r in timed(con, a, b):
         out[r["day"]] = out.get(r["day"], 0.0) + r["seconds"]
     return out
+
+
+# ---------------------------------------------------------------------------------------- my puzzle rating
+USER_API = "https://lichess.org/api/user/{user}"
+HISTORY_API = "https://lichess.org/api/user/{user}/rating-history"     # private for this account: needs the token
+RATING_MAX_AGE = 60.0          # seconds a fetched rating is reused before asking Lichess again
+_rating: dict = {"at": 0.0, "data": None}
+_rating_lock = threading.Lock()
+
+
+def _get_json(url: str, token: str | None):
+    headers = {"Accept": "application/json", "User-Agent": "chess-lab-local"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=15) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def store_rating(con, perf: dict, history: list | None, today: str) -> None:
+    """Keep the daily history (points are [year, month 0-11, day, rating]) and today's rating as of now."""
+    ensure(con)
+    for s in history or []:
+        if s.get("name") in ("puzzle", "Puzzles"):
+            con.executemany("INSERT INTO lichess_puzzle_rating (day, rating) VALUES (?, ?) "
+                            "ON CONFLICT(day) DO UPDATE SET rating=excluded.rating",
+                            [(f"{y:04d}-{m + 1:02d}-{d:02d}", r) for y, m, d, r in s.get("points") or []])
+    last = con.execute("SELECT day, rating FROM lichess_puzzle_rating ORDER BY day DESC LIMIT 1").fetchone()
+    moved = not last or last[0] == today or last[1] != perf.get("rating")      # no puzzles today: no point for today
+    if perf.get("rating") and perf.get("games") and moved:
+        con.execute("INSERT INTO lichess_puzzle_rating (day, rating) VALUES (?, ?) "
+                    "ON CONFLICT(day) DO UPDATE SET rating=excluded.rating", (today, perf["rating"]))
+    con.commit()
+
+
+def rating_history(con) -> list[dict]:
+    """My puzzle rating at the end of each day I played puzzles, oldest first."""
+    ensure(con)
+    return [{"day": r[0], "rating": r[1]} for r in con.execute("SELECT day, rating FROM lichess_puzzle_rating ORDER BY day")]
+
+
+def puzzle_rating(con, token: str | None, force: bool = False, get=_get_json) -> dict:
+    """My Lichess puzzle rating right now (asked at most once every RATING_MAX_AGE seconds), its change today and
+    since the start of the stored history. If Lichess can't be reached, the last stored rating, marked stale."""
+    today = date.today().isoformat()
+    with _rating_lock:
+        fresh = _rating["data"] is not None and time.monotonic() - _rating["at"] < RATING_MAX_AGE
+        if not (fresh and not force):
+            try:
+                perf = (get(USER_API.format(user=USERNAME), token).get("perfs") or {}).get("puzzle") or {}
+                history = None
+                if token:
+                    try:
+                        history = get(HISTORY_API.format(user=USERNAME), token)
+                    except (urllib.error.URLError, TimeoutError, ValueError):
+                        pass        # the rating alone still counts
+                store_rating(con, perf, history, today)
+                _rating["data"] = {"rating": perf.get("rating"), "rd": perf.get("rd"), "provisional": bool(perf.get("prov")),
+                                   "games": perf.get("games", 0), "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+                                   "error": None}
+                _rating["at"] = time.monotonic()
+            except (urllib.error.URLError, TimeoutError, ValueError, KeyError, AttributeError) as e:
+                if _rating["data"] is None:
+                    hist = rating_history(con)
+                    _rating["data"] = {"rating": hist[-1]["rating"] if hist else None, "rd": None, "provisional": False,
+                                       "games": None, "fetched_at": None}
+                _rating["data"] = {**_rating["data"], "error": str(e)}
+                _rating["at"] = time.monotonic() - RATING_MAX_AGE + 15      # try again in 15 seconds
+        data = dict(_rating["data"])
+    hist = rating_history(con)
+    before = [h for h in hist if h["day"] < today]
+    now = data["rating"]
+    data["today_change"] = now - before[-1]["rating"] if now is not None and before else None
+    data["history_days"] = len(hist)
+    return data
 
 
 def latest(con, pid: str) -> dict | None:

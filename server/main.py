@@ -118,7 +118,15 @@ def time_use(f: GameFilter = Depends(game_filter), con=Depends(db)):
 
 @app.get("/api/games/ratings")
 def game_ratings(speed: str = "rapid", con=Depends(db)):
-    """My rating after each game of a speed, oldest first (for the rating-over-time chart)."""
+    """My rating after each game of a speed, oldest first (for the rating-over-time chart). For "puzzle": my
+    Lichess puzzle rating at the end of each day I played puzzles."""
+    if speed == "puzzle":
+        from analysis import explorer, lichess_puzzles
+        lichess_puzzles.puzzle_rating(con, explorer.token())       # brings today's point up to date (cached a minute)
+        hist = lichess_puzzles.rating_history(con)
+        return [{"id": h["day"], "date": h["day"], "rating": h["rating"],
+                 "diff": h["rating"] - hist[i - 1]["rating"] if i else None, "result": "", "opponent": ""}
+                for i, h in enumerate(hist)]
     return [dict(r) for r in con.execute(
         """SELECT id, date, my_elo + COALESCE(my_rating_diff, 0) AS rating, my_rating_diff AS diff, result, opponent
            FROM games WHERE speed = ? AND my_elo IS NOT NULL ORDER BY date, utc_time""", (speed,))]

@@ -77,6 +77,7 @@ def sync(con, start_engine: bool = True, full: bool = False) -> dict:
     con.commit()
     from analysis.plan import get_settings
     puzzles = lichess_puzzles.fetch(con, get_settings(con)["start_date"], explorer.token())
+    puzzles["rating"] = lichess_puzzles.puzzle_rating(con, explorer.token(), force=True)
     behind = bool(full and engine.pending_positions(con))
     started = engine.start_job() if ((added or behind) and start_engine) else False
     games = [dict(r) for r in con.execute(

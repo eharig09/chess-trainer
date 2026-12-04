@@ -1,7 +1,7 @@
 // A free analysis board for any position: play moves for both sides, keep every line, draw, ask the engine.
 // Used after a puzzle (tactics, theme practice) to explore other lines. `children` (e.g. the puzzle result) sit
 // above the engine lines.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Side } from "../api";
 import { useDrawings } from "../lib/useDrawings";
 import { useLines } from "../lib/useLines";
@@ -11,15 +11,28 @@ import { PieceBoard, type BoardArrow } from "./PieceBoard";
 import { MaterialBar } from "./MaterialBar";
 import { MovesPanel, Workspace, type ToolTab } from "./Workspace";
 
-export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation, engine = true, onClose, children, mainLabel = "Result" }: {
+export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation, engine = true, onClose, children, mainLabel = "Result",
+  startAt = 0, startTab }: {
   id: string; startFen: string; base?: string[]; extra?: string[][]; orientation: Side; engine?: boolean; onClose?: () => void;
   children?: ReactNode;
   /** Label of the first tab (the children), when there's also an engine tab. */
   mainLabel?: string;
+  /** Open this many moves into `base` (0: the start position). */
+  startAt?: number;
+  /** The tool tab open first ("main" or "engine"). */
+  startTab?: "main" | "engine";
 }) {
   const lines = useLines({ key: null, startFen, base, locked: extra });
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !startAt) return;
+    opened.current = true;
+    lines.goTo(base.slice(0, startAt));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const drawings = useDrawings([], lines.path.join(" "));
   const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
+  const [tab, setTab] = useState<string | undefined>(startTab);
   const tabs: ToolTab[] = [
     ...(children || onClose ? [{ key: "main", label: mainLabel, content: (
       <div className="pad">
@@ -48,7 +61,7 @@ export function AnalysisBoard({ id, startFen, base = [], extra = [], orientation
             cellClass={(_, n) => (n.locked ? "" : "var-move")} empty="Drag pieces to try a line." />
         </MovesPanel>
       }
-      tools={tabs.length > 1 ? tabs : tabs[0]?.content}
+      tools={tabs.length > 1 ? tabs : tabs[0]?.content} tab={tab} onTab={setTab}
     />
   );
 }

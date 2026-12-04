@@ -1,6 +1,7 @@
 import { Chess } from "chess.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type PlayResult, type StudyDetail, type Verdict } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { goalText, goTo } from "./Endgames";
 import { useResultFlash } from "../../lib/feedback";
@@ -50,6 +51,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
   const [review, setReview] = useState<string | null>(null);
   const [solStep, setSolStep] = useState<number | null>(null);
   const [netError, setNetError] = useState<string | null>(null);
+  const [analysing, setAnalysing] = useState(false);
   const flashCls = useResultFlash(status === "success" ? true : status === "failed" ? false : null);
   const recorded = useRef(false);
 
@@ -139,7 +141,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
     recorded.current = false;
     setMoves([]); setLog([]); setStatus("ongoing"); setStatusText(""); setPosition(null);
     setHintLevel(0); setHintArrow(null); setHintText(null); setCounts({ hints: 0, mistakes: 0 });
-    setReview(null); setSolStep(null);
+    setReview(null); setSolStep(null); setAnalysing(false);
   };
 
   const hint = () => {
@@ -176,6 +178,10 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
     ? `Hold for ${study.hold_moves} moves · ${myMoves} played`
     : `${myMoves} of ${study.max_moves} moves`;
   const lastMove = inSolution ? (solStep! > 0 ? study.solution_moves![solStep! - 1].uci : null) : moves[moves.length - 1] ?? null;
+  // after it: the play-out on an analysis board, opened at my first mistake with the coach's move there beside it
+  const slip = log.findIndex((e) => e.mine && e.verdict?.kind === "mistake");
+  const slipBest = slip >= 0 ? log[slip].verdict?.best_uci ?? null : null;
+  const anExtra = slipBest && slipBest !== moves[slip] ? [[...moves.slice(0, slip), slipBest]] : [];
 
   return (
     <section className="page wide">
@@ -196,6 +202,18 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
         </div>
       </header>
 
+      {analysing && finished ? (
+        <AnalysisBoard id={`study-an-${study.id}`} startFen={study.fen} base={moves} extra={anExtra} orientation={study.color}
+          startAt={slip >= 0 ? slip : 0} startTab="engine" onClose={() => setAnalysing(false)}>
+          <div className={`banner ${status === "success" ? "good" : "bad"}`}>
+            <strong>{status === "success" ? "✓ " : "✗ "}{statusText}</strong>
+          </div>
+          <p className="small muted">Main line: your play-out{slip >= 0 ? `, opened at your first mistake (${log[slip].san})` : ""}.
+            {anExtra.length > 0 && ` The coach's move there (${log[slip].verdict!.best_san}) is in the tree too.`}
+            {" "}Drag pieces for either side to try other lines.</p>
+          <div className="row"><button className="primary" onClick={restart}>{status === "success" ? "Again" : "Try again"}</button></div>
+        </AnalysisBoard>
+      ) : (
       <div className="study">
         <div className={`study-board ${flashCls}`}>
           <PieceBoard drawable
@@ -239,6 +257,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
                 {mode === "test" && status === "failed" && (
                   <button onClick={() => goTo.study(study.id, "train")}>Train with coach</button>
                 )}
+                <button onClick={() => setAnalysing(true)}>Analyse with the engine</button>
               </div>
             </div>
           )}
@@ -317,6 +336,7 @@ export function StudyPlayer({ studyId, mode }: { studyId: string; mode: Mode }) 
           )}
         </aside>
       </div>
+      )}
     </section>
   );
 }

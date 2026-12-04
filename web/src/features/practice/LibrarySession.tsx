@@ -4,6 +4,7 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type LibPuzzle, type MasteryStatus } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { AutoNextBar, MasteryBar, useAutoNext } from "../../components/Mastery";
 import { InlineLoading } from "../../components/Loading";
@@ -44,6 +45,7 @@ export function LibrarySession({ theme, back, backLabel, group = "tactics" }: {
   const [rating, setRating] = useState<{ now: number; change: number | null } | null>(null);
   const [event, setEvent] = useState<MasteryStatus["event"]>(null);
   const [session, setSession] = useState({ n: 0, solved: 0 });
+  const [analysing, setAnalysing] = useState(false);
   const timers = useRef<number[]>([]);
   const started = useRef(Date.now());
   const flashCls = useResultFlash(phase === "solved" ? true : phase === "failed" ? false : null, p?.id);
@@ -51,7 +53,7 @@ export function LibrarySession({ theme, back, backLabel, group = "tactics" }: {
 
   const load = useCallback(async () => {
     clear();
-    setPhase("loading"); setWrong(null); setLastMove(null); setEvent(null);
+    setPhase("loading"); setWrong(null); setLastMove(null); setEvent(null); setAnalysing(false);
     try {
       const pz = mix ? await api.practiceLibraryMix(themes, group) : await api.practiceLibraryNext(theme);
       setP(pz); setMastery(pz.status); setRating((r) => ({ now: pz.my_rating, change: r?.change ?? null }));
@@ -123,9 +125,9 @@ export function LibrarySession({ theme, back, backLabel, group = "tactics" }: {
     arrows.push({ from: p.moves[idx].slice(0, 2), to: p.moves[idx].slice(2, 4), kind: "good" });
   }
   const done = phase === "solved" || phase === "failed";
+  const wrongSan = wrong && p ? sanOf(p.moves.slice(0, idx).reduce(apply, p.fen), wrong) : null;   // from where it was played
 
-  return (
-    <section className="page wide drill">
+  const header = (
       <header className="page-head compact">
         <div>
           <a className="back" href={back}>← {backLabel}</a>
@@ -136,6 +138,31 @@ export function LibrarySession({ theme, back, backLabel, group = "tactics" }: {
         </div>
         {mastery && (!mix || done) && <div className="drill-mastery">{mix && p && <span className="small muted">Counts toward {p.set_title}</span>}<MasteryBar s={mastery} /></div>}
       </header>
+  );
+
+  if (analysing && p && done) {
+    // the solution as the main line, opened at my first move; a wrong move of mine beside it
+    const extra = wrong ? [[...p.moves.slice(0, idx), wrong]] : [];
+    return (
+      <section className="page wide drill">
+        {header}
+        <AnalysisBoard id={`lib-an-${p.id}`} startFen={p.fen} base={p.moves} extra={extra} orientation={solver}
+          startAt={wrong ? idx : 1} startTab="engine" onClose={() => setAnalysing(false)}>
+          <div className={`banner ${phase === "solved" ? "good" : "bad"}`}>
+            <strong>{phase === "solved" ? "✓ Solved" : `✗ Not ${wrongSan ?? "this time"}`}</strong>
+            <span className="small muted">Puzzle rating {p.rating}</span>
+          </div>
+          <p className="small muted">Main line: the solution{wrong ? `, opened where you played ${wrongSan} (in the tree too)` : ""}.
+            {" "}Drag pieces for either side to try other lines.</p>
+          <div className="row"><button className="primary" onClick={load}>Next puzzle</button></div>
+        </AnalysisBoard>
+      </section>
+    );
+  }
+
+  return (
+    <section className="page wide drill">
+      {header}
 
       {!p || phase === "loading" ? <InlineLoading label="Finding a puzzle…" /> : (
         <div className="study">
@@ -159,14 +186,15 @@ export function LibrarySession({ theme, back, backLabel, group = "tactics" }: {
 
             {done && (
               <div className={`banner ${phase === "solved" ? "good" : "bad"}`}>
-                <strong>{phase === "solved" ? "✓ Solved" : `✗ Not ${wrong ? sanOf(fen, wrong) : "this time"}`}</strong>
-                {phase === "failed" && wrong && <span className="small">The move was {sanOf(fen, p.moves[idx])} (green).</span>}
+                <strong>{phase === "solved" ? "✓ Solved" : `✗ Not ${wrongSan ?? "this time"}`}</strong>
+                {phase === "failed" && wrong && <span className="small">The move was {sanOf(p.moves.slice(0, idx).reduce(apply, p.fen), p.moves[idx])} (green).</span>}
                 <span className="small muted">Puzzle rating {p.rating} · {p.themes.filter((t) => !["short", "long", "veryLong", "oneMove", "middlegame", "endgame", "opening", "master", "masterVsMaster", "superGM", "crushing", "advantage", "equality", "mate"].includes(t)).slice(0, 4).join(", ")}</span>
                 {event === "mastered" && <span className="mastered-note">🎯 Set mastered: 8 of the last 10 solved. A short review comes back in a week.</span>}
                 {event === "kept" && <span className="small good-ink">Review passed: still mastered.</span>}
                 {event === "lost" && <span className="small bad-ink">Review missed: back to practising.</span>}
                 <div className="row wrap">
                   <button className="small-btn" onClick={showSolution}>Replay the solution</button>
+                  <button className="small-btn" onClick={() => { auto.stop(); clear(); setAnalysing(true); }}>Analyse with the engine</button>
                   {p.game_url && <a className="small" href={p.game_url} target="_blank" rel="noreferrer">The game on Lichess ↗</a>}
                 </div>
                 <AutoNextBar auto={auto} onNext={load} label="Next puzzle" />

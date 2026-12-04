@@ -1,6 +1,7 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SafetyItem, type SafetyResult } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow } from "../../components/PieceBoard";
 import { PageLoading, InlineLoading } from "../../components/Loading";
 import { formatTc } from "../../filters";
@@ -27,11 +28,12 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [tally, setTally] = useState({ n: 0, ok: 0 });
   const [today, setToday] = useState<{ done: number; goal: number } | null>(null);
+  const [analysing, setAnalysing] = useState(false);
   const started = useRef(Date.now());
   const flash = useResultFlash(res ? res.correct : null, res);
 
   const load = useCallback(async () => {
-    setPhase("ask"); setRes(null); setStep(0); setError(null);
+    setPhase("ask"); setRes(null); setStep(0); setError(null); setAnalysing(false);
     try {
       const p = next ?? api.safetyPosition();
       setItem(null);
@@ -70,7 +72,9 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || (tag === "BUTTON" && e.key === "Enter")) return;   // a focused button handles Enter
-      if (phase === "ask" && e.key.toLowerCase() === "s") submit(false, null);
+      if (analysing) return;               // the analysis board has its own keys
+      if (phase === "done" && e.key.toLowerCase() === "a") setAnalysing(true);
+      else if (phase === "ask" && e.key.toLowerCase() === "s") submit(false, null);
       else if (phase === "ask" && e.key.toLowerCase() === "n") setPhase("reply");
       else if (phase === "done" && e.key === "Enter") load();
       else if (phase === "done" && res?.line && e.key === "ArrowRight") setStep((k) => Math.min(res.line!.length, k + 1));
@@ -106,19 +110,79 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
   const g = item.game;
   const pct = (x: number | null | undefined) => (x == null ? "?" : `${Math.round(x)}%`);
 
+  const banner = res && (
+    <div className={`banner ${res.correct ? "good" : "bad"}`}>
+      <strong>{res.correct ? "✓ " : "✗ "}{res.unsafe ? `${item.move.label} wasn't safe` : `${item.move.label} was safe`}</strong>
+      {res.unsafe ? (
+        <>
+          <span>
+            {res.reply?.ok ? `Yes: ${res.reply.san} punishes it.` : res.said_unsafe
+              ? res.reply ? `${res.reply.san} isn't the punishment.` : "You sensed it but didn't find the reply."
+              : "It looked fine, but it wasn't."}
+            {" "}They had <strong>{res.line_text ?? res.line_san?.join(" ")}</strong>
+            {res.motifs?.length ? ` (${res.motifs.join(", ").toLowerCase()})` : ""}.
+          </span>
+          <span className="small">Your chances: {pct(res.win_before)} before the move, {pct(res.win_after)} after it.
+            {res.better && <> Better was <strong>{res.better.san}</strong>.</>}</span>
+          <span className="small muted">In the game: {res.opponent_found ? `they found it (${res.opponent_played})` : `they missed it and played ${res.opponent_played}`}.</span>
+        </>
+      ) : (
+        <>
+          <span>
+            {res.said_unsafe
+              ? res.reply ? `${res.reply.san} doesn't punish it: you'd still have about ${pct(res.reply.my_win_after)}.` : "Nothing punishes it."
+              : "Right: nothing punishes it."}
+            {res.their_best && <> Their best reply is {res.their_best.san}.</>}
+          </span>
+          <span className="small">Your chances: {pct(res.win_before)} before, {pct(res.win_after)} after.
+            {" "}Something stays attacked, but it's defended well enough.</span>
+        </>
+      )}
+    </div>
+  );
+
+  const head = (
+    <header className="page-head">
+      <div>
+        <h1>Is my move safe?</h1>
+        <p className="muted small">
+          Moves you played in your games. Before a move leaves your hand: what can they do to me now?
+          {tally.n > 0 && ` This sitting: ${tally.ok}/${tally.n} right.`}
+          {today && ` Today: ${today.done}/${today.goal}.`}
+        </p>
+      </div>
+      <button onClick={onExit}>End</button>
+    </header>
+  );
+
+  if (analysing && res) {
+    // my move, then their refutation (or best reply) as the main line; my wrong reply and the better move beside it
+    const main = [item.move.uci, ...(res.line?.length ? res.line : res.their_best ? [res.their_best.uci] : [])];
+    const extra: string[][] = [];
+    if (res.reply && res.reply.uci !== main[1]) extra.push([item.move.uci, res.reply.uci]);
+    if (res.better && res.better.uci !== item.move.uci) extra.push([res.better.uci]);
+    return (
+      <section className="page wide">
+        {head}
+        <AnalysisBoard id={`safe-${item.game_id}-${item.ply}`} startFen={item.fen} base={main} extra={extra}
+          orientation={item.color} startAt={1} startTab="engine" onClose={() => setAnalysing(false)}>
+          {banner}
+          <p className="small muted">Main line: your move and {res.unsafe ? "the punishment" : "their best reply"}.
+            {extra.length > 0 && ` Also in the tree: ${[res.reply && res.reply.uci !== main[1] ? `your reply ${res.reply.san}` : null,
+              res.better && res.better.uci !== item.move.uci ? `the better move ${res.better.san}` : null].filter(Boolean).join(" and ")}.`}
+            {" "}Drag pieces for either side to try your own lines.</p>
+          <div className="row">
+            <button className="primary" onClick={load}>Next move</button>
+            <a className="small" href={`#/games/${item.game_id}`}>Open the game</a>
+          </div>
+        </AnalysisBoard>
+      </section>
+    );
+  }
+
   return (
     <section className="page wide">
-      <header className="page-head">
-        <div>
-          <h1>Is my move safe?</h1>
-          <p className="muted small">
-            Moves you played in your games. Before a move leaves your hand: what can they do to me now?
-            {tally.n > 0 && ` This sitting: ${tally.ok}/${tally.n} right.`}
-            {today && ` Today: ${today.done}/${today.goal}.`}
-          </p>
-        </div>
-        <button onClick={onExit}>End</button>
-      </header>
+      {head}
 
       <div className="study" style={{ marginTop: "1rem" }}>
         <div className={`study-board ${flash}`}>
@@ -158,34 +222,7 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
           )}
           {phase === "done" && res && (
             <>
-              <div className={`banner ${res.correct ? "good" : "bad"}`}>
-                <strong>{res.correct ? "✓ " : "✗ "}{res.unsafe ? `${item.move.label} wasn't safe` : `${item.move.label} was safe`}</strong>
-                {res.unsafe ? (
-                  <>
-                    <span>
-                      {res.reply?.ok ? `Yes: ${res.reply.san} punishes it.` : res.said_unsafe
-                        ? res.reply ? `${res.reply.san} isn't the punishment.` : "You sensed it but didn't find the reply."
-                        : "It looked fine, but it wasn't."}
-                      {" "}They had <strong>{res.line_text ?? res.line_san?.join(" ")}</strong>
-                      {res.motifs?.length ? ` (${res.motifs.join(", ").toLowerCase()})` : ""}.
-                    </span>
-                    <span className="small">Your chances: {pct(res.win_before)} before the move, {pct(res.win_after)} after it.
-                      {res.better && <> Better was <strong>{res.better.san}</strong>.</>}</span>
-                    <span className="small muted">In the game: {res.opponent_found ? `they found it (${res.opponent_played})` : `they missed it and played ${res.opponent_played}`}.</span>
-                  </>
-                ) : (
-                  <>
-                    <span>
-                      {res.said_unsafe
-                        ? res.reply ? `${res.reply.san} doesn't punish it: you'd still have about ${pct(res.reply.my_win_after)}.` : "Nothing punishes it."
-                        : "Right: nothing punishes it."}
-                      {res.their_best && <> Their best reply is {res.their_best.san}.</>}
-                    </span>
-                    <span className="small">Your chances: {pct(res.win_before)} before, {pct(res.win_after)} after.
-                      {" "}Something stays attacked, but it's defended well enough.</span>
-                  </>
-                )}
-              </div>
+              {banner}
               {res.line && res.line.length > 1 && (
                 <div className="row small">
                   <button onClick={() => setStep(0)} disabled={step === 0}>⏮</button>
@@ -196,8 +233,10 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
               )}
               <div className="row">
                 <button className="primary" onClick={load} autoFocus>Next move</button>
+                <button onClick={() => setAnalysing(true)} title="Explore the position with the engine (A)">Analyse with the engine</button>
                 <a className="small" href={`#/games/${item.game_id}`}>Open the game</a>
               </div>
+              <p className="small muted">Keys: ←/→ step through the line, A analyse, Enter next move.</p>
             </>
           )}
         </aside>

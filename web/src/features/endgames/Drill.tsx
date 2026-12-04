@@ -5,6 +5,7 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type DrillItem, type EndgameQuizResult, type MasteryStatus, type StudyDetail } from "../../api";
+import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard, type BoardArrow, type SquareMark } from "../../components/PieceBoard";
 import { AutoNextBar, MasteryBar, useAutoNext } from "../../components/Mastery";
 import { InlineLoading } from "../../components/Loading";
@@ -41,7 +42,7 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
   const [quiz, setQuiz] = useState<EndgameQuizResult | null>(null);
   const [study, setStudy] = useState<StudyDetail | null>(null);
   const [moves, setMoves] = useState<string[]>([]);
-  const [log, setLog] = useState<{ san: string; mine: boolean; bad?: boolean }[]>([]);
+  const [log, setLog] = useState<{ san: string; mine: boolean; bad?: boolean; best?: string | null }[]>([]);
   const [statusText, setStatusText] = useState("");
   const [played, setPlayed] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,6 +55,7 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
   const [readout, setReadout] = useState<string | null>(null);
   const [claim, setClaim] = useState<string | null>(null);          // my answer, while I prove it
   const [review, setReview] = useState(false);                      // after a test: show the position I judged
+  const [analysing, setAnalysing] = useState(false);                // after it: the play-out on an analysis board
   const started = useRef(Date.now());
   // the next position, fetched while I work on this one (setting one up can take a few tablebase lookups)
   const ahead = useRef<{ topic: string; next: Promise<DrillItem> } | null>(null);
@@ -61,7 +63,7 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
 
   const load = useCallback(async () => {
     setPhase("loading"); setQuiz(null); setStudy(null); setMoves([]); setLog([]); setStatusText(""); setPlayed(null); setEvent(null); setError(null);
-    setOffTrack(null); setHint(null); setReadout(null); setClaim(null); setReview(false);
+    setOffTrack(null); setHint(null); setReadout(null); setClaim(null); setReview(false); setAnalysing(false);
     try {
       const pending = ahead.current?.topic === topic ? ahead.current.next : null;
       ahead.current = null;
@@ -131,7 +133,7 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
     setBusy(true);
     try {
       const r = await api.endgamePlay(study.id, next, mode);
-      if (r.verdict.kind === "mistake") setLog((l) => l.map((x, i) => (i === l.length - 1 ? { ...x, bad: true } : x)));
+      if (r.verdict.kind === "mistake") setLog((l) => l.map((x, i) => (i === l.length - 1 ? { ...x, bad: true, best: r.verdict.best_uci } : x)));
       if (r.status === "off_track") { setOffTrack(r.status_text || r.verdict.text); return; }
       setReadout(r.position?.text ?? null);
       if (r.reply) {
@@ -172,19 +174,45 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
   const lastMove = moves.length ? moves[moves.length - 1] : null;
   const name = title ?? item?.title ?? "Endgame drill";
 
+  const header = (
+    <header className="page-head compact">
+      <div>
+        <button className="back-btn" onClick={goTo.shelf}>← Endgames</button>
+        <h1>{name}</h1>
+        <p className="small muted">{train ? <><strong>Training:</strong> hints and take-backs, nothing recorded.{" "}
+          <a href={`#/endgames/drill/${topic}`}>Switch to the test</a>.</> : <>Judge it, then prove it against perfect defence; this counts toward mastery.{" "}
+          <a href={`#/endgames/drill/${topic}?mode=train`}>Train with hints</a> · <a href={`#/endgames/learn/${topic}`}>Lesson</a>.</>}
+          {session.n > 0 && ` This session: ${session.clean} of ${session.n} clean.`}</p>
+      </div>
+      {mastery && <div className="drill-mastery">{train && <span className="badge">Training: not counted</span>}<MasteryBar s={mastery} /></div>}
+    </header>
+  );
+
+  if (analysing && study && phase === "done") {
+    // the play-out as the main line, opened where it first went wrong; the coach's better move there beside it
+    const slip = log.findIndex((x) => x.mine && x.bad);
+    const extra = slip >= 0 && log[slip].best && log[slip].best !== moves[slip] ? [[...moves.slice(0, slip), log[slip].best!]] : [];
+    return (
+      <section className="page wide drill">
+        {header}
+        <AnalysisBoard id={`eg-${topic}-${study.id}`} startFen={study.fen} base={moves} extra={extra} orientation={study.color}
+          startAt={slip >= 0 ? slip : 0} startTab="engine" onClose={() => setAnalysing(false)}>
+          <div className={`banner ${played && quiz?.correct !== false ? "good" : "bad"}`}>
+            <strong>{played ? "✓ " : "✗ "}{statusText || (played ? "Done" : "Not this time")}</strong>
+            {quiz && <span className="small">{quiz.answer}: {quiz.explanation}</span>}
+          </div>
+          <p className="small muted">Main line: your play-out{slip >= 0 ? ", opened at the move that gave it away" : ""}.
+            {extra.length > 0 && ` The coach's move there (${sanOf(fenAfter(study.fen, moves.slice(0, slip)), log[slip].best!)}) is in the tree too.`}
+            {" "}Drag pieces for either side to try other lines.</p>
+          <div className="row"><button className="primary" onClick={load}>Next position</button></div>
+        </AnalysisBoard>
+      </section>
+    );
+  }
+
   return (
     <section className="page wide drill">
-      <header className="page-head compact">
-        <div>
-          <button className="back-btn" onClick={goTo.shelf}>← Endgames</button>
-          <h1>{name}</h1>
-          <p className="small muted">{train ? <><strong>Training:</strong> hints and take-backs, nothing recorded.{" "}
-            <a href={`#/endgames/drill/${topic}`}>Switch to the test</a>.</> : <>Judge it, then prove it against perfect defence; this counts toward mastery.{" "}
-            <a href={`#/endgames/drill/${topic}?mode=train`}>Train with hints</a> · <a href={`#/endgames/learn/${topic}`}>Lesson</a>.</>}
-            {session.n > 0 && ` This session: ${session.clean} of ${session.n} clean.`}</p>
-        </div>
-        {mastery && <div className="drill-mastery">{train && <span className="badge">Training: not counted</span>}<MasteryBar s={mastery} /></div>}
-      </header>
+      {header}
 
       {phase === "error" && <div className="callout">{error} <button className="link" onClick={load}>Try again</button></div>}
       {phase === "loading" && <InlineLoading label="Setting up a position and checking it with the tablebase…" />}
@@ -274,6 +302,9 @@ export function Drill({ topic, title, mode = "test" }: { topic: string; title?: 
                 {event === "mastered" && <span className="mastered-note">🎯 Topic mastered: 8 clean out of the last 10. It comes back for a short review in a week.</span>}
                 {event === "kept" && <span className="small good-ink">Review passed: still mastered.</span>}
                 {event === "lost" && <span className="small bad-ink">Review missed: back to practising until it's 8 of 10 again.</span>}
+                {study && moves.length > 0 && (
+                  <button className="small-btn" onClick={() => { auto.stop(); setAnalysing(true); }}>Analyse with the engine</button>
+                )}
                 <AutoNextBar auto={auto} onNext={load} label="Next position" />
               </div>
             )}

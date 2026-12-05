@@ -89,6 +89,59 @@ def gaps(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
     return rep_prep.gaps(con, color)
 
 
+class EditIn(BaseModel):
+    op: str = Field(pattern="^(remove|replace)$")
+    color: str = Field(pattern="^(white|black)$")
+    path: list[str] = Field(min_length=1, max_length=80)          # remove: up to the move to take out; replace: up to my old move
+    new_path: list[str] | None = Field(default=None, max_length=80)
+
+
+@router.post("/edit")
+def edit(e: EditIn, con=Depends(db)):
+    """Take a move and everything after it out of my lines, or change my move at a position (see analysis.repertoire)."""
+    try:
+        if e.op == "remove":
+            return rp.remove_through(con, e.color, e.path)
+        if not e.new_path:
+            raise HTTPException(400, "new_path is needed")
+        return rp.replace_move(con, e.color, e.path, e.new_path)
+    except LookupError as x:
+        raise HTTPException(404, str(x))
+    except ValueError as x:
+        raise HTTPException(400, str(x))
+
+
+class UndoIn(BaseModel):
+    drop: list[int] = Field(default_factory=list)
+    rows: list[dict] = Field(default_factory=list)
+    drill: list[dict] = Field(default_factory=list)
+
+
+@router.post("/undo")
+def undo(u: UndoIn, con=Depends(db)):
+    rp.undo_edit(con, u.model_dump())
+    return {"ok": True}
+
+
+class RenameIn(BaseModel):
+    name: str = Field(max_length=120)
+
+
+@router.patch("/line/{rep_id}")
+def rename(rep_id: int, r: RenameIn, con=Depends(db)):
+    """Name a line (an empty name goes back to the opening's name)."""
+    row = con.execute("SELECT color, path FROM repertoire WHERE id=?", (rep_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "no such line")
+    name = r.name.strip()
+    if not name:
+        from analysis import openings
+        name = (openings.opening_name(con, row["path"].split()) or {}).get("name")
+    con.execute("UPDATE repertoire SET name=? WHERE id=?", (name, rep_id))
+    con.commit()
+    return {"name": name}
+
+
 @router.get("/drill/next")
 def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None = None, any: bool = False,
                extra: bool = False, con=Depends(db)):

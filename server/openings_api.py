@@ -97,27 +97,14 @@ def repertoire_list(color: str | None = Query(default=None), con=Depends(db)):
 
 @router.post("/repertoire")
 def repertoire_add(item: RepertoireIn, con=Depends(db)):
+    """Add a line; a shorter line of mine that it continues grows in place (see repertoire.save_line)."""
+    from analysis import repertoire as rp
     try:
-        board = openings.board_from_path([])
-        sans = []
-        for u in item.path:
-            mv = chess.Move.from_uci(u)
-            if mv not in board.legal_moves:
-                raise ValueError(u)
-            sans.append(board.san(mv))
-            board.push(mv)
+        r = rp.save_line(con, item.color, item.path, item.name, item.source, item.note)
     except ValueError as e:
-        raise HTTPException(400, f"illegal move: {e}")
-    if (board.turn == chess.WHITE) == (item.color == "white"):
-        raise HTTPException(400, "the path must end with a move by the repertoire's side")
-    name = item.name or (openings.opening_name(con, item.path) or {}).get("name")
-    con.execute(
-        "INSERT INTO repertoire (color, path, san_line, name, source, note) VALUES (?,?,?,?,?,?) "
-        "ON CONFLICT(color, path) DO UPDATE SET name=excluded.name, source=excluded.source, note=excluded.note",
-        (item.color, " ".join(item.path), " ".join(sans), name, item.source, item.note),
-    )
-    con.commit()
-    return {"ok": True, "san_line": " ".join(sans), "name": name}
+        raise HTTPException(400, f"illegal move: {e}" if "your own move" not in str(e)
+                            else "the path must end with a move by the repertoire's side")
+    return {"ok": True, **r}
 
 
 @router.delete("/repertoire/{item_id}")

@@ -158,6 +158,8 @@ export interface Suggestions {
   current?: string | null;
 }
 /** The engine check of one of my moves in a line (analysis/rep_prep.py). */
+/** What an edit to my lines changed, to put it back. */
+export interface RepUndo { drop: number[]; rows: Record<string, unknown>[]; drill: Record<string, unknown>[] }
 export interface RepMoment {
   ply: number; uci: string; san: string; epd: string;
   kind: "key" | "flexible" | "plain"; why: string | null;
@@ -839,8 +841,14 @@ export const api = {
   openingSuggestions: (color: Side, path: string[], f: Filters) =>
     get<Suggestions>(withFilters("/api/openings/suggestions", f, { color, path: path.join(",") })),
   repertoire: (color?: Side) => get<RepertoireItem[]>(`/api/repertoire${color ? `?color=${color}` : ""}`),
+  /** Adds a line; a shorter line it continues grows in place (`extended`: that line before). */
   addRepertoire: (item: { color: Side; path: string[]; name?: string; source?: "adopted" | "current"; note?: string }) =>
-    send<{ ok: boolean; san_line: string; name: string | null }>("POST", "/api/repertoire", item),
+    send<{ ok: boolean; id: number; san_line: string; name: string | null; extended: string | null; undo: RepUndo }>("POST", "/api/repertoire", item),
+  /** remove: the last move of `path` and everything after it; replace: my move at the end of `path` becomes `new_path`. */
+  repEdit: (b: { op: "remove" | "replace"; color: Side; path: string[]; new_path?: string[] }) =>
+    send<{ removed: string[]; kept?: string | null; added?: string; undo: RepUndo }>("POST", "/api/repertoire/edit", b),
+  repUndo: (u: RepUndo) => send<{ ok: boolean }>("POST", "/api/repertoire/undo", u),
+  repRename: (id: number, name: string) => send<{ name: string | null }>("PATCH", `/api/repertoire/line/${id}`, { name }),
   deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),
   meta: () => get<Meta>("/api/meta"),
   ratings: (speed: string) => get<import("./components/RatingChart").RatingPoint[]>(`/api/games/ratings?speed=${speed}`),

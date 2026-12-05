@@ -1,6 +1,6 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type RepertoireItem, type RepGap, type RepGame, type RepMoment, type RepNote, type Side } from "../../api";
+import { api, type RepertoireItem, type RepGap, type RepGame, type RepMoment, type RepNote, type RepUndo, type Side } from "../../api";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
@@ -43,7 +43,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [tab, setTab] = useState("position");
   const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
     { field: "placement", text: "", game_id: null, ply: null });
-  const [msg, setMsg] = useState<string | null>(null);
+  const [done, setDone] = useState<{ text: string; undo?: RepUndo } | null>(null);   // the last edit to my lines
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number } | null>(null);
   const [gaps, setGaps] = useState<{ gaps: RepGap[]; my_games: number; club_missing: number } | null>(null);
 
@@ -93,7 +94,6 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const node = path.length ? (nodeAt(lines.tree, path) as LineNode | null) : null;
   const inRep = !path.length || !!node?.locked;
   const endsWithMine = path.length > 0 && (path.length % 2 === 1) === (color === "white");
-  const exactLines = mine.filter((i) => i.path === path.join(" "));
   const throughLines = mine.filter((i) => isPrefix(path, i.path.split(" ")));
   const fenNow = lines.fen;
 
@@ -135,15 +135,49 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     }} />;
   }
 
+  // ---- editing my lines: every change can be undone
+  const isMine = (k: number) => (k % 2 === 0) === (color === "white");     // the move at index k is mine
+  const label = (p: string[]) => plyLabel(p.join(" "));
+  const edited = async (text: string, undo: RepUndo, goTo?: string[]) => {
+    setDone({ text, undo }); setFromGame(null); setRenaming(null);
+    await loadItems();
+    if (goTo) lines.goTo(goTo);
+  };
+  const plural = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
+  // off my lines: where the board left them, and my move there if the board changed it
+  const off = inRep ? -1 : path.findIndex((_, k) => !(nodeAt(lines.tree, path.slice(0, k + 1)) as LineNode | null)?.locked);
+  const offAt = off >= 0 ? path.slice(0, off) : path;
+  const offFrom = off > 0 ? (nodeAt(lines.tree, offAt) as LineNode | null) : off === 0 ? lines.tree : null;
+  const myOld = off >= 0 && isMine(off) ? (offFrom?.children ?? []).filter((c) => c.locked).map((c) => [...offAt, c.uci]) : [];
+  const extending = inRep ? undefined : mine.filter((i) => { const q = i.path.split(" "); return q.length < path.length && isPrefix(q, path); })
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  const myHere = inRep && path.length % 2 === (color === "white" ? 0 : 1) ? (node ?? lines.tree).children.filter((c) => c.locked) : [];
+
   const addLine = async () => {
-    await api.addRepertoire({ color, path, source: "current" });
-    setMsg("Added to your repertoire.");
-    setFromGame(null);
+    const r = await api.addRepertoire({ color, path, source: "current" });
+    edited(r.extended ? `Extended ${formatLine(r.extended.split(" "))} to ${formatLine(r.san_line.split(" "))}.`
+      : `Added ${formatLine(r.san_line.split(" "))}.`, r.undo);
+  };
+  const replaceMove = async (old: string[]) => {
+    const r = await api.repEdit({ op: "replace", color, path: old, new_path: path });
+    edited(`${label(old)} is now ${label(path.slice(0, old.length))}: ${plural(r.removed.length)} through ${label(old)} removed.`, r.undo);
+  };
+  const removeHere = async () => {
+    const r = await api.repEdit({ op: "remove", color, path });
+    edited(`Removed ${label(path)} and what follows (${plural(r.removed.length)})${r.kept ? `; ${formatLine(r.kept.split(" "))} stays as a line` : ""}.`,
+      r.undo, path.slice(0, -1));
+  };
+  const undoEdit = async () => {
+    if (!done?.undo) return;
+    await api.repUndo(done.undo);
+    setDone({ text: "Undone." });
     loadItems();
   };
-  const removeLine = async (id: number) => {
-    if (!window.confirm("Remove this line from your repertoire?")) return;
-    await api.deleteRepertoire(id);
+  const rename = async () => {
+    if (renaming === null) return;
+    for (const i of throughLines) await api.repRename(i.id, renaming);
+    setDone({ text: renaming.trim() ? `Named ${plural(throughLines.length)} "${renaming.trim()}".` : "Back to the opening's name." });
+    setRenaming(null);
     loadItems();
   };
   const saveNote = async () => {
@@ -177,7 +211,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
       <div className="row spread" style={{ marginBottom: "0.8rem" }}>
         <div className="seg">
           {(["black", "white"] as Side[]).map((c) => (
-            <button key={c} aria-pressed={color === c} onClick={() => { setColor(c); lines.goTo([]); }}>
+            <button key={c} aria-pressed={color === c} onClick={() => { setColor(c); lines.goTo([]); setDone(null); setRenaming(null); }}>
               As {c} ({(items ?? []).filter((i) => i.color === c).length})
             </button>
           ))}
@@ -242,13 +276,45 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
             return fresh ? <PositionHeader node={fresh} color={color} title={title} sub={sub} />
               : <><h2 className="opening-name">{title}</h2>{sub}</>;
           })()}
-          <div className="row wrap">
-            {!inRep && endsWithMine && <button className="primary" onClick={addLine}>Add this line to my repertoire</button>}
-            {!inRep && !endsWithMine && path.length > 0 && <span className="small muted">End the line on your own move to add it.</span>}
-            {exactLines.map((i) => <button key={i.id} className="small-btn" onClick={() => removeLine(i.id)}>Remove this line</button>)}
-            <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
+          <div className="rep-edit">
+            {myHere.length > 0 && !renaming && (
+              <p className="small muted">Your move here: <strong>{myHere.map((c) => label([...path, c.uci])).join(" or ")}</strong>. To change it,
+                play another move on the board.</p>
+            )}
+            {!inRep && off >= 0 && myOld.length > 0 && (
+              <p className="small">You've left your lines with {label(path.slice(0, off + 1))}, where you play {myOld.map(label).join(" or ")}.
+                {!endsWithMine && " End the line on your own move, then replace your move with this or keep both."}</p>
+            )}
+            <div className="row wrap">
+              {!inRep && endsWithMine && myOld.map((old) => (
+                <button key={old.join(" ")} className="primary" onClick={() => replaceMove(old)}
+                  title={`Removes the ${plural(mine.filter((i) => isPrefix(old, i.path.split(" "))).length)} through ${label(old)} and adds this one`}>
+                  Replace {label(old)} with {label(path.slice(0, old.length))}</button>
+              ))}
+              {!inRep && endsWithMine && (
+                <button className={myOld.length ? "" : "primary"} onClick={addLine}>
+                  {myOld.length ? "Keep both: add as another line" : extending ? `Extend your line ${formatLine(extending.san_line.split(" "))}` : "Add this line to my repertoire"}</button>
+              )}
+              {!inRep && !endsWithMine && path.length > 0 && !myOld.length && <span className="small muted">End the line on your own move to add it.</span>}
+              {inRep && path.length > 0 && renaming === null && <>
+                <button className="small-btn" onClick={removeHere}
+                  title={`Takes ${label(path)} out of your lines, with the ${plural(throughLines.length)} through it`}>
+                  Remove {label(path)} and what follows</button>
+                <button className="link small" onClick={() => setRenaming(throughLines[0]?.name ?? "")}>
+                  Rename{throughLines.length > 1 ? ` the ${throughLines.length} lines through here` : ""}</button>
+              </>}
+              {renaming !== null && (
+                <span className="row">
+                  <input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} placeholder="Empty: the opening's name"
+                    onKeyDown={(e) => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenaming(null); }} aria-label="Line name" />
+                  <button className="small-btn" onClick={rename}>Save</button>
+                  <button className="link small" onClick={() => setRenaming(null)}>Cancel</button>
+                </span>
+              )}
+              <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
+            </div>
+            {done && <p className="small good-ink">{done.text}{" "}{done.undo && <button className="link small" onClick={undoEdit}>Undo</button>}</p>}
           </div>
-          {msg && <p className="small good-ink">{msg}</p>}
 
           {inRep && (checked.byEpd.get(epd3(fenNow)) ?? []).map((m) => (
             <p key={`${m.uci}-${m.kind}`} className={`move-check ${m.kind}`}>

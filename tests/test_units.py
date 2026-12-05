@@ -948,3 +948,45 @@ def test_master_notes_mark_a_slip_and_the_better_move(tmp_path):
     # taking the queen is the reply that punishes it (a recapture on h5, so not an "only move" though)
     assert punish["key"] and punish["kind"] == "tactic" and "Punishes the previous move." in punish["notes"]
     assert len(a["curve"]) == 2 and a["curve"][0] < 20
+
+
+def test_repertoire_edits_extend_remove_replace_and_undo():
+    from analysis import repertoire as rp
+    from datetime import date
+    import pytest
+    con = _drill_db()
+    L = lambda s: s.split()
+    ids = lambda: {r["path"]: r["id"] for r in con.execute("SELECT id, path FROM repertoire WHERE color='black'")}
+    a = rp.save_line(con, "black", L("e2e4 c7c6"))
+    rp.drill_result(con, a["id"], True)                                       # a drill record, due in a few days
+    # a longer line grows the shorter one in place, keeping its drill record, due again today
+    b = rp.save_line(con, "black", L("e2e4 c7c6 d2d4 d7d5"))
+    assert b["id"] == a["id"] and b["extended"] == "e4 c6" and list(ids()) == ["e2e4 c7c6 d2d4 d7d5"]
+    d = con.execute("SELECT streak, due FROM repertoire_drill WHERE rep_id=?", (a["id"],)).fetchone()
+    assert d["streak"] == 1 and d["due"] == date.today().isoformat()
+    rp.undo_edit(con, b["undo"])
+    assert list(ids()) == ["e2e4 c7c6"] and con.execute("SELECT due FROM repertoire_drill").fetchone()["due"] > date.today().isoformat()
+    rp.save_line(con, "black", L("e2e4 c7c6 d2d4 d7d5"))
+    rp.save_line(con, "black", L("e2e4 c7c6 g1f3 d7d5"))
+    rp.save_line(con, "black", L("d2d4 c7c6"))
+    with pytest.raises(ValueError):
+        rp.save_line(con, "black", L("e2e4 c7c6 d2d4"))                       # ends on their move
+    # removing their move 3.Nf3 keeps the rest; removing 3.d4 too leaves 1.e4 c6 as a line
+    r = rp.remove_through(con, "black", L("e2e4 c7c6 g1f3"))
+    assert r["removed"] == ["e4 c6 Nf3 d5"] and r["kept"] is None
+    r = rp.remove_through(con, "black", L("e2e4 c7c6 d2d4"))
+    assert r["kept"] == "e4 c6" and sorted(ids()) == ["d2d4 c7c6", "e2e4 c7c6"]
+    rp.undo_edit(con, r["undo"])
+    assert sorted(ids()) == ["d2d4 c7c6", "e2e4 c7c6 d2d4 d7d5"]
+    with pytest.raises(LookupError):
+        rp.remove_through(con, "black", L("e2e4 e7e5"))
+    # changing my move: 3...d5 becomes 3...e6, the lines through d5 go
+    rp.save_line(con, "black", L("e2e4 c7c6 d2d4 d7d5 b1c3 d5e4"))          # grows the d5 line
+    rp.save_line(con, "black", L("e2e4 c7c6 d2d4 d7d5 e4e5 c8f5"))
+    r = rp.replace_move(con, "black", L("e2e4 c7c6 d2d4 d7d5"), L("e2e4 c7c6 d2d4 e7e6"))
+    assert sorted(r["removed"]) == ["e4 c6 d4 d5 Nc3 dxe4", "e4 c6 d4 d5 e5 Bf5"] and r["added"] == "e4 c6 d4 e6"
+    assert sorted(ids()) == ["d2d4 c7c6", "e2e4 c7c6 d2d4 e7e6"]
+    with pytest.raises(ValueError):
+        rp.replace_move(con, "black", L("e2e4 c7c6 d2d4 e7e6"), L("e2e4 c7c6 g1f3 e7e6"))   # not at the same move
+    rp.undo_edit(con, r["undo"])
+    assert sorted(ids()) == ["d2d4 c7c6", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4", "e2e4 c7c6 d2d4 d7d5 e4e5 c8f5"]

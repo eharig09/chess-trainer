@@ -149,7 +149,7 @@ export function PlanHub() {
             <p className="note">
               ⚠ Today you played {nonSeriousToday.length} game{nonSeriousToday.length > 1 ? "s" : ""} at{" "}
               {[...new Set(nonSeriousToday.map((g) => formatTc(g.time_control)))].join(", ")}. Under your plan, serious
-              games are 15+10 or longer; these don't count toward the 3 per week.
+              games are rapid or slower; these don't count toward the 3 per week.
             </p>
           )}
           <details className="routine" open>

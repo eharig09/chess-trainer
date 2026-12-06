@@ -46,7 +46,7 @@ export function GamesList() {
         </div>
         <div className="seg">
           <button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All</button>
-          <button aria-pressed={filter === "serious"} onClick={() => setFilter("serious")}>Serious (15+10+)</button>
+          <button aria-pressed={filter === "serious"} onClick={() => setFilter("serious")}>Serious (rapid+)</button>
           <button aria-pressed={filter === "todo"} onClick={() => setFilter("todo")}>Not reviewed</button>
         </div>
       </header>

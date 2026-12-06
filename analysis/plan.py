@@ -1,7 +1,7 @@
 """My 16-week Chess Improvement and Tutoring Study Plan, as data, plus progress computed from my games.
 
 Source: Chess_Improvement_and_Tutoring_Study_Plan.pdf (repo root).
-Choices made with the plan (2026-11-24): start today, serious = 15+10 or longer, baseline = most
+Choices made with the plan (2026-11-24): start today, serious = 15+10 or longer (2026-12-05: any rapid game), baseline = most
 recent ratings, repertoire = 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav). White (2026-11-26): the
 London System (1.d4, 2.Bf4), which I already play, rather than the plan's suggested 1.e4.
 2026-11-29: three endgame sessions a week instead of the PDF's one (learn, test, endgame puzzles: see
@@ -35,7 +35,7 @@ DEFAULTS = {
 PHASES = [
     {"n": 1, "title": "Rebuild good habits", "weeks": [1, 4],
      "targets": {"serious_games": 3, "tactics": 4, "endgame": 3, "blitz_max": 1},
-     "bullets": ["Play three serious rapid games each week (15+10, 20+10 or slower).",
+     "bullets": ["Play three serious rapid games each week (any rapid or slower time control).",
                  "Limit blitz to one optional recreational session per week.",
                  "Analyze every serious game before using an engine.",
                  "Four slow tactics sessions of 15–20 minutes.",
@@ -68,7 +68,7 @@ PHASES = [
 ]
 
 TARGET_LABELS = {
-    "serious_games": "Serious games (15+10+)", "analyzed": "Serious games analyzed (before engine)",
+    "serious_games": "Serious games (rapid or slower)", "analyzed": "Serious games analyzed (before engine)",
     "tactics": "Slow tactics sessions", "calc": "Calculation sessions", "endgame": "Endgame sessions",
     "master_game": "Annotated master games", "repertoire": "Repertoire review", "blitz_max": "Blitz sessions (max)",
     "teaching": "Ten-minute lesson prepared",
@@ -88,11 +88,11 @@ WEEKDAY = [
 ]
 
 FIRST_SEVEN_DAYS = [
-    {"text": "Play one 15+10 game and analyze it without an engine.", "link": None},
+    {"text": "Play one rapid game and analyze it without an engine.", "link": None},
     {"text": "Use the engine to compare with your analysis; begin the error journal.", "link": None},
     {"text": "Solve ten slow puzzles; write the full line for at least three.", "link": "#/tactics/slow"},
     {"text": "Study opposition and king-and-pawn endings.", "link": "#/endgames/learn/kp"},
-    {"text": "Play another 15+10 game.", "link": None},
+    {"text": "Play another rapid game.", "link": None},
     {"text": "Analyze the game and replay one annotated Morphy game.", "link": None},
     {"text": "Review both games; identify the main error; prepare a ten-minute lesson on undefended pieces.", "link": "#/teach"},
 ]

@@ -57,7 +57,7 @@ export function Warmup() {
           <div className="study-board">
             <div className="banner good warmup-done">
               <strong>{right} of {d.puzzles.length} found. You're warmed up.</strong>
-              <span>Play your game: 15+10 or slower, and use the routine on every move. Afterwards, review it here before turning on
+              <span>Play your game: rapid or slower, and use the routine on every move. Afterwards, review it here before turning on
                 the engine.</span>
               <div className="row">
                 <a className="button primary" href="https://lichess.org/" target="_blank" rel="noreferrer">Open Lichess ↗</a>

@@ -13,7 +13,7 @@ On set days (weekday numbers, Monday = 0)
             missed earlier in the plan week carries over to the next day.
   openings  Saturday: prepare a reply to the biggest gap in my repertoire (alternating colours by plan week).
             Carries over to the rest of the plan week.
-  games     GAME_DAYS: a serious game (15+10 or slower) while the week's target isn't met.
+  games     GAME_DAYS: a serious game (rapid or slower) while the week's target isn't met.
   calc      CALC_DAYS, when the phase has a calculation target; master game on MASTER_DAY when it has one.
 
 Each step says whether it is review, new material, or play. Plan weeks are calendar weeks, Monday to Sunday;

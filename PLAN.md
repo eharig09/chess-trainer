@@ -268,7 +268,7 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 | Decision | Choice |
 |---|---|
 | Start | 2026-11-24 (week 1); 16 weeks end 2027-03-15 |
-| Serious games | 15+10 or longer (estimated duration base + 40 × increment ≥ 1300 s) |
+| Serious games | Any rapid or classical game (estimated duration base + 40 × increment ≥ 480 s); 15+10 or longer until 2026-12-05 |
 | Baseline | Most recent ratings: rapid 1198, blitz 1051 (puzzle 1931 from the plan) |
 | Repertoire | Black: 1...c6 against both 1.e4 (Caro-Kann) and 1.d4 (Slav). White: not chosen yet (the plan suggests 1.e4) |
 

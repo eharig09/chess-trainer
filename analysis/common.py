@@ -515,11 +515,12 @@ def _migrate_reviews(con: sqlite3.Connection) -> None:
 
 
 def is_serious(base: int, inc: int) -> bool:
-    """'Serious' game per my study plan: 15+10 or longer (estimated duration base + 40*inc ≥ 1300s)."""
+    """'Serious' game: any rapid or classical game (estimated duration base + 40*inc ≥ 480s, Lichess's rapid line).
+    Was 15+10 or longer until 2026-12-05; every rapid game now counts, since rapid rating is the goal."""
     return base + 40 * inc >= SERIOUS_MIN_SECONDS
 
 
-SERIOUS_MIN_SECONDS = 1300
+SERIOUS_MIN_SECONDS = 480
 SERIOUS_SQL = f"(g.base_seconds + 40 * g.increment) >= {SERIOUS_MIN_SECONDS}"
 
 

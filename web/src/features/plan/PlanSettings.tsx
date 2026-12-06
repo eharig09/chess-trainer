@@ -197,7 +197,7 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
       <div className="card">
         <h2>Set by the plan</h2>
         <dl className="facts">
-          <div><dt>Serious game</dt><dd>Rapid or classical at 15+10 or longer</dd></div>
+          <div><dt>Serious game</dt><dd>Any rapid or classical game</dd></div>
           <div><dt>Lichess account</dt><dd>eharig09</dd></div>
           <div><dt>Baseline ratings</dt><dd>{Object.entries(base).length
             ? Object.entries(base).map(([k, v]) => `${k} ${v.rating}`).join(" · ")

@@ -112,7 +112,7 @@ def _focus(con, prog: dict, common: str | None, a: str, b: str) -> dict:
     c, t = prog["counts"], prog["targets"]
     ideas, reasons = [], []
     if c.get("serious_games", 0) < t.get("serious_games", 3):
-        ideas.append(f"Play {t['serious_games']} serious games (15+10 or slower)")
+        ideas.append(f"Play {t['serious_games']} serious games (rapid or slower)")
         reasons.append(f"{c.get('serious_games', 0)} of {t['serious_games']} serious games this week")
     if c.get("serious_games", 0) and c.get("analyzed", 0) < c.get("serious_games", 0):
         ideas.append("Review every serious game before turning on the engine")

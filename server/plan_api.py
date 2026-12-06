@@ -428,7 +428,7 @@ def today_session(con=Depends(db)):
             steps.append({"key": "game", "kind": "play", "title": "Play a serious game", "due": 0 if n_today else 1,
                           "done": n_today, "minutes": 50, "href": "#/warmup", "week_games": n_week,
                           "target": targets["serious_games"],
-                          "why": "15+10 or slower, with the thinking routine. Sync afterwards and it comes up for review."})
+                          "why": "Rapid or slower, with the thinking routine. Sync afterwards and it comes up for review."})
     if not fresh:
         steps.append(review_step)
     from analysis import weekly

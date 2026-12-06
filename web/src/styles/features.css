@@ -886,3 +886,46 @@ table.gaps td.num, table.gaps th.num { text-align: right; }
 .duel-nums { display: flex; flex-direction: column; text-align: right; line-height: 1.15; }
 .duel-dot { color: var(--accent); font-size: 0.75rem; }
 .duel-legend .sw { display: inline-block; width: 0.8rem; height: 0.5rem; border-radius: 2px; margin: 0 0.2rem 0 0.5rem; vertical-align: middle; }
+
+/* ---- repertoire chapters */
+.chapters { display: flex; flex-direction: column; gap: 0.7rem; }
+.chapters-intro { align-items: flex-start; }
+.chapters-intro p { margin: 0; max-width: 72ch; }
+.status-key { display: inline-flex; gap: 0.7rem; margin-left: 0.3rem; white-space: nowrap; }
+.status-key > span { display: inline-flex; align-items: center; gap: 0.25rem; }
+.status-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; background: var(--bg-sunken); border: 1px solid var(--line); }
+.status-dot.solid, .rep-mastery .seg-solid { background: var(--good); border-color: var(--good); }
+.status-dot.learning, .rep-mastery .seg-learning { background: color-mix(in srgb, var(--good) 40%, var(--surface)); border-color: color-mix(in srgb, var(--good) 60%, var(--line)); }
+.status-dot.slipped, .rep-mastery .seg-slipped { background: var(--bad); border-color: var(--bad); }
+.status-dot.new, .rep-mastery .seg-new { background: var(--bg-sunken); }
+.card.chapter { margin: 0; padding: 0.7rem 0.9rem; }
+.chapter-head { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+.chapter-toggle { display: flex; align-items: center; gap: 0.55rem; flex: 1; min-width: 16rem; text-align: left; background: none; border: 0; padding: 0.2rem 0; color: inherit; cursor: pointer; }
+.chapter-toggle:hover:not(:disabled) { background: none; color: var(--accent-text); }
+.chapter-toggle .caret { display: inline-block; transition: transform 0.15s var(--ease); color: var(--muted); }
+.chapter-toggle[aria-expanded="true"] .caret { transform: rotate(90deg); }
+.chapter-title { display: flex; flex-direction: column; gap: 0.1rem; }
+.rep-mastery { display: flex; width: 7rem; height: 7px; border-radius: var(--r-pill); overflow: hidden; background: var(--bg-sunken); }
+.rep-mastery > span { display: block; height: 100%; }
+.chapter-lines .var-head { padding: 0.55rem 0.1rem 0.1rem; font-size: 0.82rem; font-weight: 600; color: var(--ink-2); border-bottom: 0; }
+.chapter-lines .var-head + .chapter-line { padding-top: 0.25rem; }
+.chapter-lines { list-style: none; margin: 0.6rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+.chapter-line { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.5rem 0.1rem; border-bottom: 1px solid var(--line); }
+.chapter-line .status-dot { margin-top: 0.35rem; }
+.line-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.12rem; }
+.line-var { font-size: 0.82rem; font-weight: 600; color: var(--ink-2); }
+.line-moves { font-size: 0.92rem; line-height: 1.45; }
+.line-moves .shared { color: var(--muted); }
+.line-actions { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; justify-content: flex-end; }
+.chapter-pick { font-size: 0.8rem; padding: 0.15rem 0.3rem; max-width: 11rem; }
+.chapter-new input { font-size: 0.85rem; }
+.chapter-foot { margin-top: 0.5rem; }
+.chapter-study { display: flex; flex-direction: column; gap: 0.6rem; }
+.chapter-study p { margin: 0; }
+.study-line { font-size: 0.95rem; }
+.study-toc { list-style: none; margin: 0.3rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.study-toc li { display: flex; align-items: flex-start; gap: 0.45rem; padding: 0.2rem 0.35rem; border-radius: var(--r-md); }
+.study-toc li .status-dot { margin-top: 0.3rem; }
+.study-toc li.on { background: var(--accent-soft); }
+.study-toc button.link { text-align: left; color: inherit; }
+.study-toc .line-moves { font-size: 0.85rem; }

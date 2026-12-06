@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS repertoire (
     source     TEXT NOT NULL,          -- adopted | current
     note       TEXT,
     created_at TEXT DEFAULT (datetime('now')),
+    chapter    TEXT,                   -- the group it's studied in (analysis/repertoire.py: chapters)
     UNIQUE (color, path)
 );
 -- Personal endgame studies: positions from my games where I spoiled a won/drawn ending.
@@ -486,6 +487,7 @@ def connect(path: Path = DB_PATH, *, schema: bool = True, check_same_thread: boo
         con.executescript(SCHEMA)
         _migrate(con)
         _migrate_reviews(con)
+        _migrate_repertoire(con)
         # practice sets, mastery, the puzzle library, imported opening studies
         from analysis import opening_studies, practice, puzzle_library, safety
         con.executescript(practice.SCHEMA + puzzle_library.SCHEMA + opening_studies.SCHEMA + safety.SCHEMA)
@@ -502,6 +504,14 @@ def _migrate(con: sqlite3.Connection) -> None:
             m = re.search(rf'\[{"White" if color == "white" else "Black"}RatingDiff "([+-]?\d+)"\]', pgn or "")
             if m:
                 con.execute("UPDATE games SET my_rating_diff=? WHERE id=?", (int(m.group(1)), gid))
+        con.commit()
+
+
+def _migrate_repertoire(con: sqlite3.Connection) -> None:
+    # chapters: lines grouped for study (filled in by analysis.repertoire.assign_missing)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(repertoire)")}
+    if cols and "chapter" not in cols:
+        con.execute("ALTER TABLE repertoire ADD COLUMN chapter TEXT")
         con.commit()
 
 

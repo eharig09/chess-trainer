@@ -1,13 +1,14 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type RepertoireItem, type RepGap, type RepGame, type RepMoment, type RepNote, type RepUndo, type Side } from "../../api";
+import { api, type RepChapter, type RepertoireItem, type RepGap, type RepGame, type RepMoment, type RepNote, type RepUndo, type Side } from "../../api";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
 import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { shortDate } from "../../lib/format";
 import { useLines } from "../../lib/useLines";
-import { RepertoireDrill } from "./RepertoireDrill";
+import { RepertoireDrill, type QueueLine } from "./RepertoireDrill";
+import { ChapterList, ChapterPicker, ChapterStudy } from "./RepertoireChapters";
 import { moveArrows, MoveStatsTable, PositionHeader, repMovesAt, useMoveRows, useOpeningNode } from "./MoveStats";
 import { InlineLoading } from "../../components/Loading";
 
@@ -44,7 +45,12 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
     { field: "placement", text: "", game_id: null, ply: null });
   const [done, setDone] = useState<{ text: string; undo?: RepUndo } | null>(null);   // the last edit to my lines
-  const [renaming, setRenaming] = useState<string | null>(null);
+  // chapters (my lines grouped for study) or the board with the whole tree; arriving from a game opens the board
+  const [view, setView] = useState<"chapters" | "board">(() => arrive || only ? "board"
+    : localStorage.getItem("rep-view") === "board" ? "board" : "chapters");
+  const showView = (v: "chapters" | "board") => { setView(v); localStorage.setItem("rep-view", v); };
+  const [study, setStudy] = useState<{ chapter: RepChapter; at: number } | null>(null);
+  const [queue, setQueue] = useState<{ title: string; lines: QueueLine[]; key: number } | null>(null);
   const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number } | null>(null);
   const [gaps, setGaps] = useState<{ gaps: RepGap[]; my_games: number; club_missing: number } | null>(null);
 
@@ -127,6 +133,10 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const notedPaths = useMemo(() => new Set(notes.map((n) => n.path)), [notes]);
 
   if (drill) return <RepertoireDrill color={color} random={drill === "random"} onExit={() => { setDrill(null); loadItems(); }} />;
+  if (queue) return <RepertoireDrill key={queue.key} color={color} queue={queue} onExit={() => { setQueue(null); loadItems(); }}
+    onRequeue={(ls) => setQueue({ title: queue.title, lines: ls, key: queue.key + 1 })} />;
+  if (study) return <ChapterStudy key={study.chapter.name} color={color} chapter={study.chapter} startAt={study.at}
+    onExit={() => setStudy(null)} onDrill={() => { setQueue({ title: study.chapter.name, lines: study.chapter.lines, key: 0 }); setStudy(null); }} />;
   if (!items) return <InlineLoading label="Loading…" />;
   const onlyLine = only ? items.find((i) => i.id === only) : undefined;
   if (onlyLine) {
@@ -139,7 +149,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const isMine = (k: number) => (k % 2 === 0) === (color === "white");     // the move at index k is mine
   const label = (p: string[]) => plyLabel(p.join(" "));
   const edited = async (text: string, undo: RepUndo, goTo?: string[]) => {
-    setDone({ text, undo }); setFromGame(null); setRenaming(null);
+    setDone({ text, undo }); setFromGame(null);
     await loadItems();
     if (goTo) lines.goTo(goTo);
   };
@@ -173,12 +183,11 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     setDone({ text: "Undone." });
     loadItems();
   };
-  const rename = async () => {
-    if (renaming === null) return;
-    for (const i of throughLines) await api.repRename(i.id, renaming);
-    setDone({ text: renaming.trim() ? `Named ${plural(throughLines.length)} "${renaming.trim()}".` : "Back to the opening's name." });
-    setRenaming(null);
-    loadItems();
+  const chapterNames = [...new Set(mine.map((i) => i.chapter).filter((c): c is string => !!c))];
+  const hereChapters = [...new Set(throughLines.map((i) => i.chapter).filter(Boolean))];
+  const moveHere = async (name: string) => {
+    const r = await api.repMoveLines(throughLines.map((i) => i.id), name);
+    edited(`Put ${plural(throughLines.length)} in "${r.chapter}".`, r.undo);
   };
   const saveNote = async () => {
     if (!draft.text.trim()) return;
@@ -211,10 +220,16 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
       <div className="row spread" style={{ marginBottom: "0.8rem" }}>
         <div className="seg">
           {(["black", "white"] as Side[]).map((c) => (
-            <button key={c} aria-pressed={color === c} onClick={() => { setColor(c); lines.goTo([]); setDone(null); setRenaming(null); }}>
+            <button key={c} aria-pressed={color === c} onClick={() => { setColor(c); lines.goTo([]); setDone(null); }}>
               As {c} ({(items ?? []).filter((i) => i.color === c).length})
             </button>
           ))}
+        </div>
+        <div className="seg compact" aria-label="View">
+          <button aria-pressed={view === "chapters"} onClick={() => showView("chapters")}
+            title="Your lines grouped into chapters, to study and drill one at a time">Chapters</button>
+          <button aria-pressed={view === "board"} onClick={() => showView("board")}
+            title="All your lines as one tree on the board: add, change and annotate them">Board</button>
         </div>
         <div className="row">
           <button className="primary" disabled={!mine.length} onClick={() => setDrill("due")}>Drill due {color} lines</button>
@@ -223,6 +238,13 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
         </div>
       </div>
 
+      {view === "chapters" ? (
+        <ChapterList color={color}
+          onStudy={(c, at = 0) => setStudy({ chapter: c, at })}
+          onDrill={(c) => setQueue({ title: c.name, lines: c.lines, key: 0 })}
+          onShow={(l) => { showView("board"); lines.goTo(l.path.split(" ")); setTab("position"); }}
+          onDrillLine={(l) => setOnly(l.id)} />
+      ) : <>
       {color === "white" && !mine.length && (
         <p className="callout">
           Weeks 9–12 of your plan start with choosing one main first move as White (the plan suggests 1.e4). Play the
@@ -266,7 +288,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
         tools={[
           { key: "position", label: "This position", content: <div className="pad">
           {(() => {
-            const title = throughLines[0]?.name ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire");
+            const title = (hereChapters.length === 1 ? hereChapters[0] : null) ?? throughLines[0]?.name
+              ?? (path.length ? "Outside your repertoire" : "Your " + color + " repertoire");
             const sub = (
               <p className="small">
                 {path.length ? formatLine(path.map((_, i) => lines.tree && sanAt(lines.tree, path.slice(0, i + 1))), 1) : "Start position"}
@@ -277,7 +300,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               : <><h2 className="opening-name">{title}</h2>{sub}</>;
           })()}
           <div className="rep-edit">
-            {myHere.length > 0 && !renaming && (
+            {myHere.length > 0 && (
               <p className="small muted">Your move here: <strong>{myHere.map((c) => label([...path, c.uci])).join(" or ")}</strong>. To change it,
                 play another move on the board.</p>
             )}
@@ -296,21 +319,14 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
                   {myOld.length ? "Keep both: add as another line" : extending ? `Extend your line ${formatLine(extending.san_line.split(" "))}` : "Add this line to my repertoire"}</button>
               )}
               {!inRep && !endsWithMine && path.length > 0 && !myOld.length && <span className="small muted">End the line on your own move to add it.</span>}
-              {inRep && path.length > 0 && renaming === null && <>
+              {inRep && path.length > 0 && <>
                 <button className="small-btn" onClick={removeHere}
                   title={`Takes ${label(path)} out of your lines, with the ${plural(throughLines.length)} through it`}>
                   Remove {label(path)} and what follows</button>
-                <button className="link small" onClick={() => setRenaming(throughLines[0]?.name ?? "")}>
-                  Rename{throughLines.length > 1 ? ` the ${throughLines.length} lines through here` : ""}</button>
+                <ChapterPicker names={chapterNames} current={hereChapters.length === 1 ? hereChapters[0] : null}
+                  label={throughLines.length > 1 ? `Put the ${throughLines.length} lines through here in…` : "Put this line in chapter…"}
+                  onPick={moveHere} />
               </>}
-              {renaming !== null && (
-                <span className="row">
-                  <input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} placeholder="Empty: the opening's name"
-                    onKeyDown={(e) => { if (e.key === "Enter") rename(); if (e.key === "Escape") setRenaming(null); }} aria-label="Line name" />
-                  <button className="small-btn" onClick={rename}>Save</button>
-                  <button className="link small" onClick={() => setRenaming(null)}>Cancel</button>
-                </span>
-              )}
               <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
             </div>
             {done && <p className="small good-ink">{done.text}{" "}{done.undo && <button className="link small" onClick={undoEdit}>Undo</button>}</p>}
@@ -432,6 +448,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           </> },
         ]}
       />
+      </>}
     </div>
   );
 }

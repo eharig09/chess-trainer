@@ -368,6 +368,19 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - *Drill my lines*: play my side of a line from memory while the opponent follows the line. Slips show the right move. Lines are spaced 1/3/7/16/35/80 days.
 - The plan's weekly "repertoire review" counts days with a note added or a line drilled.
 
+**Built: repertoire chapters (2026-12-06)**
+- *My repertoire* opens on **Chapters**; the one-tree board is the **Board** view.
+- Lines are grouped automatically (`analysis/rep_chapters.py`):
+  - the tree of lines is split at the opponent's choices until each chapter has at most 8 lines;
+  - a small group whose line reaches a bigger chapter's position by another move order joins it (1.d4 c6 2.e4 d5 is in the Caro-Kann chapter);
+  - small groups that branch at the same position go together ("Other replies · 1...f5, 1...c5, ...").
+- Inside a chapter, lines are grouped by variation (Classical, Exchange, Advance...) in book order. The moves a line shares with the line above it are greyed out.
+- Each line has a status dot: solid (3+ clean drills in a row), learning, slipped or new. Each chapter has a bar of the same and a due count.
+- Chapters can be renamed and lines moved between them (or into a new one); "Regroup automatically" starts again. Every change can be undone.
+- A new line joins the chapter its neighbours are in; a longer line or a changed move keeps its chapter.
+- **Study** goes through a chapter line by line on the analysis board. Each line opens where it leaves the one before it, with its key moves (green arrows) and my notes along it.
+- **Drill** plays a chapter's lines from memory, due lines first. Due lines are recorded as usual; the others count as practice. It ends with a summary and a re-drill of the slips.
+
 **Built: variety, fixes and polish (2026-11-24)**
 - *Endgames, "Can it be done?"* (`analysis/endgame_drills.py`): random positions per concept, each checked with the tablebase.
   - Quizzes: can the king catch the pawn? K+P win or draw? rook pawn win or draw? queen vs 7th-rank pawn win or draw?

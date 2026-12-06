@@ -199,6 +199,33 @@ export interface RepertoireItem {
   source: "adopted" | "current";
   note: string | null;
   created_at: string;
+  chapter?: string | null;
+  /** Drill record (from the chapters listing or the drill). */
+  due?: string | null;
+  streak?: number | null;
+}
+
+export type RepStatus = "new" | "slipped" | "learning" | "solid";
+export interface RepChapterLine extends RepertoireItem {
+  last_result: string | null;
+  status: RepStatus;
+  is_due: boolean;
+  /** Plies shared with the line before it in the chapter (the rest is what's new in this line). */
+  shared: number;
+  opening: string | null;
+  /** The line's own variation beyond the chapter's opening ("" when it's the chapter's). */
+  variation: string;
+  keys: number;
+  notes: number;
+}
+export interface RepChapter {
+  name: string;
+  start: string[];
+  start_san: string;
+  book: string | null;
+  lines: RepChapterLine[];
+  due: number;
+  new: number; slipped: number; learning: number; solid: number;
 }
 
 // ---------------------------------------------------------------- endgames
@@ -866,6 +893,12 @@ export const api = {
   repEdit: (b: { op: "remove" | "replace"; color: Side; path: string[]; new_path?: string[] }) =>
     send<{ removed: string[]; kept?: string | null; added?: string; undo: RepUndo }>("POST", "/api/repertoire/edit", b),
   repUndo: (u: RepUndo) => send<{ ok: boolean }>("POST", "/api/repertoire/undo", u),
+  repChapters: (color: Side) => get<{ chapters: RepChapter[] }>(`/api/repertoire/chapters?color=${color}`),
+  repMoveLines: (ids: number[], chapter: string) =>
+    send<{ chapter: string; undo: RepUndo }>("POST", "/api/repertoire/chapters/move", { ids, chapter }),
+  repRenameChapter: (color: Side, old: string, name: string) =>
+    send<{ chapter: string; undo: RepUndo }>("POST", "/api/repertoire/chapters/rename", { color, old, new: name }),
+  repRegroup: (color: Side) => send<{ undo: RepUndo }>("POST", "/api/repertoire/chapters/regroup", { color }),
   repRename: (id: number, name: string) => send<{ name: string | null }>("PATCH", `/api/repertoire/line/${id}`, { name }),
   deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),
   meta: () => get<Meta>("/api/meta"),

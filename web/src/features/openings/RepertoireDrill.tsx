@@ -34,13 +34,14 @@ function positionIndex(items: RepertoireItem[]): Map<string, { moves: Set<string
   };
   for (const i of items) {
     const c = new Chess(START_FEN);
+    const name = i.chapter ?? i.name;
     for (const u of i.path.split(" ")) {
       const e = at(c.fen());
       e.moves.add(u);
-      if (i.name) e.names.add(i.name);
+      if (name) e.names.add(name);
       try { mv(c, u); } catch { break; }
     }
-    if (i.name) at(c.fen()).names.add(i.name);
+    if (name) at(c.fen()).names.add(name);
   }
   return idx;
 }
@@ -52,9 +53,13 @@ type Wrong = { uci: string; expected: string; kind: "slip" | "mine" | "transpose
  *  a move from another of my lines, or one that transposes into my lines, is pointed out but isn't a slip.
  *  With `practice`, drill that one line (from the explorer) without recording anything.
  *  With `only`, drill that one line of my repertoire (a follow-up from a game review), recorded as usual.
- *  With `random`, drill any of my lines on demand, due or not: a clean run leaves its schedule alone, a slip brings it back tomorrow. */
-export function RepertoireDrill({ color, onExit, practice, only, random }: {
+ *  With `random`, drill any of my lines on demand, due or not: a clean run leaves its schedule alone, a slip brings it back tomorrow.
+ *  With `queue`, drill those lines (a chapter) one after another, due ones first: a due line is recorded as usual, the
+ *  others as practice. `onRequeue` drills the slipped ones again. */
+export type QueueLine = RepertoireItem & { is_due?: boolean };
+export function RepertoireDrill({ color, onExit, practice, only, random, queue, onRequeue }: {
   color: Side; onExit: () => void; practice?: { path: string[]; name?: string | null }; only?: RepertoireItem; random?: boolean;
+  queue?: { title: string; lines: QueueLine[] }; onRequeue?: (lines: QueueLine[]) => void;
 }) {
   const [items, setItems] = useState<RepertoireItem[]>([]);
   const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number }>({ lines: {}, pending: 0 });
@@ -76,6 +81,16 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
   const flashCls = useResultFlash(result ? result.ok : wrong?.kind === "slip" ? false : null, result ?? wrong);
   const timer = useRef<number | null>(null);
   const lastId = useRef<number | undefined>(undefined);   // the line just drilled: the next one comes from another branch
+  // a chapter drill: due lines first, each group in random order
+  const [order] = useState<QueueLine[]>(() => {
+    const mix = (ls: QueueLine[]) => ls.map((l) => [Math.random(), l] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const ls = queue?.lines ?? [];
+    return [...mix(ls.filter((l) => l.is_due !== false)), ...mix(ls.filter((l) => l.is_due === false))];
+  });
+  const pos = useRef(0);
+  const [tally, setTally] = useState<{ clean: number; slipped: QueueLine[] }>({ clean: 0, slipped: [] });
+  const [finished, setFinished] = useState(false);
+  const isPractice = (l: RepertoireItem) => anyLine || (!!queue && (l as QueueLine).is_due === false);
 
   useEffect(() => { api.repertoire(color).then(setItems); api.repMoments(color).then(setMoments).catch(() => {}); }, [color]);
   const index = useMemo(() => positionIndex(items), [items]);
@@ -88,6 +103,11 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
       return;
     }
     if (only) { begin(only); return; }
+    if (queue) {
+      if (pos.current >= order.length) { setFinished(true); setLine(null); return; }
+      begin(order[pos.current++]);
+      return;
+    }
     const r = await api.repDrillNext(color, lastId.current, anyLine, extra);
     lastId.current = r.line?.id;
     setDue(r.due); setWaiting(r.waiting ?? 0); setCap(r.cap ?? 12);
@@ -111,11 +131,28 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
   useEffect(() => {
     if (!line || !done || result) return;
     if (practice) { setResult({ ok: mistakes === 0, due: "" }); return; }
-    api.repDrillDone(line.id, mistakes === 0, anyLine).then((r) => setResult({ ok: mistakes === 0,
-      due: anyLine && mistakes === 0 ? "" : r.due ?? "" }));
+    const ok = mistakes === 0, prac = isPractice(line);
+    if (queue) setTally((t) => ok ? { ...t, clean: t.clean + 1 } : { ...t, slipped: [...t.slipped, line] });
+    api.repDrillDone(line.id, ok, prac).then((r) => setResult({ ok, due: prac && ok ? "" : r.due ?? "" }));
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lines = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
+  if (queue && finished) return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>{queue.title}</h2>
+      <p><strong>{tally.clean} of {lines(order.length)} played from memory.</strong></p>
+      {tally.slipped.length > 0 ? <>
+        <p className="small muted">Slipped (each comes back for a drill tomorrow):</p>
+        <ul className="plain small">{tally.slipped.map((l) => <li key={l.id}>{formatLine(l.san_line.split(" "))}</li>)}</ul>
+      </> : <p className="small muted">A clean chapter.</p>}
+      <div className="row">
+        {tally.slipped.length > 0 && onRequeue &&
+          <button className="primary" onClick={() => onRequeue(tally.slipped.map((l) => ({ ...l, is_due: false })))}>
+            Drill the {lines(tally.slipped.length)} I slipped on again</button>}
+        <button className={tally.slipped.length ? "" : "primary"} onClick={onExit}>Back to the chapters</button>
+      </div>
+    </div>
+  );
   if (empty) return (
     <div className="card">
       <p>{anyLine ? `You have no ${color} lines yet.`
@@ -196,7 +233,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
           const current = keys.find((m) => keyBefore(m) === here || linePath.slice(0, m.ply + 1).join(" ") === here);
           return (
             <>
-              <h2 style={{ margin: 0 }}>{line.name ?? "Repertoire line"}</h2>
+              <h2 style={{ margin: 0 }}>{line.chapter ?? line.name ?? "Repertoire line"}</h2>
               <p className="small muted">Main line: this line{seq.join(" ") !== line.path ? " in the order you played it (the repertoire's order is beside it)" : ""}
                 {offLine.length ? ", with your moves off it in the tree" : ""}. Drag pieces for either side to try other moves;
                 the Engine lines tab shows what the engine thinks of the position.</p>
@@ -226,7 +263,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
               )}
               <div className="row">
                 {done ? <>
-                  <button className="primary" onClick={next}>{practice || only ? "Again" : "Next line"}</button>
+                  <button className="primary" onClick={next}>{practice || only ? "Again" : queue && pos.current >= order.length ? "Finish" : "Next line"}</button>
                   <button onClick={onExit}>Done</button>
                 </> : <button className="primary" onClick={() => setExplore(null)}>Back to the drill</button>}
               </div>
@@ -246,10 +283,13 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
       </div>
       <aside className="study-side">
         <div className="row spread">
-          <h2 style={{ margin: 0 }}>{line.name ?? "Repertoire line"}</h2>
+          <h2 style={{ margin: 0 }}>{queue?.title ?? line.chapter ?? line.name ?? "Repertoire line"}</h2>
           <button onClick={onExit}>Back</button>
         </div>
         <p className="small muted">{practice ? "Practice from the explorer: nothing is recorded."
+          : queue ? `Chapter drill: line ${pos.current} of ${order.length}. ${isPractice(line)
+            ? "This line isn't due, so it's practice: a clean run won't change when it's next due; a slip brings it back tomorrow."
+            : "This line is due, so it's recorded as usual."}`
           : only ? "The line you left in your game."
           : anyLine ? `Random practice from all your ${color} lines (${due} due). A clean run won't change when a line is next due; a slip brings it back tomorrow.`
           : extra ? `Keeping going past today's share: ${lines(waiting)} held over.`
@@ -280,7 +320,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
           <div className={`banner ${result.ok ? "good" : "bad"}`}>
             <strong>{result.ok ? "✓ Line played from memory" : `Line finished with ${mistakes} slip${mistakes === 1 ? "" : "s"}`}</strong>
             {result.due && <span className="small">Next drill of this line: {result.due}.</span>}
-            {anyLine && result.ok && <span className="small">Practice only: its schedule is unchanged.</span>}
+            {isPractice(line) && result.ok && <span className="small">Practice only: its schedule is unchanged.</span>}
             {keys.length > 0 && (
               <div className="small">
                 <strong>Key moves in this line</strong>
@@ -290,7 +330,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random }: {
               </div>
             )}
             <div className="row">
-              <button className="primary" onClick={next} autoFocus>{practice || only ? "Again" : "Next line"}</button>
+              <button className="primary" onClick={next} autoFocus>{practice || only ? "Again" : queue && pos.current >= order.length ? "Finish" : "Next line"}</button>
               <button onClick={() => setExplore({ at: offLine[0]?.at.length ?? 0 })}>Explore the line</button>
               <button onClick={onExit}>Done</button>
             </div>

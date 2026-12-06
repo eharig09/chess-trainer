@@ -996,6 +996,74 @@ def test_repertoire_edits_extend_remove_replace_and_undo():
     assert sorted(ids()) == ["d2d4 c7c6", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4", "e2e4 c7c6 d2d4 d7d5 e4e5 c8f5"]
 
 
+
+def _san_path(sans: str) -> list[str]:
+    b, out = chess.Board(), []
+    for san in sans.split():
+        mv = b.parse_san(san)
+        out.append(mv.uci())
+        b.push(mv)
+    return out
+
+
+def test_repertoire_chapters_split_at_their_choices_follow_transpositions_and_gather_small_ones(monkeypatch):
+    from analysis import rep_chapters as rc
+    from analysis import repertoire as rp
+    monkeypatch.setattr(rc, "MAX_LINES", 3)
+    con = _drill_db()
+    for sans in ["e4 c6 d4 d5 Nc3 dxe4", "e4 c6 d4 d5 e5 Bf5", "e4 c6 d4 d5 exd5 cxd5",      # Caro-Kann, 2.d4
+                 "e4 c6 Nf3 d5 exd5 cxd5", "e4 c6 Nf3 d5 Nc3 Bg4",                           # Caro-Kann, 2.Nf3
+                 "d4 c6 e4 d5 Nc3 dxe4",                                                     # 2.d4 by another order
+                 "d4 c6 c4 d5", "d4 c6 Bf4 d5", "d4 c6 e3 d5"]:                              # small ones after 1.d4 c6
+        rp.save_line(con, "black", _san_path(sans), chapter="x")                             # no automatic chapter yet
+    con.execute("UPDATE repertoire SET chapter=NULL")
+    san = {r["id"]: r["san_line"] for r in con.execute("SELECT id, san_line FROM repertoire")}
+    groups = {g["title"]: sorted(san[i] for i in g["ids"]) for g in rc.auto_groups(con, "black")}
+    assert groups["2.d4"] == ["d4 c6 e4 d5 Nc3 dxe4", "e4 c6 d4 d5 Nc3 dxe4", "e4 c6 d4 d5 e5 Bf5", "e4 c6 d4 d5 exd5 cxd5"]
+    assert groups["2.Nf3"] == ["e4 c6 Nf3 d5 Nc3 Bg4", "e4 c6 Nf3 d5 exd5 cxd5"]
+    assert groups["Other replies · 2.Bf4, 2.c4, 2.e3"] == ["d4 c6 Bf4 d5", "d4 c6 c4 d5", "d4 c6 e3 d5"]
+    # every line gets a chapter; the listing keeps a line before its continuations and marks what's new in each
+    assert rc.assign_missing(con, "black") == 9
+    chs = {c["name"]: c for c in rc.chapters(con, "black")}
+    first = chs["2.d4"]["lines"]
+    assert [ln["san_line"] for ln in first] == ["e4 c6 d4 d5 Nc3 dxe4", "e4 c6 d4 d5 exd5 cxd5", "e4 c6 d4 d5 e5 Bf5",
+                                                "d4 c6 e4 d5 Nc3 dxe4"]
+    assert [ln["shared"] for ln in first][:3] == [0, 4, 4] and all(ln["status"] == "new" and ln["is_due"] for ln in first)
+    assert chs["2.d4"]["start_san"] == "e4 c6 d4 d5" and chs["2.d4"]["new"] == 4
+
+
+def test_repertoire_chapters_keep_names_through_edits_and_every_change_can_be_undone():
+    from analysis import rep_chapters as rc
+    from analysis import repertoire as rp
+    con = _drill_db()
+    a = rp.save_line(con, "black", _san_path("e4 c6 d4 d5"))
+    b = rp.save_line(con, "black", _san_path("e4 c6 Nf3 d5"))
+    chapter = lambda i: con.execute("SELECT chapter FROM repertoire WHERE id=?", (i,)).fetchone()[0]
+    assert chapter(a["id"]) and chapter(a["id"]) == chapter(b["id"])                   # one small group: one chapter
+    r = rc.rename(con, "black", chapter(a["id"]), "Caro-Kann")
+    assert chapter(a["id"]) == chapter(b["id"]) == "Caro-Kann"
+    # a new line joins the chapter its neighbours are in; a longer line keeps its chapter; so does a changed move
+    c = rp.save_line(con, "black", _san_path("e4 c6 Nc3 d5"))
+    assert chapter(c["id"]) == "Caro-Kann"
+    m = rc.move_lines(con, [b["id"]], "Two Knights")
+    rp.save_line(con, "black", _san_path("e4 c6 Nf3 d5 exd5 cxd5"))
+    assert chapter(b["id"]) == "Two Knights"
+    x = rp.replace_move(con, "black", _san_path("e4 c6 Nf3 d5"), _san_path("e4 c6 Nf3 e6"))
+    assert chapter(x["id"]) == "Two Knights"
+    rp.undo_edit(con, x["undo"])
+    assert chapter(b["id"]) == "Two Knights"
+    rp.undo_edit(con, m["undo"])
+    assert chapter(b["id"]) == "Caro-Kann"
+    g = rc.regroup(con, "black")
+    assert chapter(a["id"]) != "Caro-Kann"
+    rp.undo_edit(con, g["undo"])
+    assert chapter(a["id"]) == "Caro-Kann"
+    rp.undo_edit(con, r["undo"])
+    assert chapter(a["id"]) not in ("Caro-Kann", None)
+    import pytest
+    with pytest.raises(ValueError):
+        rc.move_lines(con, [a["id"]], "  ")
+
 def test_style_counts_trades_castling_and_forcing_moves_for_each_side():
     from analysis import style
     b, moves = chess.Board(), []

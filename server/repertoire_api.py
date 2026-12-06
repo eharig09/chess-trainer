@@ -5,7 +5,7 @@ import chess
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from analysis import rep_prep
+from analysis import rep_chapters, rep_prep
 from analysis import repertoire as rp
 from server.deps import db
 
@@ -140,6 +140,54 @@ def rename(rep_id: int, r: RenameIn, con=Depends(db)):
     con.execute("UPDATE repertoire SET name=? WHERE id=?", (name, rep_id))
     con.commit()
     return {"name": name}
+
+
+@router.get("/chapters")
+def chapters(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    """My lines by chapter, in book order, with how well I know each (see analysis.rep_chapters)."""
+    return {"chapters": rep_chapters.chapters(con, color)}
+
+
+class MoveIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    chapter: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/chapters/move")
+def move_lines(m: MoveIn, con=Depends(db)):
+    """Put lines in another chapter (a new name makes a new chapter)."""
+    try:
+        return rep_chapters.move_lines(con, m.ids, m.chapter)
+    except LookupError as x:
+        raise HTTPException(404, str(x))
+    except ValueError as x:
+        raise HTTPException(400, str(x))
+
+
+class ChapterRenameIn(BaseModel):
+    color: str = Field(pattern="^(white|black)$")
+    old: str = Field(max_length=120)
+    new: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/chapters/rename")
+def rename_chapter(r: ChapterRenameIn, con=Depends(db)):
+    try:
+        return rep_chapters.rename(con, r.color, r.old, r.new)
+    except LookupError as x:
+        raise HTTPException(404, str(x))
+    except ValueError as x:
+        raise HTTPException(400, str(x))
+
+
+class RegroupIn(BaseModel):
+    color: str = Field(pattern="^(white|black)$")
+
+
+@router.post("/chapters/regroup")
+def regroup(r: RegroupIn, con=Depends(db)):
+    """Group every line of a colour into chapters afresh."""
+    return rep_chapters.regroup(con, r.color)
 
 
 @router.get("/drill/next")

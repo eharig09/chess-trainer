@@ -206,7 +206,7 @@ def week_repertoire(con, a: str, b: str) -> int:
 
 # ------------------------------------------------------------------------------------------------------ editing
 # Every edit returns `undo`: {drop: line ids to delete, rows: repertoire rows to put back, drill: their drill rows}.
-REP_COLS = ("id", "color", "path", "san_line", "name", "source", "note", "created_at")
+REP_COLS = ("id", "color", "path", "san_line", "name", "source", "note", "created_at", "chapter")
 
 
 def san_line(path: list[str]) -> str:
@@ -256,9 +256,10 @@ def _delete(con, ids: list[int]) -> None:
 
 
 def save_line(con, color: str, path: list[str], name: str | None = None, source: str = "current",
-              note: str | None = None, commit: bool = True) -> dict:
+              note: str | None = None, commit: bool = True, chapter: str | None = None) -> dict:
     """Add a line ending on my move. A shorter line of mine that this one continues grows in place (it keeps its drill
-    record and comes up for a drill today, for the new moves); the same line again only updates its name and note."""
+    record and chapter, and comes up for a drill today, for the new moves); the same line again only updates its name
+    and note. A new line goes in `chapter`, or the chapter of the lines it's grouped with (analysis.rep_chapters)."""
     if not ends_on_mine(color, path):
         raise ValueError("the line must end with your own move")
     sans = san_line(path)
@@ -283,8 +284,11 @@ def save_line(con, color: str, path: list[str], name: str | None = None, source:
             out = {"id": old["id"], "extended": old["san_line"], "san_line": sans, "name": old["name"] or name,
                    "undo": {"drop": [old["id"]], "rows": [old], "drill": drill}}
         else:
-            cur = con.execute("INSERT INTO repertoire (color, path, san_line, name, source, note) VALUES (?,?,?,?,?,?)",
-                              (color, p, sans, name, source, note))
+            cur = con.execute("INSERT INTO repertoire (color, path, san_line, name, source, note, chapter) "
+                              "VALUES (?,?,?,?,?,?,?)", (color, p, sans, name, source, note, chapter))
+            if not chapter:
+                from analysis import rep_chapters
+                rep_chapters.assign_missing(con, color)
             out = {"id": cur.lastrowid, "extended": None, "san_line": sans, "name": name,
                    "undo": {"drop": [cur.lastrowid], "rows": [], "drill": []}}
     if commit:
@@ -304,7 +308,7 @@ def remove_through(con, color: str, path: list[str], keep_before: bool = True, c
     kept = None
     before = path[:-1] if ends_on_mine(color, path[:-1]) else path[:-2]
     if keep_before and before and not lines_through(con, color, before):
-        kept = save_line(con, color, before, name=gone[0]["name"], commit=False)
+        kept = save_line(con, color, before, name=gone[0]["name"], commit=False, chapter=gone[0].get("chapter"))
         _merge(undo, kept["undo"])
     if commit:
         con.commit()
@@ -319,7 +323,7 @@ def replace_move(con, color: str, old: list[str], new: list[str]) -> dict:
         raise ValueError("the new line must leave the old one at the same move of yours")
     san_line(new)                                      # check it before removing anything
     r = remove_through(con, color, old, keep_before=False, commit=False)
-    a = save_line(con, color, new, commit=False)
+    a = save_line(con, color, new, commit=False, chapter=(r["undo"]["rows"] or [{}])[0].get("chapter"))
     con.commit()
     _merge(r["undo"], a["undo"])
     return {"removed": r["removed"], "added": a["san_line"], "id": a["id"], "undo": r["undo"]}

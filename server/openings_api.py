@@ -88,6 +88,9 @@ class RepertoireIn(BaseModel):
 
 @router.get("/repertoire")
 def repertoire_list(color: str | None = Query(default=None), con=Depends(db)):
+    from analysis import rep_chapters
+    if sum(rep_chapters.assign_missing(con, c) for c in ((color,) if color else ("white", "black"))):
+        con.commit()
     sql, params = "SELECT * FROM repertoire", []
     if color:
         sql += " WHERE color=?"

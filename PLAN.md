@@ -542,3 +542,41 @@ what makes daily training easier.
 - Any time: install as a phone/tablet app for puzzles and drills away from the computer.
 
 **Not now:** more content (studies, eras, mini-games) until usage shows a gap.
+
+## 8. Play style and any Lichess player (2026-12-06)
+
+### Play style (done)
+`analysis/style.py`, page *Stats → Play style*. Every measure is taken for me and for my opponents in the same games
+(players at my level, same openings and time controls), and a difference is called out only when it holds game by
+game (paired comparison, |t| ≥ 2 over 15+ games). Axes: sharpness (forcing moves, problems set), aggression (king
+pressure, pawn storms, sound sacrifices), trades (equal trades, queen trades, bishop for knight, bishop pair), space
+(advanced pawns, pawn moves) and king safety (castling). Then where the style works: win% lost per move in sharp vs calm
+positions and by phase, converting a clear edge vs holding a bad position, and score by pawn structure at move 20.
+Per-game numbers are cached in `style_games` (recomputed when `style.VERSION` changes).
+
+Ideas for later: style over time (this month vs last year), style by opening, and feeding the weak spots (e.g. sharp
+positions) into the daily plan.
+
+### Any Lichess player: first step (done)
+- `analysis/profile.py`: the account comes from the token (Lichess `/api/account`), kept in `data/profile.json`
+  (git-ignored). No username in the code. An install from before profiles finds its player in the games.
+- Settings → Lichess account: paste a token (the link asks for puzzle:read and study:read), checked with Lichess first.
+  A token of another account is refused while the database holds someone else's games.
+- The token can still come from `LICHESS_TOKEN` in the environment or `.env`.
+
+### Any Lichess player: still to do
+1. **Per-player data folders.** `data/players/<name>/` with its own `trainer.db`, `profile.json`, raw PGNs and backups,
+   and a player switcher. Engine evals, the explorer cache, tablebase results, opening names and the puzzle database don't
+   depend on the player: move them to a shared database so a second player doesn't redo the engine work.
+2. **First run.** No games yet: connect a token → full sync with progress → engine analysis in the background, with the
+   pages saying what's still being prepared rather than showing empty reports.
+3. **The plan is mine.** `analysis/plan.py` is my 16-week PDF plan (phases, bullets, targets) with my choices (start
+   2026-11-24, rapid 1550–1650, puzzle start 1931, Caro-Kann/Slav, London). Make the phases a default template, and take
+   the start date, goals and baseline from the player's own ratings at first sync (the settings are already editable).
+4. **Constants tuned to me.** The opening explorer's rating buckets (`explorer.RATINGS`, 1200–1600) should follow the
+   player's rating; the same for the club comparison in repertoire gaps.
+5. **Wording.** README/PLAN describe a personal app; some page text speaks of "your plan" in ways that assume the PDF.
+6. **The packaged app.** `packaging/build.ps1` points the exe at this project folder (`home.txt`), so it shares my
+   database. A build for someone else must use its own folder (`%LOCALAPPDATA%\Chess Lab`, already the fallback).
+7. **Tokens.** Stored in plain text beside the database, like `.env`. For a shared machine, use the Windows credential
+   store instead.

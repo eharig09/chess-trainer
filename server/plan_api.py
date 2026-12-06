@@ -57,6 +57,9 @@ def puzzle_rating(force: bool = False, con=Depends(db)):
     from analysis import explorer, lichess_puzzles
     s = plan.get_settings(con)
     r = lichess_puzzles.puzzle_rating(con, explorer.token(), force=force)
+    if s.get("puzzle_rating_start") is None and r.get("rating") and not r.get("error"):
+        plan.set_setting(con, "puzzle_rating_start", r["rating"])        # a new install: its first reading is the start
+        s["puzzle_rating_start"] = r["rating"]
     return {**r, "start": s.get("puzzle_rating_start")}
 
 

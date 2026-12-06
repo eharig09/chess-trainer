@@ -15,7 +15,6 @@ from datetime import date, timedelta
 import chess
 
 from analysis import schedule
-from analysis.catalog import CATALOG
 from analysis.common import SERIOUS_SQL, win_pct
 from analysis.drills import week_calc_sessions
 from analysis.tactics import week_sessions
@@ -25,12 +24,15 @@ from analysis.teaching import week_teaching
 
 WEEKS = 16
 
+# Settings not chosen yet. A new install starts its plan the day it's set up (stored then), takes its rapid goal from
+# the baseline rating at the first sync and its puzzle start from Lichess the first time it's read.
 DEFAULTS = {
-    "start_date": "2026-11-24",
-    "target_rapid": [1550, 1650],
-    "puzzle_rating_start": 1931,          # from the plan; puzzle ratings aren't in my game data
-    "repertoire": {"white": None, "black_vs_e4": "Caro-Kann (1...c6)", "black_vs_d4": "Slav (1...c6)"},
+    "target_rapid": [1500, 1600],
+    "puzzle_rating_start": None,
+    "repertoire": {"white": None, "black_vs_e4": None, "black_vs_d4": None},
 }
+# The defaults until 2026-12-06, which were my own choices: a database set up before then keeps them as its settings.
+LEGACY = {"start_date": "2026-11-24", "target_rapid": [1550, 1650], "puzzle_rating_start": 1931}
 
 PHASES = [
     {"n": 1, "title": "Rebuild good habits", "weeks": [1, 4],
@@ -132,11 +134,20 @@ HISTORY_UNITS = [
 
 
 # ---------------------------------------------------------------------------------------- settings
+def _stored(con) -> dict:
+    return {k: json.loads(v) for k, v in con.execute("SELECT key, value FROM plan_settings")}
+
+
 def get_settings(con) -> dict:
-    s = dict(DEFAULTS)
-    for k, v in con.execute("SELECT key, value FROM plan_settings"):
-        s[k] = json.loads(v)
-    return s
+    s = _stored(con)
+    if "start_date" not in s:
+        # set up before the defaults were made general (it has a baseline): keep the old defaults; else day one is today
+        fill = LEGACY if "baseline" in s else {"start_date": date.today().isoformat()}
+        for k, v in fill.items():
+            if k not in s:
+                set_setting(con, k, v)
+                s[k] = v
+    return {**DEFAULTS, **s}
 
 
 def default_targets(phase: dict) -> dict:
@@ -181,38 +192,18 @@ def current_ratings(con, before: str | None = None) -> dict:
 
 
 def ensure_initialized(con) -> dict:
-    """First run: freeze the baseline ratings and seed the chosen repertoire."""
+    """Once there are games: freeze the baseline ratings (the latest before the start) and, unless one was chosen, set
+    the rapid goal from the baseline (300–400 above it, like my plan's)."""
     s = get_settings(con)
-    if "baseline" not in s:
-        set_setting(con, "baseline", current_ratings(con, before=s["start_date"]))
-        seed_repertoire(con)
+    if "baseline" not in s and con.execute("SELECT 1 FROM games LIMIT 1").fetchone():
+        base = current_ratings(con, before=s["start_date"]) or current_ratings(con)
+        set_setting(con, "baseline", base)
+        rapid = (base.get("rapid") or {}).get("rating")
+        if rapid and "target_rapid" not in _stored(con):
+            lo = int(round((rapid + 300) / 50.0) * 50)
+            set_setting(con, "target_rapid", [lo, lo + 100])
         s = get_settings(con)
     return s
-
-
-def seed_repertoire(con) -> int:
-    n = 0
-    for key in (("e2e4", "c7c6"), ("d2d4", "c7c6")):
-        for setup in CATALOG.get(key, []):
-            for line in setup.lines:
-                board = chess.Board()
-                sans = []
-                for tok in line.split():
-                    san = tok.split(".")[-1]
-                    if san:
-                        sans.append(board.san(board.parse_san(san)))
-                        board.push_san(san)
-                moves = board.move_stack
-                while moves and len(moves) % 2 == 1:   # end on a Black move
-                    moves = moves[:-1]
-                    sans = sans[:-1]
-                if not moves:
-                    continue
-                con.execute("INSERT OR IGNORE INTO repertoire (color, path, san_line, name, source) VALUES (?,?,?,?,?)",
-                            ("black", " ".join(m.uci() for m in moves), " ".join(sans), setup.name, "current"))
-                n += 1
-    con.commit()
-    return n
 
 
 # ---------------------------------------------------------------------------------------- calendar

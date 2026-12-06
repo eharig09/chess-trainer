@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { BookOpen, Brain, ChartLine, Compass, Crown, Flame, GraduationCap, Grid3x3, Landmark, ListChecks, Map as MapIcon, NotebookPen,
-  PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon, Swords, Timer, Trophy, Zap, type LucideIcon } from "lucide-react";
+  Fingerprint, PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon, Swords, Timer, Trophy, Zap, type LucideIcon } from "lucide-react";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { api, type GamesSummary, type Meta, type WDL } from "./api";
 import { FilterBar, FilterProvider, useFilterKey, useFilters } from "./filters";
@@ -24,9 +24,10 @@ const Convert = lazy(() => import("./features/convert/Convert").then((m) => ({ d
 const TimeUse = lazy(() => import("./features/timeuse/TimeUse").then((m) => ({ default: m.TimeUse })));
 const Teach = lazy(() => import("./features/teach/Teach").then((m) => ({ default: m.Teach })));
 const ChessHistory = lazy(() => import("./features/history/History").then((m) => ({ default: m.ChessHistory })));
+const PlayStyle = lazy(() => import("./features/style/PlayStyle").then((m) => ({ default: m.PlayStyle })));
 const Themes = lazy(() => import("./features/themes/Themes").then((m) => ({ default: m.Themes })));
 
-type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time" | "convert" | "warmup";
+type Route = "plan" | "games" | "journal" | "overview" | "squares" | "openings" | "tactics" | "think" | "themes" | "endgames" | "teach" | "history" | "today" | "time" | "style" | "convert" | "warmup";
 
 const NAV: { id: Route; label: string; group: string; icon: LucideIcon }[] = [
   { id: "plan", label: "My plan", group: "", icon: MapIcon },
@@ -45,6 +46,7 @@ const NAV: { id: Route; label: string; group: string; icon: LucideIcon }[] = [
   { id: "teach", label: "Teaching", group: "Teach", icon: GraduationCap },
   { id: "overview", label: "Overview", group: "Stats", icon: ChartLine },
   { id: "time", label: "Time use", group: "Stats", icon: Timer },
+  { id: "style", label: "Play style", group: "Stats", icon: Fingerprint },
 ];
 const TITLES: Record<Route, string> = Object.fromEntries(NAV.map((n) => [n.id, n.label])) as Record<Route, string>;
 
@@ -79,6 +81,7 @@ function useBadges(route: Route) {
 function useMeta() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [offline, setOffline] = useState(false);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -86,8 +89,8 @@ function useMeta() {
     load();
     const id = window.setInterval(load, 15000); // keeps engine progress fresh
     return () => { alive = false; window.clearInterval(id); };
-  }, []);
-  return { meta, offline };
+  }, [tick]);
+  return { meta, offline, reload: () => setTick((t) => t + 1) };
 }
 
 export default function App() {
@@ -98,7 +101,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   useEffect(() => { document.title = `${TITLES[route]} · Chess Lab`; }, [route]);
-  const { meta, offline } = useMeta();
+  const { meta, offline, reload } = useMeta();
   const badges = useBadges(route);
   // remembered; the first time, laptops start collapsed so the board gets the room
   const [collapsed, setCollapsed] = useState(() => {
@@ -154,9 +157,12 @@ export default function App() {
             ) : null}
           </div>
         </nav>
-        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsDialog onClose={() => { setSettingsOpen(false); reload(); }} />}
         {tip && <div className="nav-tip" role="tooltip" style={{ top: tip.y }}>{tip.label}</div>}
         <main>
+          {meta && (!meta.username || meta.games === 0) && (
+            <FirstRun meta={meta} onSettings={() => setSettingsOpen(true)} onLoaded={() => { reload(); window.location.reload(); }} />
+          )}
           <ErrorBoundary resetKey={route}>
           <Suspense fallback={<PageLoading />}>
           {route === "plan" && <PlanHub />}
@@ -172,6 +178,7 @@ export default function App() {
           {route === "teach" && <Teach />}
           {route === "today" && <Today />}
           {route === "time" && <TimeUse meta={meta} />}
+          {route === "style" && <PlayStyle meta={meta} />}
           {route === "convert" && <Convert />}
           {route === "warmup" && <Warmup />}
           {route === "history" && <ChessHistory />}
@@ -299,5 +306,42 @@ function BackupLine() {
       </span>
       <button className="small-btn" onClick={now} disabled={busy}>{busy ? "Backing up…" : "Back up now"}</button>
     </div>
+  );
+}
+
+/** A new install: the two steps before anything else works. 1. connect the Lichess account (Settings), 2. load the games. */
+function FirstRun({ meta, onSettings, onLoaded }: { meta: Meta; onSettings: () => void; onLoaded: () => void }) {
+  const [state, setState] = useState<{ busy?: boolean; msg?: string; error?: boolean }>({});
+  const load = async () => {
+    setState({ busy: true, msg: "Downloading your games from Lichess… a few hundred games take a minute or two." });
+    try {
+      const r = await api.sync(true);
+      if (r.error) { setState({ msg: `Couldn't load your games: ${r.error}`, error: true }); return; }
+      setState({ msg: `${r.added} games loaded. The engine now analyses them in the background (progress at the bottom of the sidebar).` });
+      window.setTimeout(onLoaded, 2500);
+    } catch {
+      setState({ msg: "Couldn't reach the app's server.", error: true });
+    }
+  };
+  const step1 = !meta.username;
+  return (
+    <section className="first-run card">
+      <h2>Welcome to Chess Lab</h2>
+      <p className="muted">Two steps and the app is built from your own Lichess games.</p>
+      <ol>
+        <li className={step1 ? "now" : "done"}>
+          <strong>Connect your Lichess account.</strong>{" "}
+          {step1 ? <>Open Settings, choose <em>Connect a token</em>, create a token on Lichess with the link there and paste it in.</>
+            : <>Connected: <strong>{meta.username}</strong>.</>}
+          {step1 && <div className="row"><button className="primary" onClick={onSettings}>Open Settings</button></div>}
+        </li>
+        <li className={step1 ? "later" : "now"}>
+          <strong>Load your games.</strong> Your whole Lichess history (blitz, rapid and classical) is downloaded once; after
+          that, new games come in with <em>Sync</em> on the Today and Plan pages.
+          {!step1 && <div className="row"><button className="primary" disabled={state.busy} onClick={load}>{state.busy ? "Loading…" : "Load my games"}</button></div>}
+        </li>
+      </ol>
+      {state.msg && <p className={`small ${state.error ? "bad-ink" : "good-ink"}`}>{state.msg}</p>}
+    </section>
   );
 }

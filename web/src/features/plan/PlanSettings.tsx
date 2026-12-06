@@ -1,7 +1,7 @@
 // Plan settings: when the 16 weeks start, the goals, and the repertoire names the plan shows.
 // Display settings (theme, board colours, sounds) are in the sidebar's Settings dialog.
-import { useMemo, useState } from "react";
-import type { PlanOverview } from "../../api";
+import { useEffect, useMemo, useState } from "react";
+import { api, type PlanOverview } from "../../api";
 
 type Rep = PlanOverview["settings"]["repertoire"];
 
@@ -22,6 +22,8 @@ let savedAt = 0;
 export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () => void }) {
   const s = ov.settings;
   const [start, setStart] = useState(s.start_date);
+  const [account, setAccount] = useState<string | null>(null);
+  useEffect(() => { api.profile().then((p) => setAccount(p.username)).catch(() => {}); }, []);
   const [lo, setLo] = useState(String(s.target_rapid[0]));
   const [hi, setHi] = useState(String(s.target_rapid[1]));
   const [puzzle, setPuzzle] = useState(String(s.puzzle_rating_start));
@@ -198,7 +200,7 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
         <h2>Set by the plan</h2>
         <dl className="facts">
           <div><dt>Serious game</dt><dd>Any rapid or classical game</dd></div>
-          <div><dt>Lichess account</dt><dd>eharig09</dd></div>
+          <div><dt>Lichess account</dt><dd>{account ?? "not connected"}<span className="muted small"> (change it in Settings)</span></dd></div>
           <div><dt>Baseline ratings</dt><dd>{Object.entries(base).length
             ? Object.entries(base).map(([k, v]) => `${k} ${v.rating}`).join(" · ")
             : "taken at the first sync"}<span className="muted small"> (your rating just before the start)</span></dd></div>

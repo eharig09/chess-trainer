@@ -53,3 +53,9 @@ def cached(con, name: str, params: Any, fn: Callable[[], Any]) -> Any:
             _store.clear()
         _store[key] = (st, value)
     return value
+
+
+def clear() -> None:
+    """Forget every cached report (the player's account changed)."""
+    with _lock:
+        _store.clear()

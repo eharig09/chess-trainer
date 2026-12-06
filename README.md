@@ -2,7 +2,72 @@
 
 <img src="packaging/logo.png" alt="Chess Lab logo" width="96">
 
-A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](PLAN.md) for the roadmap.
+A chess training app built from your own Lichess games: it finds your mistakes, turns them into puzzles and drills,
+follows a 16-week study plan, and shows how you play. It runs on your own Windows computer; your games and progress
+stay there. See [PLAN.md](PLAN.md) for how it's built and what's next.
+
+## Setup (Windows 10 or 11)
+
+You need about 1.5 GB of disk space and an internet connection for the setup. Nothing else has to be installed
+first: the setup offers to install Python and Node.js if they're missing.
+
+**1. Get the code.** Either
+- with Git: `git clone https://github.com/eharig09/chess-trainer.git`, or
+- without Git: on the GitHub page, click **Code → Download ZIP**, then right-click the ZIP and choose **Extract All**.
+
+Put the folder wherever you like (your Documents, say). Your data will live inside it.
+
+The repository is private: to copy it, you need to be added on GitHub first (the owner: **Settings → Collaborators**),
+and to be signed in to GitHub when you clone or download.
+
+**2. Run the setup.** Open the folder and double-click **`Setup.cmd`**. It takes 2-5 minutes and shows each step:
+
+| Step | What it does |
+|---|---|
+| 1-2 | Checks for Python 3.11+ and Node.js, and offers to install them (with winget) if they're missing |
+| 3 | Creates a private Python environment (`.venv`) and installs the packages |
+| 4 | Builds the app's pages |
+| 5 | Downloads the Stockfish chess engine into `engines\` |
+| 6 | Creates your database; offers the optional Lichess puzzle library (300 MB, 5-15 minutes; you can add it later) |
+| 7 | Builds `Chess Lab.exe` and puts it on your Desktop and in the Start menu |
+
+If Windows warns about an unrecognised app when you double-click `Setup.cmd`, choose **More info → Run anyway**.
+
+**3. Open Chess Lab and connect your Lichess account.** The welcome box on the first page shows the two steps:
+1. **Connect your Lichess account:** click **Open Settings → Connect a token**, follow the link to create a token on
+   Lichess (it asks for the two permissions the app uses), copy it, paste it into Chess Lab and click **Connect**.
+   The token is checked with Lichess and kept on your computer only (in `data\profile.json`).
+2. **Load your games:** click **Load my games**. Your whole Lichess history (blitz, rapid and classical) comes in once;
+   later games come with **Sync Lichess** on the Plan and Today pages (also automatic every 30 minutes).
+
+The engine then analyses your games in the background (progress at the bottom of the sidebar). Puzzles, reports and
+drills fill in as it goes. The first pass over a long history can take a few hours; if you close the app, it carries on
+with the next sync.
+
+**4. Make the plan yours.** Your plan starts on the day you set up. In **My plan → Settings** you can change the start
+date, your rating goal and your repertoire.
+
+### Updating
+Get the new code (`git pull`, or download the ZIP again and copy your old folder's `data`, `engines` and `.env` into
+the new one), close Chess Lab, and double-click **`Setup.cmd`** again. Your data is never touched by the setup.
+
+### Setup options
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1 -PuzzleLibrary   # add the puzzle library later
+powershell -ExecutionPolicy Bypass -File setup.ps1 -NoDesktopApp    # no exe: start with .venv\Scripts\python chess_lab.py
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Yes             # no questions (installs Python/Node if missing)
+```
+
+### If something goes wrong
+- **"Python/Node.js was installed but can't be found yet":** close the window and double-click `Setup.cmd` again.
+- **"Chess Lab is running":** close Chess Lab, then run the setup again.
+- **Connecting the token fails:** make sure you copied the whole token (it starts with `lip_`) and that it hasn't been
+  deleted on Lichess. Each Chess Lab folder holds one player's games; to use a different account, use a fresh copy.
+- **The app shows an error page:** the details are in `logs\chess-lab.log`.
+
+---
+
+# For developers
 
 ## Layout
 | Path | What |
@@ -16,17 +81,18 @@ A personal training app built from my Lichess games (`eharig09`). See [PLAN.md](
 | `chess_lab.py`, `packaging/` | Desktop app: launcher, icon, PyInstaller spec, build script |
 | `engines/stockfish.exe` | Stockfish 19 (not committed) |
 
-## First-time setup
+## Setup by hand
+`setup.ps1` does all of this; by hand it is:
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-cd web; npm install; cd ..
-# Download Stockfish (Windows x86-64) from https://stockfishchess.org/download/ into engines\stockfish.exe
+.venv\Scripts\python -m pip install -r requirements-build.txt     # requirements.txt if you don't need the exe
+cd web; npm ci; npm run build; cd ..
+# Stockfish for Windows (https://stockfishchess.org/download/) saved as engines\stockfish.exe
 ```
 
 ## Everyday commands (run from the project root)
 ```powershell
-# Import new PGNs placed in data\raw\ (already-imported games are skipped)
+# Import PGNs placed in data\raw\ (already-imported games, and games the player isn't in, are skipped)
 .venv\Scripts\python -m analysis.ingest
 
 # Engine analysis. Resumable and cached per position; safe to stop with Ctrl+C.
@@ -70,8 +136,8 @@ cd web; npm run dev
 ## Desktop app (Chess Lab.exe)
 `dist\Chess Lab.exe` is one self-contained file: copy it anywhere (the Desktop, say) and double-click it. It starts
 the server and opens the app in its own window (Edge WebView2); closing the window stops it. Wherever it is, it uses
-this project folder's data (database, Stockfish, `.env`, backups), whose path is built into the exe, so it and the
-source runs share one database.
+the data of the project folder it was built from (database, Stockfish, `.env`, backups), whose path is built into the
+exe, so it and the source runs share one database.
 ```powershell
 # Build (or rebuild after changing the code). Close Chess Lab first. Builds the web UI and dist\Chess Lab.exe,
 # replaces a Chess Lab.exe on the Desktop with the new build (or makes a Desktop shortcut), adds a Start menu shortcut
@@ -90,15 +156,11 @@ The app serves on http://127.0.0.1:8765 (set `CHESS_LAB_PORT` to change it); ope
 opens a second window. Its errors go to `logs\chess-lab.log`. `CHESS_LAB_HOME`, or a `home.txt` beside the exe
 holding a folder path, points it at another data folder.
 
-## Optional: compare with players at your rating
-The Lichess Opening Explorer requires a (free) personal API token. Create one at
-https://lichess.org/account/oauth/token (no scopes needed) and put it in a `.env` file in the project root:
-```
-LICHESS_TOKEN=lip_xxxxxxxxxxxxxxxx
-```
-Restart the server. The opening explorer and suggestions will then show how 1200–1600 rated players score
-with each move (blitz + rapid). Responses are cached in the database, so each position is fetched once.
-Without a token, suggestions use the engine and your own games only.
+## The Lichess account and token
+The app's player comes from the token (`analysis/profile.py`): connect it in **Settings → Lichess account**, and it's
+kept in `data/profile.json` (git-ignored). A `LICHESS_TOKEN=lip_...` line in a `.env` file in the project root, or the
+`LICHESS_TOKEN` environment variable, works too. Without a token the opening explorer (how 1200-1600 players score with
+each move), master games and puzzle activity are off; games still sync.
 
 ## Puzzle library (Lichess puzzle database)
 

@@ -6,11 +6,11 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager, closing
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from analysis import explorer
+from analysis import explorer, profile
 from analysis.common import APP_NAME, BUNDLE, ROOT
 from analysis.engine import close_live_engine, status as engine_status
 from server.cache import cached
@@ -93,7 +93,37 @@ def _meta(con) -> dict:
         "time_controls": [dict(r) for r in tcs],
         "engine": engine_status(con),
         "explorer": explorer.token() is not None,
+        "username": profile.username(con),
     }
+
+
+# ---------------------------------------------------------------- the player (analysis/profile.py)
+@app.get("/api/profile")
+def get_profile(con=Depends(db)):
+    """Whose games these are, and where the Lichess token comes from (environment, app, .env or none)."""
+    return profile.status(con)
+
+
+class TokenIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/profile/token")
+def connect_token(t: TokenIn, con=Depends(db)):
+    """Check a Lichess token with Lichess and keep it, with its account."""
+    try:
+        r = profile.connect_token(con, t.token)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    from server.cache import clear
+    clear()
+    return {**r, **profile.status(con)}
+
+
+@app.delete("/api/profile/token")
+def forget_token(con=Depends(db)):
+    profile.forget_token()
+    return profile.status(con)
 
 
 @app.get("/api/backup")
@@ -114,6 +144,14 @@ def time_use(f: GameFilter = Depends(game_filter), con=Depends(db)):
     from analysis import timeuse
     where, params = f.where()
     return cached(con, "timeuse", vars(f), lambda: timeuse.report(con, where, params))
+
+
+@app.get("/api/style")
+def play_style(f: GameFilter = Depends(game_filter), con=Depends(db)):
+    """How I play compared with my opponents in the same games (analysis/style.py)."""
+    from analysis import style
+    where, params = f.where()
+    return cached(con, "style", vars(f), lambda: style.report(con, where, params))
 
 
 @app.get("/api/games/ratings")

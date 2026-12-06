@@ -870,3 +870,19 @@ table.gaps td.num, table.gaps th.num { text-align: right; }
 .rhythm li.past .rh-block { opacity: 0.75; }
 .rhythm .rh-block.missed { text-decoration: line-through; color: var(--muted); }
 .rhythm-card p { margin: 0; }
+
+/* Play style */
+.style-summary ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+.style-summary li { margin: 0.25rem 0; }
+.style-axes { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 1rem; margin: 1rem 0 0.4rem; }
+.style-axes > * { min-width: 0; }
+.style-axis h3 { margin: 0; }
+.duel { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.55rem; }
+.duel li { display: grid; grid-template-columns: minmax(150px, 1.4fr) 1fr 4.2rem; gap: 0.6rem; align-items: center; font-size: 0.9rem; }
+.duel-bars { display: flex; flex-direction: column; gap: 3px; }
+.duel-bars span { display: block; height: 7px; border-radius: var(--r-pill); min-width: 2px; }
+.duel-bars .me, .duel-legend .sw.me { background: var(--accent); }
+.duel-bars .opp, .duel-legend .sw.opp { background: var(--line); }
+.duel-nums { display: flex; flex-direction: column; text-align: right; line-height: 1.15; }
+.duel-dot { color: var(--accent); font-size: 0.75rem; }
+.duel-legend .sw { display: inline-block; width: 0.8rem; height: 0.5rem; border-radius: 2px; margin: 0 0.2rem 0 0.5rem; vertical-align: middle; }

@@ -203,8 +203,10 @@ def test_puzzle_rating_is_live_with_todays_change_and_survives_a_lost_connection
     import urllib.error
     from datetime import date, timedelta
     from analysis import lichess_puzzles as lp
+    from analysis import profile
     con = _lichess_db()
     monkeypatch.setattr(lp, "_rating", {"at": 0.0, "data": None})
+    monkeypatch.setattr(profile, "username", lambda con=None: "tester")
     y = date.today() - timedelta(days=1)
     state = {"rating": 1990, "down": False}
     calls = []
@@ -503,11 +505,13 @@ def test_lichess_sweep_checks_the_whole_history(tmp_path, monkeypatch):
     import io
     import json
     from datetime import datetime, timezone
-    from analysis import common, engine, sync as sync_mod
+    from analysis import common, engine, profile, sync as sync_mod
 
+    monkeypatch.setattr(profile, "PROFILE", tmp_path / "profile.json")
+    (tmp_path / "profile.json").write_text('{"username": "Tester"}')
     con = common.connect(tmp_path / "t.db")
     pgn = lambda gid, t, moves, day="2026.11.25", tc="900+10", ev="rated rapid game": (
-        f'[Event "{ev}"]\n[Site "https://lichess.org/{gid}"]\n[GameId "{gid}"]\n[White "{common.USERNAME}"]\n'
+        f'[Event "{ev}"]\n[Site "https://lichess.org/{gid}"]\n[GameId "{gid}"]\n[White "tester"]\n'
         f'[Black "opp"]\n[Result "1-0"]\n[UTCDate "{day}"]\n[UTCTime "{t}"]\n'
         f'[WhiteElo "1300"]\n[BlackElo "1300"]\n[TimeControl "{tc}"]\n\n{moves} 1-0\n\n')
     early, late = pgn("aaaaaaaa", "10:00:00", "1. e4 f5 2. Qh5+ g6 3. Qe2"), pgn("bbbbbbbb", "12:00:00", "1. d4 d5")
@@ -990,3 +994,56 @@ def test_repertoire_edits_extend_remove_replace_and_undo():
         rp.replace_move(con, "black", L("e2e4 c7c6 d2d4 e7e6"), L("e2e4 c7c6 g1f3 e7e6"))   # not at the same move
     rp.undo_edit(con, r["undo"])
     assert sorted(ids()) == ["d2d4 c7c6", "e2e4 c7c6 d2d4 d7d5 b1c3 d5e4", "e2e4 c7c6 d2d4 d7d5 e4e5 c8f5"]
+
+
+def test_style_counts_trades_castling_and_forcing_moves_for_each_side():
+    from analysis import style
+    b, moves = chess.Board(), []
+    for ply, san in enumerate("e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O Bg4 h3 Bxf3 Qxf3".split(), 1):
+        mv = b.parse_san(san)
+        before = b.copy()
+        b.push(mv)
+        moves.append({"ply": ply, "uci": mv.uci(), "fen_before": before.fen(), "epd_before": before.epd(), "epd_after": b.epd()})
+    f = style.game_features(moves, {}, chess.WHITE, "win")
+    me, opp = f["me"], f["opp"]
+    assert me["trades"] == 1 and me["b_for_n"] == 1          # Bxc6 dxc6: a bishop for a knight, started by me
+    assert opp["trades"] == 1 and opp["b_for_n"] == 1        # ...Bxf3 Qxf3: a bishop for a knight, started by them
+    assert me["castled_move"] == 5 and opp["castled_move"] is None
+    assert me["forcing"] == 2 and opp["forcing"] == 2 and me["moves"] == 7 and opp["moves"] == 6
+    assert me["score"] == 1.0 and opp["score"] == 0.0 and me["sacrifices"] == 0
+
+
+def test_profile_finds_the_player_and_checks_a_token_before_keeping_it(tmp_path, monkeypatch):
+    import urllib.error
+    import pytest
+    from analysis import common, profile
+    monkeypatch.setattr(profile, "PROFILE", tmp_path / "profile.json")
+    monkeypatch.delenv("LICHESS_TOKEN", raising=False)
+    monkeypatch.setattr(profile, "ROOT", tmp_path)                     # no .env
+    con = common.connect(tmp_path / "t.db")
+    assert profile.username(con) is None and profile.token() is None
+    # an install from before profiles: the player is the one in every game, saved once found
+    for i, (w, b) in enumerate([("Alice", "bob"), ("carol", "alice"), ("ALICE", "dave")]):
+        pgn = f'[White "{w}"]' + chr(10) + f'[Black "{b}"]' + chr(10) * 2 + "1. e4 *"
+        con.execute("INSERT INTO games (id, date, pgn) VALUES (?, '2026-12-01', ?)", (f"g{i}", pgn))
+    assert profile.username(con) == "Alice" and profile._load()["from"] == "games"
+    # a token is checked with Lichess first; one of another account is refused while these are Alice's games
+    accounts = {"lip_alicealicealice": {"username": "Alice", "id": "alice"}, "lip_bobbobbobbobbob": {"username": "Bob", "id": "bob"}}
+    def get(tok):
+        if tok not in accounts:
+            raise urllib.error.HTTPError("u", 401, "no", {}, None)
+        return accounts[tok]
+    with pytest.raises(ValueError, match="start with lip_"):
+        profile.connect_token(con, "nonsense", get)
+    with pytest.raises(ValueError, match="didn't accept"):
+        profile.connect_token(con, "lip_unknownunknown", get)
+    with pytest.raises(ValueError, match="Bob's, but these are Alice's"):
+        profile.connect_token(con, "lip_bobbobbobbobbob", get)
+    assert profile.token() is None
+    assert profile.connect_token(con, " lip_alicealicealice ", get) == {"username": "Alice"}
+    assert profile.token() == "lip_alicealicealice" and profile.token_source() == "app"
+    monkeypatch.setenv("LICHESS_TOKEN", "lip_fromtheenvironment")       # the environment wins
+    assert profile.token() == "lip_fromtheenvironment" and profile.token_source() == "environment"
+    monkeypatch.delenv("LICHESS_TOKEN")
+    profile.forget_token()
+    assert profile.token() is None and profile.username(con) == "Alice"

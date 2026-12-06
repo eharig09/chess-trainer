@@ -26,7 +26,6 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
-from analysis.common import USERNAME
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS lichess_puzzles (
@@ -214,11 +213,15 @@ def puzzle_rating(con, token: str | None, force: bool = False, get=_get_json) ->
         fresh = _rating["data"] is not None and time.monotonic() - _rating["at"] < RATING_MAX_AGE
         if not (fresh and not force):
             try:
-                perf = (get(USER_API.format(user=USERNAME), token).get("perfs") or {}).get("puzzle") or {}
+                from analysis import profile
+                user = profile.username(con)
+                if not user:
+                    raise ValueError("no Lichess account yet")
+                perf = (get(USER_API.format(user=user), token).get("perfs") or {}).get("puzzle") or {}
                 history = None
                 if token:
                     try:
-                        history = get(HISTORY_API.format(user=USERNAME), token)
+                        history = get(HISTORY_API.format(user=user), token)
                     except (urllib.error.URLError, TimeoutError, ValueError):
                         pass        # the rating alone still counts
                 store_rating(con, perf, history, today)

@@ -22,7 +22,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 from analysis import engine, explorer, lichess_puzzles
-from analysis.common import RAW_DIR, USERNAME, connect, speed_of
+from analysis.common import RAW_DIR, connect, speed_of
 from analysis.ingest import import_pgn
 from analysis.names import label_games
 
@@ -47,7 +47,12 @@ def _since_ms(con) -> int | None:
 
 def sync(con, start_engine: bool = True, full: bool = False) -> dict:
     since = None if full else _since_ms(con)
-    url = f"https://lichess.org/api/games/user/{USERNAME}?clocks=true&opening=false"
+    from analysis import profile
+    user = profile.username(con)
+    if not user:
+        return {"added": 0, "error": "No Lichess account yet: connect your token in Settings.", "games": [],
+                "engine_started": False, "full": full, "checked": 0, "puzzles": {"added": 0, "error": None}}
+    url = f"https://lichess.org/api/games/user/{user}?clocks=true&opening=false"
     if since:
         url += f"&since={since}"
     headers = {"Accept": "application/x-chess-pgn", "User-Agent": "chess-lab-local"}

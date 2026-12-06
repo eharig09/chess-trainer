@@ -25,15 +25,9 @@ _cooldown_until = 0.0
 
 
 def token() -> str | None:
-    if os.environ.get("LICHESS_TOKEN"):
-        return os.environ["LICHESS_TOKEN"].strip()
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            k, _, v = line.partition("=")
-            if k.strip() == "LICHESS_TOKEN" and v.strip():
-                return v.strip()
-    return None
+    """The player's Lichess token (analysis/profile.py: the environment, the app's settings or .env)."""
+    from analysis import profile
+    return profile.token()
 
 
 def lookup(con, board: chess.Board, speeds=SPEEDS, ratings=RATINGS) -> dict | None:

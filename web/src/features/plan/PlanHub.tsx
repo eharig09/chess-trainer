@@ -259,8 +259,8 @@ export function PlanHub() {
           <h3>Repertoire</h3>
           <ul className="plain">
             <li>White: {ov.settings.repertoire.white ?? <span className="muted">not chosen yet (plan suggests 1.e4)</span>}</li>
-            <li>Against 1.e4: {ov.settings.repertoire.black_vs_e4}</li>
-            <li>Against 1.d4: {ov.settings.repertoire.black_vs_d4}</li>
+            <li>Against 1.e4: {ov.settings.repertoire.black_vs_e4 ?? <span className="muted">not chosen yet</span>}</li>
+            <li>Against 1.d4: {ov.settings.repertoire.black_vs_d4 ?? <span className="muted">not chosen yet</span>}</li>
           </ul>
           <a className="small" href="#/openings/repertoire">Open repertoire →</a>
           <details>
@@ -304,7 +304,7 @@ const PUZZLE_POLL_MS = 60_000;
 
 /** My Lichess puzzle rating, live: asked for when the page opens, every minute while it's visible, when I come
  * back to the window, and after a sync. */
-function PuzzleTile({ start, refresh }: { start: number; refresh?: string }) {
+function PuzzleTile({ start, refresh }: { start: number | null; refresh?: string }) {
   const [r, setR] = useState<PuzzleRating | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -326,15 +326,15 @@ function PuzzleTile({ start, refresh }: { start: number; refresh?: string }) {
   }, [refresh]);
 
   const now = r?.rating ?? null;
-  const diff = now != null ? now - start : null;
+  const diff = now != null && start != null ? now - start : null;
   const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
   const stale = failed || !!r?.error;
   return (
     <div className="tile" title={r?.fetched_at ? `From Lichess, ${syncedAt(r.fetched_at)}${r.rd ? ` · deviation ${r.rd}` : ""}${r.games ? ` · ${r.games} puzzles` : ""}` : undefined}>
       <span className="tile-label">Puzzle{stale ? "" : <span className="live-dot" aria-label="live" />}</span>
-      <span className="tile-num">{now ?? (r || failed ? start : "…")}{r?.provisional ? "?" : ""}</span>
+      <span className="tile-num">{now ?? (r || failed ? start ?? "–" : "…")}{r?.provisional ? "?" : ""}</span>
       <span className="muted small">
-        start {start}
+        {start != null ? `start ${start}` : "start: your first reading"}
         {diff !== null && diff !== 0 && <> · {signed(diff)}</>}
         {r?.today_change != null && r.today_change !== 0 && (
           <> · <span className={r.today_change > 0 ? "good-ink" : "bad-ink"}>{signed(r.today_change)} today</span></>

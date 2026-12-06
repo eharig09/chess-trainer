@@ -39,7 +39,6 @@ DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 DB_PATH = DATA_DIR / "trainer.db"
 STOCKFISH = ROOT / "engines" / "stockfish.exe"
-USERNAME = "eharig09"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (

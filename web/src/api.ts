@@ -12,6 +12,24 @@ export interface Meta {
   time_controls: { time_control: string; speed: Speed; n: number }[];
   engine: { done: number; total: number; pct: number };
   explorer: boolean;
+  /** The player's Lichess username (analysis/profile.py), null before a token is connected. */
+  username: string | null;
+}
+
+/** Whose games these are, and where the Lichess token comes from. */
+export interface Profile {
+  username: string | null;
+  token: "environment" | "app" | ".env" | null;
+  token_page: string;
+  scopes: string[];
+}
+
+/** Connect a Lichess token: checked with Lichess first; rejects with the server's reason. */
+export async function connectToken(token: string): Promise<Profile> {
+  const r = await fetch("/api/profile/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Couldn't connect the token.");
+  return j;
 }
 
 export interface Filters {
@@ -851,6 +869,8 @@ export const api = {
   repRename: (id: number, name: string) => send<{ name: string | null }>("PATCH", `/api/repertoire/line/${id}`, { name }),
   deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),
   meta: () => get<Meta>("/api/meta"),
+  profile: () => get<Profile>("/api/profile"),
+  forgetToken: () => send<Profile>("DELETE", "/api/profile/token"),
   ratings: (speed: string) => get<import("./components/RatingChart").RatingPoint[]>(`/api/games/ratings?speed=${speed}`),
   gamesSummary: (f: Filters) => get<GamesSummary>(`/api/games/summary?${filterQuery(f)}`),
   squareStats: (mode?: SquareMode, orientation?: Side) => {

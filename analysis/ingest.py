@@ -11,7 +11,7 @@ from pathlib import Path
 import chess
 import chess.pgn
 
-from analysis.common import RAW_DIR, USERNAME, connect, speed_of
+from analysis.common import RAW_DIR, connect, speed_of
 
 
 def _int(v: str | None) -> int | None:
@@ -38,6 +38,10 @@ def import_file(con, path: Path) -> tuple[int, int]:
 def import_pgn(con, fh, keep=None) -> tuple[int, int, list[str]]:
     """Import games from an open PGN text stream. Returns (added, skipped, new game ids).
     `keep(headers)`, when given, decides which games to import (the others count as skipped)."""
+    from analysis import profile
+    me_name = (profile.username(con) or "").lower()
+    if not me_name:
+        raise RuntimeError("No Lichess account yet: connect your token in Settings first.")
     added = skipped = 0
     new_ids: list[str] = []
     known = {r[0] for r in con.execute("SELECT id FROM games")}
@@ -51,7 +55,11 @@ def import_pgn(con, fh, keep=None) -> tuple[int, int, list[str]]:
             skipped += 1
             continue
 
-        my_color = "white" if h.get("White", "").lower() == USERNAME.lower() else "black"
+        players = (h.get("White", "").lower(), h.get("Black", "").lower())
+        if me_name not in players:          # someone else's game (another player's PGN in data/raw)
+            skipped += 1
+            continue
+        my_color = "white" if players[0] == me_name else "black"
         me, opp = ("White", "Black") if my_color == "white" else ("Black", "White")
         tc = h.get("TimeControl", "-")
         base, inc = (int(x) for x in tc.split("+")) if "+" in tc else (0, 0)

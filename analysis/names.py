@@ -40,6 +40,8 @@ def load_names(con) -> int:
 
 
 def label_games(con, relabel: bool = False) -> int:
+    if not con.execute("SELECT 1 FROM opening_names LIMIT 1").fetchone():
+        load_names(con)                     # a new database: the names come with the app (data/ref/openings)
     names = {r["epd"]: (r["eco"], r["name"]) for r in con.execute("SELECT epd, eco, name FROM opening_names")}
     if not names:
         return 0

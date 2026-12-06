@@ -19,3 +19,7 @@ data/raw/*.csv
 /dist/
 /build/
 data/webview/
+
+# the player's Lichess account and token (analysis/profile.py)
+data/profile.json
+data/profile.tmp

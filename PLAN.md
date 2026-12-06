@@ -497,7 +497,8 @@ what makes daily training easier.
 **Step 2: protect the data (small, first)**: done except the git remote (2026-11-24)
 - ~~Automatic daily backups~~ Built: `analysis/backup.py`. Daily backups of `data/trainer.db` (reviews, journal, notes, lessons all live there), keeping the last
   few, with a restore.
-- An off-machine copy of the code: the repo has no git remote yet (needs a decision: private GitHub repo?).
+- ~~An off-machine copy of the code~~ Done: on GitHub at https://github.com/eharig09/chess-trainer (public since
+  2026-12-06; set up with `Setup.cmd`, see the README).
 - ~~Saved checks~~ Built: `tests/` (unit, API, browser) run with `python -m pytest`; 57 checks.
 - Also: the Overview page shows the latest backup with a "Back up now" button; `BACKUP_DIR` in `.env` adds an off-machine copy.
 

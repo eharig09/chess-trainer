@@ -23,3 +23,9 @@ data/webview/
 # the player's Lichess account and token (analysis/profile.py)
 data/profile.json
 data/profile.tmp
+
+# games synced from Lichess (each player's own; the two PGNs already in the repository stay tracked)
+data/raw/*.pgn
+# any other local database, and the TypeScript build cache
+data/*.db
+web/tsconfig.tsbuildinfo

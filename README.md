@@ -17,8 +17,11 @@ first: the setup offers to install Python and Node.js if they're missing.
 
 Put the folder wherever you like (your Documents, say). Your data will live inside it.
 
-The repository is private: to copy it, you need to be added on GitHub first (the owner: **Settings → Collaborators**),
-and to be signed in to GitHub when you clone or download.
+The repository is public at https://github.com/eharig09/chess-trainer, so no GitHub account is needed to copy it.
+
+Your own data stays on your computer: the database (`data\trainer.db`), your account and token (`data\profile.json`),
+`.env`, backups and logs are all left out of git, so they're never uploaded, even if you commit and push changes of
+your own. The two PGN files already in `data\raw\` are the author's games; the app skips them for any other player.
 
 **2. Run the setup.** Open the folder and double-click **`Setup.cmd`**. It takes 2-5 minutes and shows each step:
 

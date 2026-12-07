@@ -211,7 +211,10 @@ def journal_list(con=Depends(db)):
            ORDER BY j.created_at DESC""")]
     today = date.today().isoformat()
     counts = {c: 0 for c in ERROR_TYPES}
+    from analysis import rep_fixes
+    fixes = {f["journal_id"]: f for f in rep_fixes.fixes(con)}     # opening mistakes: their fix in my repertoire
     for e in entries:
+        e["fix"] = fixes.get(e["id"])
         counts[e["category"]] = counts.get(e["category"], 0) + 1
         e["is_due"] = bool(e["due"]) and e["due"] <= today
         if e["prev_san"]:   # "29...Qxc2": the move that led to the card's position

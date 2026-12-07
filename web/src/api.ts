@@ -490,6 +490,45 @@ export interface JournalEntry {
   date: string; opponent: string; time_control: string; result: string;
   /** The move before the card's position (the opponent's), e.g. "29...Qxc2". */
   prev_san: string | null; prev_uci: string | null; prev_fen: string | null;
+  /** Opening mistakes: how the entry is fixed in my repertoire. */
+  fix?: RepFix | null;
+}
+
+/** An opening mistake from my journal and its fix in my repertoire (analysis/rep_fixes.py):
+ *  extend = add the engine's move after where my lines stopped; replace = my repertoire's move was the mistake;
+ *  drill = I had left my lines earlier in that game, so drill the line. */
+export interface RepFix {
+  journal_id: number; game_id: string; color: Side; ply: number; date: string; opponent: string;
+  lesson: string | null; loss: number | null;
+  kind: "extend" | "replace" | "drill";
+  played: string; best: string; best_uci: string;
+  /** The line to add (the game's moves to the mistake, then the engine's move). */
+  path: string[];
+  /** replace: my repertoire's line through the mistake. */
+  old: string[] | null;
+  /** In my repertoire now (extend/replace), or drilled since the entry was made (drill). */
+  fixed: boolean;
+  line_id: number | null; chapter: string | null; noted: boolean;
+  exit: { kind: string; ply: number | null; played: string | null; expected: string[] | null } | null;
+}
+
+/** The opening puzzle day (plan setting "opening_puzzles"): weekday (Monday = 0, null = off), opening groups left out,
+ *  share solved from my side, and whether my own games' positions come in. */
+export interface OpeningPuzzleSettings { day: number | null; exclude: string[]; my_side: number; own_games: boolean }
+export interface OpeningPuzzleInfo {
+  settings: OpeningPuzzleSettings;
+  /** My openings: a family, or for a broad family ("Queen's Pawn Game") the variation. Counts are library puzzles;
+   *  near = within 300 of my library rating, mine = of those, solved from my side. */
+  groups: { key: string; label: string; colors: Side[]; on: boolean; total: number; near: number; mine: number }[];
+  rating: number; own_games: number; side_choices: number[];
+}
+
+/** A position my repertoire answers differently depending on the move order (analysis/rep_conflicts.py). */
+export interface RepConflict {
+  epd: string; fen: string; ply: number;
+  orders: { path: string[]; san: string; chapter: string | null; moves: { uci: string; label: string; lines: number }[] }[];
+  /** Every move my lines play here, with the engine's view (win % for me) when it has one. */
+  moves: { uci: string; label: string; lines: number; win: number | null }[];
 }
 
 // ---------------------------------------------------------------- tactics
@@ -529,6 +568,10 @@ export interface Puzzle {
   review: { streak: number; due: string } | null;
   /** Library and Lichess puzzles: where it's from, its rating, and a link to it. */
   ext?: { origin: "library" | "lichess"; rating: number | null; url: string | null };
+  /** In a session from my openings: the opening this position comes from. */
+  opening?: string;
+  /** A library puzzle from my openings: false when it's solved from my opponents' side of the opening. */
+  opening_mine?: boolean;
 }
 
 export interface MissRate { key: string; label?: string; n: number; missed: number; rate: number | null }
@@ -899,6 +942,18 @@ export const api = {
   repRenameChapter: (color: Side, old: string, name: string) =>
     send<{ chapter: string; undo: RepUndo }>("POST", "/api/repertoire/chapters/rename", { color, old, new: name }),
   repRegroup: (color: Side) => send<{ undo: RepUndo }>("POST", "/api/repertoire/chapters/regroup", { color }),
+  repFixes: (color?: Side, open = false) =>
+    get<{ fixes: RepFix[] }>(`/api/repertoire/fixes?${new URLSearchParams({ ...(color ? { color } : {}), ...(open ? { open: "true" } : {}) })}`),
+  repFix: (journalId: number) => get<RepFix>(`/api/repertoire/fix/${journalId}`),
+  openingPuzzles: () => get<OpeningPuzzleInfo>("/api/tactics/openings"),
+  repConflicts: (color: Side) => get<{ conflicts: RepConflict[] }>(`/api/repertoire/conflicts?color=${color}`),
+  repResolveConflict: (color: Side, epd: string, keep: string) =>
+    send<{ text: string; undo: RepUndo }>("POST", "/api/repertoire/conflicts/resolve", { color, epd, keep }),
+  repKeepConflict: (color: Side, epd: string, ok = true) =>
+    send<{ ok: boolean }>("POST", "/api/repertoire/conflicts/keep", { color, epd, ok }),
+  repApplyFix: (journalId: number, chapter?: string | null) =>
+    send<{ id: number; san_line: string; chapter: string | null; undo: RepUndo; extended: string | null; kind: string }>(
+      "POST", `/api/repertoire/fix/${journalId}`, { chapter: chapter ?? null }),
   repRename: (id: number, name: string) => send<{ name: string | null }>("PATCH", `/api/repertoire/line/${id}`, { name }),
   deleteRepertoire: (id: number) => send<{ deleted: number }>("DELETE", `/api/repertoire/${id}`),
   meta: () => get<Meta>("/api/meta"),

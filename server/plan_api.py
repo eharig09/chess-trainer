@@ -149,7 +149,7 @@ def plan_week_suggest(week: int, con=Depends(db)):
 
 
 class SettingIn(BaseModel):
-    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start|start_date|target_overrides)$")
+    key: str = Field(pattern="^(repertoire|target_rapid|puzzle_rating_start|start_date|target_overrides|opening_puzzles)$")
     value: object
 
 
@@ -199,6 +199,12 @@ def _clean_setting(con, key: str, value):
             if clean:
                 out[ph] = clean
         return out
+    if key == "opening_puzzles":
+        from analysis import opening_puzzles
+        try:
+            return opening_puzzles.clean(value)
+        except ValueError as e:
+            raise bad(str(e))
     raise bad("unknown setting")
 
 
@@ -361,6 +367,9 @@ def today_session(con=Depends(db)):
                    "why": "Your own moves: safe, or did it hand them a tactic? Show the punishment. Most of the points "
                           "you lose go this way; misses come back the next day."}
     due_puzzles = min(q["tactics"], review_room)
+    from analysis import opening_puzzles
+    openings_day = today.weekday() == opening_puzzles.day(con) and bool(
+        con.execute("SELECT 1 FROM repertoire LIMIT 1").fetchone())
     new_left = max(0, schedule.NEW_PUZZLES_PER_DAY - fresh_puzzles["total"])
     steps = [
         scan_step,
@@ -369,10 +378,15 @@ def today_session(con=Depends(db)):
         {"key": "puzzles", "kind": "review", "title": "Tactics review", "due": due_puzzles, "done": reviewed_today,
          "minutes": 2 * min(due_puzzles, 10), "waiting": q["tactics"], "cap": schedule.REVIEW_PUZZLES_PER_DAY,
          "why": "Positions you got wrong before (from your games, the library and Lichess), spaced out so they stick."},
-        {"key": "slow", "kind": "new", "title": "New puzzles: slow session",
+        {"key": "slow", "kind": "new",
+         "title": "New puzzles: from your openings" if openings_day else "New puzzles: slow session",
          "due": 0 if (new_left == 0 or slow_today["credit"]) else new_left, "done": fresh_puzzles["total"],
          "minutes": 15, "goal": schedule.NEW_PUZZLES_PER_DAY, "lichess": slow_today["lichess"], "credit": slow_today["credit"],
-         "why": "Positions you haven't seen: new ones from your games and library puzzles aimed at the motifs you "
+         "focus": "openings" if openings_day else None,
+         "why": "Opening day: library puzzles from games played in the openings of your repertoire, some from your "
+                "opponents' side, and tactics from your own games in them. No hints; write the line first."
+                if openings_day else
+                "Positions you haven't seen: new ones from your games and library puzzles aimed at the motifs you "
                 "miss. No hints; write the line first. Puzzles you play on Lichess count too."},
         {"key": "journal", "kind": "review", "title": "Error journal cards", "due": q["journal"], "done": cards_today,
          "minutes": 2 * q["journal"], "why": "Your own mistakes: find the right move this time."},

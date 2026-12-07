@@ -11,12 +11,15 @@ import { InlineLoading } from "../../components/Loading";
 type Run = { mode: TacticsMode; motif: string | null };
 
 export function Tactics({ meta }: { meta: Meta | null }) {
-  // deep links: #/tactics/report, #/tactics/slow, #/tactics/missed, #/tactics/allowed, #/tactics/due
+  // deep links: #/tactics/report, #/tactics/slow, #/tactics/slow?focus=openings, #/tactics/missed, #/tactics/allowed,
+  // #/tactics/due
   const sub = window.location.hash.replace(/^#\/tactics\/?/, "").split(/[/?]/)[0];
+  const focus = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("focus");
   const [tab, setTab] = useState<"train" | "report">(sub === "report" ? "report" : "train");
   const [ov, setOv] = useState<TacticsOverview | null>(null);
   const [run, setRun] = useState<Run | null>(
-    ["slow", "missed", "allowed", "due"].includes(sub) ? { mode: sub as TacticsMode, motif: null } : null);
+    ["slow", "missed", "allowed", "due"].includes(sub)
+      ? { mode: sub as TacticsMode, motif: sub === "slow" && focus === "openings" ? "openings" : null } : null);
   const [error, setError] = useState(false);
   const { filters } = useFilters();
   const fkey = useFilterKey();
@@ -117,8 +120,12 @@ function MixPicker({ sets }: { sets: LibSet[] }) {
   );
 }
 
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
 function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void }) {
   const c = ov.counts;
+  const [opDay, setOpDay] = useState<number | null | undefined>(undefined);
+  useEffect(() => { api.openingPuzzles().then((r) => setOpDay(r.settings.day)).catch(() => {}); }, []);
   const [motif, setMotif] = useState<string>(ov.motif_options[0]?.key ?? "");
   const d = ov.decisions;
   return (
@@ -137,7 +144,16 @@ function Start({ ov, onStart }: { ov: TacticsOverview; onStart: (r: Run) => void
           Your slow sittings add up across the day: every {ov.session_rule.minutes} minutes or{" "}
           {ov.session_rule.puzzles} puzzles of them is a session toward this week's tactics target.
         </p>
-        <button className="primary" onClick={() => onStart({ mode: "slow", motif: null })}>Start slow session</button>
+        <div className="row wrap">
+          <button className="primary" onClick={() => onStart({ mode: "slow", motif: null })}>Start slow session</button>
+          <button onClick={() => onStart({ mode: "slow", motif: "openings" })}
+            title="Library puzzles from games in the openings of your repertoire, and tactics from your own games in them">
+            From my openings</button>
+        </div>
+        <p className="small muted">{opDay === undefined ? null : opDay === null ? "The opening puzzle day is off" : `${DAYS[opDay]}s the day's new puzzles come from your openings`}
+          {opDay !== undefined && <>: puzzles Lichess tagged with an opening of your repertoire, some from your opponents' side, plus
+          positions from your own games in those openings. Choose the day and the openings in{" "}
+          <a href="#/plan?tab=settings">My plan → Settings</a>.</>}</p>
       </div>
 
       <div className="mode-grid">

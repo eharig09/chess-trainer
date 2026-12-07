@@ -122,7 +122,8 @@ export function Today() {
 
   if (running === "puzzles" || running === "slow") {
     if (!tov) return <PageLoading label="Loading…" />;
-    return <Trainer key={running} mode={running === "puzzles" ? "due" : "slow"} motif={null} guessable={tov.guessable}
+    const slowFocus = running === "slow" ? data.steps.find((x) => x.key === "slow")?.focus : null;
+    return <Trainer key={running} mode={running === "puzzles" ? "due" : "slow"} motif={slowFocus === "openings" ? "openings" : null} guessable={tov.guessable}
       steps={tov.slow_puzzle} rule={tov.session_rule} onExit={back} />;
   }
   if (running === "scan") return <Scan onExit={back} />;

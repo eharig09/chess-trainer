@@ -5,7 +5,8 @@ already in the app's material; this module collects them, each with a link, the 
 and whether I have practised it since the review:
 
   puzzles     tactics I missed, or that my mistakes gave away (own-game puzzles)
-  repertoire  where I left my lines (drill the line), or my opponent left them (prepare a reply)
+  repertoire  where I left my lines (drill the line), or my opponent left them (prepare a reply); opening mistakes in
+              my journal (add the engine's move to my lines)
   endgame     an ending I spoiled (play it again with the coach), with the related endgame-path lesson
   convert     a winning position I didn't convert
 
@@ -102,6 +103,21 @@ def for_game(con, gid: str, conversions: list[dict] | None = None, review: dict 
                       "where": ex["played"],
                       "href": f"#/openings/repertoire?color={ex['color']}&path={','.join(game_path)}&game={gid}",
                       "total": 1, "left": 0 if covered or noted else 1, "done": bool(covered or noted)})
+
+    # opening mistakes in my journal: the engine's move goes into my lines (analysis/rep_fixes.py); when I had left my
+    # lines before the mistake, the "Drill your line" item above is the fix
+    from analysis import rep_fixes
+    for fx in rep_fixes.for_game(con, gid):
+        if fx["kind"] == "drill":
+            continue
+        where = f" (chapter “{fx['chapter']}”)" if fx["chapter"] else ""
+        items.append({"kind": "repertoire",
+                      "title": f"Replace {fx['played']} with {fx['best']} in your lines" if fx["kind"] == "replace"
+                      else f"Add {fx['best']} to your repertoire",
+                      "detail": f"Your opening mistake was {fx['played']}. Put the engine's move into your lines{where}; "
+                                "it's then due at once, at the front of your drill queue.",
+                      "where": fx["played"], "href": f"#/openings/repertoire?fix={fx['journal_id']}&color={fx['color']}",
+                      "total": 1, "left": 0 if fx["fixed"] else 1, "done": fx["fixed"]})
 
     # endings I spoiled, and winning positions I didn't convert: play them again with the coach
     from analysis import endgame_drills as drills

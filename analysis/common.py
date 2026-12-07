@@ -489,8 +489,9 @@ def connect(path: Path = DB_PATH, *, schema: bool = True, check_same_thread: boo
         _migrate_reviews(con)
         _migrate_repertoire(con)
         # practice sets, mastery, the puzzle library, imported opening studies
-        from analysis import opening_studies, practice, puzzle_library, safety
-        con.executescript(practice.SCHEMA + puzzle_library.SCHEMA + opening_studies.SCHEMA + safety.SCHEMA)
+        from analysis import opening_studies, practice, puzzle_library, rep_conflicts, safety
+        con.executescript(practice.SCHEMA + puzzle_library.SCHEMA + opening_studies.SCHEMA + safety.SCHEMA
+                          + rep_conflicts.SCHEMA)
     return con
 
 

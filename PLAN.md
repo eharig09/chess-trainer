@@ -368,6 +368,62 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - *Drill my lines*: play my side of a line from memory while the opponent follows the line. Slips show the right move. Lines are spaced 1/3/7/16/35/80 days.
 - The plan's weekly "repertoire review" counts days with a note added or a line drilled.
 
+**Built: opening mistakes fixed in the repertoire, and puzzles from my openings (2026-12-07)**
+- Why: after two weeks, "Opening misunderstandings" is the biggest journal category (6 of 17), and those mistakes come a
+  few moves *after* the game leaves my lines (exit around move 4-5, mistake around move 7-12), so drilling the existing
+  line doesn't fix them.
+- *Fixes* (`analysis/rep_fixes.py`): each journal entry in that category gets a fix in my repertoire:
+  - extend: the mistake came after my line ended or the opponent left it, so the game's moves with the engine's move
+    go in as a line, in the chapter it belongs to. When the game reached my lines by another move order, the line takes
+    my order up to where the game left them.
+  - replace: my repertoire's own move was the mistake.
+  - drill: I had left my lines earlier in that game, so the fix is drilling the line (done once drilled since).
+- An added fix is due at once, with streak 0, at the front of the drill queue. The board then asks for one note
+  (prefilled with the journal lesson). It counts as done when my repertoire plays the engine's move in that position
+  (any move order). It can be undone.
+- Shown in: the journal (each opening entry), review follow-ups (so Today's "Train on your reviewed games"), the
+  Chapters view ("Opening mistakes to fix", and a "to fix" badge on its chapter) and the board (`?fix=<journal id>`).
+- *Puzzles from my openings* (`analysis/opening_puzzles.py`): Lichess tags each puzzle with its game's opening. My
+  openings are each line's deepest named position as the same keys: its variation, and the whole family when 2+
+  lines end in it (not the broad families like Queen's Pawn Game or Indian Defense).
+  - About 1,300 library puzzles match, 438 within 300 points of my library rating.
+  - 70% are solved from my side, the rest from my opponents' side.
+  - About 30% are tactics and quiet positions from my own games in those openings (before move 20).
+- One day a week the day's new puzzles come from my openings (Tuesday at first). Any day: Tactics → "From my
+  openings", or `#/tactics/slow?focus=openings`. It is a slow session, so it counts the same.
+- *My plan → Settings → Opening puzzle day* (plan setting `opening_puzzles`):
+  - the day, or off;
+  - which openings: each family, or for a broad family the variation, with its puzzle counts near my rating;
+  - whose side: half and half, mostly mine (7 in 10) or only mine;
+  - whether positions from my own games come in.
+- *Same position, different moves* (`analysis/rep_conflicts.py`): finds positions my lines reach by more than one
+  move order and answer differently depending on the order.
+  - Found two: as White, 3.c4 after 1.d4 g6 2.Bf4 Nf6 but 3.e3 after 1.d4 Nf6 2.Bf4 g6. As Black, 4...e6 after
+    3.Nc3 Nf6 4.Nf3 but 4...dxc4 after 3.Nf3 Nf6 4.Nc3.
+  - Two moves in the same order is a choice, not a conflict.
+  - Shown on Chapters, as a card with the engine's view of each move, and on the board, as a strip and a callout at
+    the position. It's checked again whenever my lines change.
+  - "Play X in every order": the other order's lines through its move go, and that order gets X (a line that stops
+    there, where it joins the other order).
+  - "Keep both on purpose": not flagged again until the moves there change.
+  - Both can be undone.
+
+**Fixed: closing the app shuts everything down (2026-12-07)**
+- What stayed behind: the background engine pass (started after a sync brings new games, then the tactics, themes and
+  endgame rebuild) ran as its own detached "Chess Lab" process with three Stockfish engines, for minutes after the window
+  closed. The rebuild check and Task Manager still saw Chess Lab. The server's shutdown could also wait without limit
+  for open requests.
+- Now:
+  - the server gets 3 seconds for open requests;
+  - its engines are closed (waiting at most 2 s for an analysis);
+  - a pass the app started is stopped with its engines (`engine.stop_job`; a pass run by hand is left alone, and a
+    stale process id is checked against the executable);
+  - the process exits even if a thread is busy.
+- The stopped pass resumes when the app next opens (`data/engine.resume`, `engine.resume_job` at server start). Its
+  finished positions are kept, since each is committed as it's done.
+- Checked with the built exe on a copy of my data: everything was gone 4.5 s after closing the window (the app, the
+  pass and its 3 Stockfish). Reopening resumed the pass, and closing again took 3.9 s.
+
 **Built: repertoire chapters (2026-12-06)**
 - *My repertoire* opens on **Chapters**; the one-tree board is the **Board** view.
 - Lines are grouped automatically (`analysis/rep_chapters.py`):

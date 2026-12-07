@@ -1115,3 +1115,240 @@ def test_profile_finds_the_player_and_checks_a_token_before_keeping_it(tmp_path,
     monkeypatch.delenv("LICHESS_TOKEN")
     profile.forget_token()
     assert profile.token() is None and profile.username(con) == "Alice"
+
+
+def _game_with_moves(con, gid: str, my_color: str, sans: str, opponent: str = "Rival") -> list[str]:
+    """A game of mine with its moves (plies count from 1); returns the moves in uci."""
+    con.execute("INSERT INTO games (id, date, my_color, opponent, speed, result) VALUES (?, '2026-12-01', ?, ?, 'rapid', 'loss')",
+                (gid, my_color, opponent))
+    b, out = chess.Board(), []
+    for i, san in enumerate(sans.split(), start=1):
+        mv = b.parse_san(san)
+        fen = b.fen()
+        epd = b.epd()
+        mine = (b.turn == chess.WHITE) == (my_color == "white")
+        b.push(mv)
+        con.execute("INSERT INTO moves (game_id, ply, san, uci, fen_before, epd_before, epd_after, is_mine) VALUES (?,?,?,?,?,?,?,?)",
+                    (gid, i, san, mv.uci(), fen, epd, b.epd(), int(mine)))
+        out.append(mv.uci())
+    return out
+
+
+def _journal(con, gid: str, ply: int, played: str, best: str, category: str = "Opening misunderstandings",
+             created_at: str = "2026-12-01 10:00:00") -> int:
+    b = chess.Board()
+    for u in [r[0] for r in con.execute("SELECT uci FROM moves WHERE game_id=? AND ply<? ORDER BY ply", (gid, ply))]:
+        b.push_uci(u)
+    p, q = b.parse_san(played), b.parse_san(best)
+    cur = con.execute("""INSERT INTO journal (game_id, ply, fen, color, played_san, played_uci, best_san, best_uci, loss, category,
+                         created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                      (gid, ply, b.fen(), "white" if b.turn else "black", played, p.uci(), best, q.uci(), 15.0, category,
+                       created_at))
+    return cur.lastrowid
+
+
+def test_opening_mistakes_are_fixed_in_the_repertoire_extend_replace_or_drill(tmp_path):
+    from datetime import date
+    from analysis import followups, rep_fixes as rf
+    from analysis import repertoire as rp
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    line = rp.save_line(con, "black", _san_path("e4 c6 d4 d5"))
+    rp.drill_result(con, line["id"], True)
+    rp.drill_result(con, line["id"], True)
+    chapter = con.execute("SELECT chapter FROM repertoire WHERE id=?", (line["id"],)).fetchone()[0]
+
+    # extend: my line ended, and my mistake came later: the game's moves with the engine's move go into my lines
+    _game_with_moves(con, "g1", "black", "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 Nd7")
+    j1 = _journal(con, "g1", 10, "Nd7", "c5")
+    _journal(con, "g1", 8, "e6", "e6", category="Hanging pieces")        # other categories aren't opening fixes
+    f = rf.fix(con, j1)
+    assert f["kind"] == "extend" and not f["fixed"] and f["chapter"] == chapter
+    assert f["played"] == "5...Nd7" and f["best"] == "5...c5" and f["path"] == _san_path("e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5")
+    assert f["exit"]["kind"] == "line_end"
+    items = followups.for_game(con, "g1")["items"]
+    assert any(it["title"] == "Add 5...c5 to your repertoire" and not it["done"] and f"fix={j1}" in it["href"] for it in items)
+    r = rf.apply(con, j1)
+    assert r["id"] == line["id"] and r["extended"]                                   # my shorter line grew in place
+    d = con.execute("SELECT streak, due FROM repertoire_drill WHERE rep_id=?", (line["id"],)).fetchone()
+    assert (d["streak"], d["due"]) == (0, date.today().isoformat())                 # first in the next drill
+    assert rp.todays_share(con)[0]["id"] == line["id"]
+    assert rf.fix(con, j1)["fixed"] and rf.fix(con, j1)["line_id"] == line["id"]
+    assert not any(it["title"].startswith("Add") and not it["done"] for it in followups.for_game(con, "g1")["items"])
+    import pytest
+    with pytest.raises(ValueError):
+        rf.apply(con, j1)                                                            # nothing left to add
+    rp.undo_edit(con, r["undo"])
+    assert con.execute("SELECT path FROM repertoire WHERE id=?", (line["id"],)).fetchone()[0] == " ".join(_san_path("e4 c6 d4 d5"))
+    assert con.execute("SELECT streak FROM repertoire_drill WHERE rep_id=?", (line["id"],)).fetchone()[0] == 2
+    assert not rf.fix(con, j1)["fixed"]
+
+    # replace: my repertoire's own move was the mistake
+    bad = rp.save_line(con, "black", _san_path("e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 Nd7"))
+    f = rf.fix(con, j1)
+    assert f["kind"] == "replace" and f["old"] == _san_path("e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 Nd7")
+    r = rf.apply(con, j1, chapter="Advance")
+    paths = [x[0] for x in con.execute("SELECT path FROM repertoire WHERE color='black'")]
+    assert " ".join(_san_path("e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5")) in paths and " ".join(f["old"]) not in paths
+    assert con.execute("SELECT chapter FROM repertoire WHERE id=?", (r["id"],)).fetchone()[0] == "Advance"
+    rp.undo_edit(con, r["undo"])
+    assert con.execute("SELECT 1 FROM repertoire WHERE id=?", (bad["id"],)).fetchone()
+
+    # drill: I had left my lines before the mistake (with a move my repertoire doesn't play): know the line
+    _game_with_moves(con, "g2", "black", "e4 c6 d4 e6 Nf3 d5 e5 c5 c3 Qb6", opponent="Other")
+    j2 = _journal(con, "g2", 10, "Qb6", "Nc6", created_at="9999-01-01")     # made after every drill so far
+    f = rf.fix(con, j2)
+    assert f["kind"] == "drill" and f["line_id"] == line["id"] and not f["fixed"] and f["exit"]["played"] == "2...e6"
+    with pytest.raises(ValueError):
+        rf.apply(con, j2)
+    assert not any("Nc6" in it["title"] for it in followups.for_game(con, "g2")["items"])
+    con.execute("UPDATE journal SET created_at='2000-01-01' WHERE id=?", (j2,))       # a drill since the entry was made
+    assert rf.fix(con, j2)["fixed"]
+    assert [x["journal_id"] for x in rf.fixes(con, "black", open_only=True)] == [j1]
+    assert rf.fixes(con, "white") == []
+
+    # a game that reached my line by another move order: the fix follows my order, then the game's moves
+    _game_with_moves(con, "g3", "black", "d4 c6 e4 d5 e5 Bf5 Nf3 e6 Be2 Nd7", opponent="Third")
+    j3 = _journal(con, "g3", 10, "Nd7", "c5")
+    assert rf.fix(con, j3)["path"] == _san_path("e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5")
+
+
+def test_puzzles_from_my_openings_follow_lichess_opening_tags(tmp_path):
+    import random
+    from analysis import opening_puzzles as op
+    from analysis import repertoire as rp
+    from analysis.common import connect
+    assert op.tags_of("Caro-Kann Defense: Advance Variation, Short Variation") == ("Caro-Kann_Defense", "Caro-Kann_Defense_Advance_Variation")
+    assert op.tags_of("Queen's Pawn Game") == ("Queens_Pawn_Game", "Queens_Pawn_Game_Other_variations")
+    con = connect(tmp_path / "t.db")
+    op._cache["pool"] = None
+    op._names.clear()
+
+    def name(sans: str, n: str):
+        b = chess.Board()
+        for s in sans.split():
+            b.push_san(s)
+        con.execute("INSERT INTO opening_names (epd, eco, name, ply) VALUES (?, 'X', ?, ?)", (b.epd(), n, len(sans.split())))
+    name("e4 c6", "Caro-Kann Defense")
+    name("e4 c6 d4 d5 e5", "Caro-Kann Defense: Advance Variation")
+    name("d4", "Queen's Pawn Game")
+    name("d4 d5 Bf4", "Queen's Pawn Game: Accelerated London System")
+    name("d4 Nf6", "Indian Defense")
+    rp.save_line(con, "black", _san_path("e4 c6 d4 d5 e5 Bf5"))
+    rp.save_line(con, "black", _san_path("e4 c6 Nf3 d5"))
+    rp.save_line(con, "white", _san_path("d4 d5 Bf4"))
+    rp.save_line(con, "white", _san_path("d4 Nf6 Bf4"))           # "Indian Defense" alone says nothing about the position
+    tags = op.my_tags(con)
+    assert tags["Caro-Kann_Defense"]["colors"] == {"black"}         # two lines end in the family: all of it counts
+    assert tags["Caro-Kann_Defense_Advance_Variation"]["group"] == "Caro-Kann_Defense"
+    assert tags["Queens_Pawn_Game_Accelerated_London_System"]["group"] == "Queens_Pawn_Game_Accelerated_London_System"
+    assert op.tags_of("London System, with Be2") == ("London_System", "London_System_Other_variations")
+    assert "Caro-Kann_Defense_Advance_Variation" in tags and "Queens_Pawn_Game_Accelerated_London_System" in tags
+    assert not any(t.startswith(("Indian_Defense", "Queens_Pawn_Game_Other")) for t in tags)
+
+    white_to_move = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"     # the solver is Black
+    black_to_move = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"   # the solver is White
+    rows = [("ck1", 1500, white_to_move, "fork middlegame", "Caro-Kann_Defense Caro-Kann_Defense_Karpov_Variation"),
+            ("ck2", 1500, black_to_move, "fork middlegame", "Caro-Kann_Defense Caro-Kann_Defense_Other_variations"),
+            ("lon", 1520, black_to_move, "pin opening", "Queens_Pawn_Game Queens_Pawn_Game_Accelerated_London_System"),
+            ("ind", 1500, white_to_move, "fork", "Indian_Defense Indian_Defense_Other_variations"),
+            ("one", 1500, white_to_move, "oneMove fork", "Caro-Kann_Defense Caro-Kann_Defense_Other_variations"),
+            ("none", 1500, white_to_move, "fork", None)]
+    con.executemany("INSERT INTO lib_puzzles (id, fen, moves, rating, popularity, plays, themes, game_url, opening) "
+                    "VALUES (?, ?, 'e2e4', ?, 90, 1000, ?, NULL, ?)", [(r[0], r[2], r[1], r[3], r[4]) for r in rows])
+    c = op.counts(con, 1500)
+    assert c["total"] == 3 and c["mine"] == 2                         # ck1 from Black's side, lon from White's: mine
+    got = {op.next_library(con, 1500, set(), random.Random(s))["id"] for s in range(40)}
+    assert got == {"ck1", "ck2", "lon"}
+    p = op.next_library(con, 1500, {"ck1", "ck2"})
+    assert p == {"id": "lon", "opening": "Queen's Pawn Game: Accelerated London System", "my_side": True, "solver": "white"}
+    assert op.next_library(con, 1500, {"ck1", "ck2", "lon"}) is None
+    assert op.label(con, "Caro-Kann_Defense Caro-Kann_Defense_Other_variations") == "Caro-Kann Defense"
+
+    # the settings: groups left out, only my side, the day
+    from analysis import plan
+    import pytest
+    g = {x["key"]: x for x in op.groups(con, 1500)}
+    assert g["Caro-Kann_Defense"]["total"] == 2 and g["Caro-Kann_Defense"]["mine"] == 1 and g["Caro-Kann_Defense"]["on"]
+    plan.set_setting(con, "opening_puzzles", op.clean({"exclude": ["Caro-Kann_Defense"]}))
+    assert {op.next_library(con, 1500, set(), random.Random(s))["id"] for s in range(20)} == {"lon"}
+    assert not {x["key"]: x for x in op.groups(con, 1500)}["Caro-Kann_Defense"]["on"]
+    plan.set_setting(con, "opening_puzzles", op.clean({"my_side": 1.0}))
+    assert {op.next_library(con, 1500, set(), random.Random(s))["id"] for s in range(30)} == {"ck1", "lon"}
+    assert op.day(con) == 1 and op.game_share(con) > 0
+    plan.set_setting(con, "opening_puzzles", op.clean({"day": None, "own_games": False}))
+    assert op.day(con) is None and op.game_share(con) == 0
+    for bad in ({"day": 7}, {"my_side": 0.3}, {"exclude": "x"}, {"colour": 1}, {"own_games": "yes"}):
+        with pytest.raises(ValueError):
+            op.clean(bad)
+
+
+def test_repertoire_conflicts_find_one_position_answered_two_ways_and_resolve_it(tmp_path):
+    from analysis import rep_conflicts as rc
+    from analysis import repertoire as rp
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    rp.save_line(con, "white", _san_path("d4 g6 Bf4 Nf6 c4 Bg7 Nc3"))                   # 1.d4 g6 2.Bf4 Nf6 3.c4
+    rp.save_line(con, "white", _san_path("d4 g6 Bf4 Nf6 c4 d6 Nc3"))
+    rp.save_line(con, "white", _san_path("d4 Nf6 Bf4 g6 e3 Bg7 Nf3"))
+    rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 e3 e6 Nf3"))
+    rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 e3 e6 Nd2"))                     # two moves, one order: a choice
+    found = rc.find(con, "white", engine=False)
+    assert len(found) == 1
+    c = found[0]
+    assert c["ply"] == 5 and {m["label"] for m in c["moves"]} == {"3.c4", "3.e3"}
+    assert {o["san"] for o in c["orders"]} == {"d4 g6 Bf4 Nf6", "d4 Nf6 Bf4 g6"}
+    assert next(m for m in c["moves"] if m["label"] == "3.c4")["lines"] == 2
+
+    # choose 3.e3: the 1...g6 order loses its 3.c4 lines and plays 3.e3, which transposes into the other order
+    r = rc.resolve(con, "white", c["epd"], _san_path("d4 Nf6 Bf4 g6 e3")[-1])
+    paths = {x[0] for x in con.execute("SELECT path FROM repertoire WHERE color='white'")}
+    assert " ".join(_san_path("d4 g6 Bf4 Nf6 e3")) in paths
+    assert not any(p.startswith(" ".join(_san_path("d4 g6 Bf4 Nf6 c4"))) for p in paths)
+    assert r["kept"] == "3.e3" and len(r["removed"]) == 2 and rc.find(con, "white", engine=False) == []
+    rp.undo_edit(con, r["undo"])
+    assert len(rc.find(con, "white", engine=False)) == 1
+
+    # keep both on purpose: not flagged again until the moves there change
+    rc.keep_both(con, "white", c["epd"])
+    assert rc.find(con, "white", engine=False) == []
+    rp.save_line(con, "white", _san_path("d4 Nf6 Bf4 g6 Nf3"))                         # a third move there
+    assert len(rc.find(con, "white", engine=False)) == 1
+    rc.keep_both(con, "white", c["epd"])
+    rc.keep_both(con, "white", c["epd"], ok=False)
+    assert len(rc.find(con, "white", engine=False)) == 1
+    import pytest
+    with pytest.raises(ValueError):
+        rc.resolve(con, "white", c["epd"], "a2a3")
+    with pytest.raises(LookupError):
+        rc.resolve(con, "black", c["epd"], "e2e3")
+
+
+def test_closing_the_app_stops_its_engine_pass_and_the_next_start_resumes_it(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from analysis import engine
+    monkeypatch.setattr(engine, "APP_JOB", tmp_path / "engine.app")
+    monkeypatch.setattr(engine, "RESUME", tmp_path / "engine.resume")
+    monkeypatch.setattr(engine, "LOCK", tmp_path / "engine.lock")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # a pass the app started (same executable as the app), with a child process of its own like Stockfish
+    job = subprocess.Popen([sys.executable, "-c", "import subprocess, sys, time; "
+                            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)"],
+                           creationflags=flags)
+    engine.APP_JOB.write_text(str(job.pid))
+    assert engine.stop_job(resume=True)
+    assert job.wait(timeout=10) is not None and not engine.APP_JOB.exists() and engine.RESUME.exists()
+    started = []
+    monkeypatch.setattr(engine, "start_job", lambda workers=3: started.append(workers) or True)
+    assert engine.resume_job() and started == [3] and not engine.RESUME.exists()
+    assert not engine.resume_job()                                      # only once
+    assert not engine.stop_job()                                        # nothing left to stop
+    # an id that now belongs to another program is left alone
+    if sys.platform == "win32":
+        other = subprocess.Popen(["ping", "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=flags)
+        try:
+            engine.APP_JOB.write_text(str(other.pid))
+            assert not engine.stop_job() and other.poll() is None and not engine.RESUME.exists()
+        finally:
+            other.kill()

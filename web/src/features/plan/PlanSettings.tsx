@@ -1,7 +1,7 @@
 // Plan settings: when the 16 weeks start, the goals, and the repertoire names the plan shows.
 // Display settings (theme, board colours, sounds) are in the sidebar's Settings dialog.
 import { useEffect, useMemo, useState } from "react";
-import { api, type PlanOverview } from "../../api";
+import { api, type OpeningPuzzleInfo, type OpeningPuzzleSettings, type PlanOverview } from "../../api";
 
 type Rep = PlanOverview["settings"]["repertoire"];
 
@@ -14,6 +14,8 @@ const addDays = (iso: string, n: number) => {
   d.setDate(d.getDate() + n);
   return d;
 };
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const SIDES: Record<string, string> = { "0.5": "Half and half", "0.7": "Mostly my side (7 in 10)", "1": "Only my side" };
 const fmt = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 
 // the tab remounts with the saved values after a save: remember it briefly so it can say so
@@ -28,6 +30,10 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
   const [hi, setHi] = useState(String(s.target_rapid[1]));
   const [puzzle, setPuzzle] = useState(String(s.puzzle_rating_start));
   const [rep, setRep] = useState<Rep>(s.repertoire);
+  // the opening puzzle day: what it holds (saved with the rest)
+  const [opInfo, setOpInfo] = useState<OpeningPuzzleInfo | null>(null);
+  const [op, setOp] = useState<OpeningPuzzleSettings | null>(null);
+  useEffect(() => { api.openingPuzzles().then((r) => { setOpInfo(r); setOp(r.settings); }).catch(() => {}); }, []);
   // weekly targets per phase: what's in use now (0 = off); the plan's numbers are shown beside them
   const phases = Object.keys(ov.phase_targets).sort();
   const keys = Object.keys(ov.target_labels).filter((k) => phases.some((ph) => k in ov.phase_targets[ph].default) || k in (s.target_overrides ? Object.assign({}, ...Object.values(s.target_overrides)) : {}));
@@ -54,8 +60,10 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
     if (r(rep.white) !== r(s.repertoire.white) || r(rep.black_vs_e4) !== r(s.repertoire.black_vs_e4) || r(rep.black_vs_d4) !== r(s.repertoire.black_vs_d4))
       out.push({ key: "repertoire", value: rep });
     if (JSON.stringify(overrides) !== JSON.stringify(s.target_overrides ?? {})) out.push({ key: "target_overrides", value: overrides });
+    if (op && opInfo && JSON.stringify({ ...op, exclude: [...op.exclude].sort() }) !== JSON.stringify(opInfo.settings))
+      out.push({ key: "opening_puzzles", value: op });
     return out;
-  }, [start, lo, hi, puzzle, rep, s, overrides]);
+  }, [start, lo, hi, puzzle, rep, s, overrides, op, opInfo]);
 
   const problem =
     !/^\d{4}-\d{2}-\d{2}$/.test(start) ? "Pick a start date."
@@ -77,6 +85,7 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
       }
       setState({ kind: "saved" });
       savedAt = Date.now();
+      if (changes.some((c) => c.key === "opening_puzzles")) api.openingPuzzles().then((r) => { setOpInfo(r); setOp(r.settings); }).catch(() => {});
       onSaved();
     } catch (e) {
       setState({ kind: "error", msg: String((e as Error).message ?? e) });
@@ -85,6 +94,7 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
   const reset = () => {
     setStart(s.start_date); setLo(String(s.target_rapid[0])); setHi(String(s.target_rapid[1]));
     setPuzzle(String(s.puzzle_rating_start)); setRep(s.repertoire); setTargets(initialTargets()); setState({ kind: "idle" });
+    if (opInfo) setOp(opInfo.settings);
   };
 
   // weeks run Monday to Sunday, so the plan ends on the Sunday of its 16th week
@@ -196,6 +206,8 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
           <a href="#/openings/repertoire">My repertoire</a>.</p>
       </div>
 
+      {op && opInfo && <OpeningPuzzleCard info={opInfo} op={op} onChange={(x) => { setOp(x); setState({ kind: "idle" }); }} />}
+
       <div className="card">
         <h2>Set by the plan</h2>
         <dl className="facts">
@@ -219,6 +231,64 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
           <button className="primary" onClick={save} disabled={!!problem || !changes.length || state.kind === "saving"}>Save</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The opening puzzle day: which day, which of my openings, which side, and whether my own games come in. */
+function OpeningPuzzleCard({ info, op, onChange }: {
+  info: OpeningPuzzleInfo; op: OpeningPuzzleSettings; onChange: (x: OpeningPuzzleSettings) => void;
+}) {
+  const off = new Set(op.exclude);
+  const toggle = (k: string) => onChange({ ...op, exclude: off.has(k) ? op.exclude.filter((x) => x !== k) : [...op.exclude, k] });
+  const chosen = info.groups.filter((g) => !off.has(g.key));
+  const near = chosen.reduce((n, g) => n + (op.my_side >= 1 ? g.mine : g.near), 0);
+  return (
+    <div className="card opening-puzzles">
+      <h2>Opening puzzle day</h2>
+      <p className="small muted">One day a week, the day's new puzzles come from your openings: Lichess puzzles from games played
+        in them, and positions from your own games in them. Any day: Tactics → From my openings.</p>
+      <div className="form-grid">
+        <label className="field">
+          <span>Day</span>
+          <select value={op.day ?? ""} onChange={(e) => onChange({ ...op, day: e.target.value === "" ? null : Number(e.target.value) })}>
+            {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+            <option value="">Off (only on demand)</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Side you solve from</span>
+          <select value={String(op.my_side)} onChange={(e) => onChange({ ...op, my_side: Number(e.target.value) })}>
+            {info.side_choices.map((v) => <option key={v} value={String(v)}>{SIDES[String(v)] ?? v}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="check-row">
+        <input type="checkbox" checked={op.own_games} onChange={(e) => onChange({ ...op, own_games: e.target.checked })} />
+        <span>Mix in positions from my own games in these openings <span className="muted small">({info.own_games} so far; about 3 in 10 of the session)</span></span>
+      </label>
+      <div className="row spread op-groups-head">
+        <h3>Openings</h3>
+        <span className="row">
+          <button className="link small" onClick={() => onChange({ ...op, exclude: [] })}>All</button>
+          <button className="link small" onClick={() => onChange({ ...op, exclude: info.groups.map((g) => g.key) })}>None</button>
+        </span>
+      </div>
+      <ul className="plain op-groups">
+        {info.groups.map((g) => (
+          <li key={g.key} className={g.total ? "" : "muted"}>
+            <label className="check-row">
+              <input type="checkbox" checked={!off.has(g.key)} onChange={() => toggle(g.key)} />
+              <span>{g.label} <span className="badge">{g.colors.map((c) => (c === "white" ? "as White" : "as Black")).join(", ")}</span></span>
+              <span className="small muted num">{g.total ? `${g.near} near your rating · ${g.total} in all` : "none in the library"}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <p className={`small ${chosen.length && near ? "muted" : "bad-ink"}`}>
+        {!chosen.length ? "No openings chosen: the opening day falls back to an ordinary slow session."
+          : `${near} puzzle${near === 1 ? "" : "s"} within 300 points of your library rating (${info.rating})${op.my_side >= 1 ? " from your side" : ""}; further ones come in when those run out.`}
+      </p>
     </div>
   );
 }

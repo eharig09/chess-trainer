@@ -44,11 +44,12 @@ interface LogItem {
 
 /** Where a puzzle comes from, in a few words (my game, the library, or my Lichess puzzles). */
 function origin(p: Puzzle): string {
+  const opening = p.opening ? `${p.opening} · ` : "";
   if (p.ext) {
     const rated = p.ext.rating ? ` · rated ${p.ext.rating}` : "";
-    return p.ext.origin === "lichess" ? `A puzzle you missed on Lichess${rated}` : `Library puzzle (Lichess database)${rated}`;
+    return opening + (p.ext.origin === "lichess" ? `A puzzle you missed on Lichess${rated}` : `Library puzzle (Lichess database)${rated}`);
   }
-  return p.game ? `vs ${p.game.opponent} · ${p.game.date}` : "";
+  return p.game ? `${opening}vs ${p.game.opponent} · ${p.game.date}` : "";
 }
 
 interface Props {
@@ -232,7 +233,7 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
   };
 
   function title() {
-    return mode === "slow" ? "Slow session: new puzzles" : mode === "due" ? "Tactics review" : mode === "missed" ? "Shots I missed"
+    return mode === "slow" ? (motif === "openings" ? "Slow session: puzzles from your openings" : "Slow session: new puzzles") : mode === "due" ? "Tactics review" : mode === "missed" ? "Shots I missed"
       : mode === "allowed" ? "Shots I allowed" : mode === "game" ? "Tactics from your game" : `Motif: ${guessable.find((g) => g.key === motif)?.label ?? motif}`;
   }
 
@@ -270,10 +271,11 @@ export function Trainer({ mode, motif, guessable, steps, rule, onExit }: Props) 
     arrows.push({ from: p.line[0].slice(0, 2), to: p.line[0].slice(2, 4), kind: "good" });
   const ctx = p.game ? `vs ${p.game.opponent}${p.game.opp_elo ? ` (${p.game.opp_elo})` : ""} · ${p.game.date} · ${formatTc(p.game.time_control)}` : "";
   const caption = p.ext ? <>{origin(p)}{p.ext.url && <> · <a href={p.ext.url} target="_blank" rel="noreferrer">on Lichess ↗</a></>}</>
-    : <>From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</>;
+    : <>{p.opening ? `${p.opening} · ` : ""}From your game {ctx}{mineSide ? "" : ` · you're playing your opponent's side (${sideName(p.solver)})`}</>;
 
   let prompt: string;
   if (stage === "decide") prompt = `Is there a tactic for ${sideName(p.solver)}?`;
+  else if (p.ext && p.opening_mine === false) prompt = `Your opponents' side of this opening: find what ${sideName(p.solver)} plays against you.`;
   else if (p.ext) prompt = p.ext.origin === "lichess" ? "You missed this one on Lichess. Find the best move."
     : p.review ? "A library puzzle you missed before. Find the best move." : "A new puzzle. Find the best move.";
   else if (unannounced) prompt = decision === "tactic" ? "Find it." : "Play a sound move.";

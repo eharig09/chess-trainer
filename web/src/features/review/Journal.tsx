@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type JournalEntry } from "../../api";
+import { api, type JournalEntry, type RepFix } from "../../api";
 import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { PieceBoard } from "../../components/PieceBoard";
 import { formatTc } from "../../filters";
@@ -87,12 +87,34 @@ function EntryCard({ e, onDelete }: { e: JournalEntry; onDelete: () => void }) {
         <p>You played <strong className="bad-ink">✗ {lbl(e.played_san)}</strong>. Better: <strong className="good-ink">✓ {lbl(e.best_san)}</strong>
           {e.loss ? <span className="small muted"> (−{Math.round(e.loss)}%)</span> : null}</p>
         {e.lesson && <p className="hint">{e.lesson}</p>}
+        {e.fix && <FixRow f={e.fix} />}
         <div className="row">
           <a className="small" href={`#/games/${e.game_id}`}>Open game</a>
           <button className="link small" onClick={onDelete}>Remove</button>
         </div>
       </div>
     </article>
+  );
+}
+
+/** An opening mistake's fix in my repertoire: done, or a link to it. */
+function FixRow({ f }: { f: RepFix }) {
+  const chapter = f.chapter ? <> in <em>{f.chapter}</em></> : null;
+  if (f.kind === "drill") {
+    return (
+      <p className="small fix-row">
+        {f.fixed ? <span className="good-ink">✓ You've drilled your line since (you'd left it with {f.exit?.played}; yours: {f.exit?.expected?.join(" / ")})</span>
+          : <>You'd left your lines with {f.exit?.played} (yours: {f.exit?.expected?.join(" / ")}) before this mistake.</>}{" "}
+        {!f.fixed && f.line_id && <a href={`#/openings/repertoire?drill=${f.line_id}`}>Drill that line →</a>}
+      </p>
+    );
+  }
+  return (
+    <p className="small fix-row">
+      {f.fixed ? <span className="good-ink">✓ {f.best} is in your repertoire{chapter}</span>
+        : <a href={`#/openings/repertoire?fix=${f.journal_id}&color=${f.color}`}>{f.kind === "replace" ? `Replace ${f.played} with ${f.best} in your lines` : `Add ${f.best} to your repertoire`}{chapter} →</a>}
+      {f.fixed && !f.noted && <> · <a href={`#/openings/repertoire?fix=${f.journal_id}&color=${f.color}`}>add a note</a></>}
+    </p>
   );
 }
 

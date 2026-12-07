@@ -1,6 +1,6 @@
 import { Chess } from "chess.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type RepChapter, type RepertoireItem, type RepGap, type RepGame, type RepMoment, type RepNote, type RepUndo, type Side } from "../../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, type RepChapter, type RepConflict, type RepertoireItem, type RepFix, type RepGap, type RepGame, type RepMoment, type RepNote, type RepUndo, type Side } from "../../api";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
 import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
@@ -8,7 +8,7 @@ import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { shortDate } from "../../lib/format";
 import { useLines } from "../../lib/useLines";
 import { RepertoireDrill, type QueueLine } from "./RepertoireDrill";
-import { ChapterList, ChapterPicker, ChapterStudy } from "./RepertoireChapters";
+import { ChapterList, ChapterPicker, ChapterStudy, ConflictCard, type Done, undoDone } from "./RepertoireChapters";
 import { moveArrows, MoveStatsTable, PositionHeader, repMovesAt, useMoveRows, useOpeningNode } from "./MoveStats";
 import { InlineLoading } from "../../components/Loading";
 
@@ -22,18 +22,26 @@ const EXIT_TEXT: Record<string, (g: RepGame) => string> = {
   complete: () => "Stayed in your lines the whole game",
 };
 
+const hashQuery = () => new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+
 // #/openings/repertoire?color=black&path=e2e4,c7c6,b1c3&game=<id>: open at a position from a game (a review follow-up)
 function arrival(): { color: Side; path: string[]; game: string | null } | null {
-  const q = new URLSearchParams(window.location.hash.split("?")[1] ?? "");
+  const q = hashQuery();
   const color = q.get("color");
-  if (color !== "white" && color !== "black") return null;
+  if ((color !== "white" && color !== "black") || q.get("fix")) return null;
   return { color, path: (q.get("path") ?? "").split(",").filter((u) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u)), game: q.get("game") };
 }
 
 export function Repertoire({ onExplore }: { onExplore: (color: Side, path: string[]) => void }) {
   const [arrive, setArrive] = useState(arrival);
   const [fromGame, setFromGame] = useState<{ path: string; game: string | null } | null>(null);
-  const [color, setColor] = useState<Side>(() => arrive?.color ?? "black");
+  // #/openings/repertoire?fix=<journal id>&color=white: an opening mistake from my journal, to fix in my lines
+  const [fixId, setFixId] = useState<number | null>(() => Number(hashQuery().get("fix")) || null);
+  const [fix, setFix] = useState<RepFix | null>(null);
+  const [fixChapter, setFixChapter] = useState<string | null>(null);
+  const fixPlaced = useRef(false);
+  const [color, setColor] = useState<Side>(() => arrive?.color
+    ?? (fixId && hashQuery().get("color") === "white" ? "white" : "black"));
   const [items, setItems] = useState<RepertoireItem[] | null>(null);
   const [notes, setNotes] = useState<RepNote[]>([]);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -44,15 +52,17 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [tab, setTab] = useState("position");
   const [draft, setDraft] = useState<{ field: string; text: string; game_id: string | null; ply: number | null; hint?: string }>(
     { field: "placement", text: "", game_id: null, ply: null });
-  const [done, setDone] = useState<{ text: string; undo?: RepUndo } | null>(null);   // the last edit to my lines
+  const [done, setDone] = useState<Done | null>(null);   // the last edit to my lines
   // chapters (my lines grouped for study) or the board with the whole tree; arriving from a game opens the board
-  const [view, setView] = useState<"chapters" | "board">(() => arrive || only ? "board"
+  const [view, setView] = useState<"chapters" | "board">(() => arrive || only || fixId ? "board"
     : localStorage.getItem("rep-view") === "board" ? "board" : "chapters");
   const showView = (v: "chapters" | "board") => { setView(v); localStorage.setItem("rep-view", v); };
   const [study, setStudy] = useState<{ chapter: RepChapter; at: number } | null>(null);
   const [queue, setQueue] = useState<{ title: string; lines: QueueLine[]; key: number } | null>(null);
   const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number } | null>(null);
   const [gaps, setGaps] = useState<{ gaps: RepGap[]; my_games: number; club_missing: number } | null>(null);
+  // positions my lines answer differently depending on the move order (checked whenever my lines change)
+  const [conflicts, setConflicts] = useState<RepConflict[]>([]);
 
   const loadItems = useCallback(() => api.repertoire().then(setItems).catch(() => setItems([])), []);
   const loadNotes = useCallback(() => api.repNotes(color).then((r) => { setNotes(r.notes); setFields(r.fields); }), [color]);
@@ -62,6 +72,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     setMoments(null); setGaps(null);
     api.repMoments(color).then(setMoments).catch(() => setMoments(null));
     api.repGaps(color).then(setGaps).catch(() => setGaps(null));
+    api.repConflicts(color).then((r) => setConflicts(r.conflicts)).catch(() => setConflicts([]));
   }, [color, items]);
   // the engine check by position: key moves (with the path to them, for the move list) and flexible orders
   const checked = useMemo(() => {
@@ -111,6 +122,27 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     setArrive(null);
     window.history.replaceState(null, "", "#/openings/repertoire");
   }, [arrive, items, lines]);
+
+  // an opening mistake to fix: load it (again whenever my lines change, so it knows when it's done), then go to the
+  // mistake's position with the engine's move played
+  useEffect(() => {
+    if (!fixId) return;
+    api.repFix(fixId).then((f) => { setFix(f); setFixChapter((c) => c ?? f.chapter); }).catch(() => setFixId(null));
+  }, [fixId, items]);
+  useEffect(() => {
+    if (!fix || !items || fixPlaced.current) return;
+    if (fix.color !== color) { setColor(fix.color); return; }
+    fixPlaced.current = true;
+    lines.goTo(fix.path);
+    setTab("position");
+    window.history.replaceState(null, "", "#/openings/repertoire");
+  }, [fix, items, color, lines]);
+  const openFix = (f: RepFix) => {
+    fixPlaced.current = false;
+    setFix(f); setFixId(f.journal_id); setFixChapter(f.chapter); setDone(null);
+    showView("board");
+  };
+  const closeFix = () => { setFix(null); setFixId(null); setFixChapter(null); };
 
   // results from here: my games, the engine, club players; my repertoire moves tagged
   const { node: stats } = useOpeningNode(color, path);
@@ -177,13 +209,23 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     edited(`Removed ${label(path)} and what follows (${plural(r.removed.length)})${r.kept ? `; ${formatLine(r.kept.split(" "))} stays as a line` : ""}.`,
       r.undo, path.slice(0, -1));
   };
+  const applyFix = async () => {
+    if (!fix) return;
+    const r = await api.repApplyFix(fix.journal_id, fixChapter);
+    await edited(`${r.kind === "replace" ? "Replaced it" : r.extended ? `Extended ${formatLine(r.extended.split(" "))}` : "Added the line"}${
+      r.chapter ? ` in "${r.chapter}"` : ""}. It's due now, at the front of your drill queue.`, r.undo);
+    setDraft({ field: "reminder", text: fix.lesson ?? "", game_id: fix.game_id, ply: fix.ply,
+      hint: `One note while it's fresh: why ${fix.best}, not ${fix.played}? (your game vs ${fix.opponent})` });
+  };
   const undoEdit = async () => {
-    if (!done?.undo) return;
-    await api.repUndo(done.undo);
+    if (!done?.undo && !done?.undoFn) return;
+    await undoDone(done);
     setDone({ text: "Undone." });
     loadItems();
   };
   const chapterNames = [...new Set(mine.map((i) => i.chapter).filter((c): c is string => !!c))];
+  // the board is at an opening mistake's fix that isn't in my lines yet: the fix's own button adds it
+  const fixPending = !!fix && !fix.fixed && fix.kind !== "drill" && path.join(" ") === fix.path.join(" ");
   const hereChapters = [...new Set(throughLines.map((i) => i.chapter).filter(Boolean))];
   const moveHere = async (name: string) => {
     const r = await api.repMoveLines(throughLines.map((i) => i.id), name);
@@ -195,6 +237,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     setDraft({ field: draft.field, text: "", game_id: null, ply: null });
     loadNotes();
     api.repGames(20).then(setGames);
+    if (fix) api.repFix(fix.journal_id).then(setFix).catch(() => {});
   };
   const noteFromGame = (g: RepGame) => {
     if (!g.exit.rep_path) return;
@@ -243,7 +286,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           onStudy={(c, at = 0) => setStudy({ chapter: c, at })}
           onDrill={(c) => setQueue({ title: c.name, lines: c.lines, key: 0 })}
           onShow={(l) => { showView("board"); lines.goTo(l.path.split(" ")); setTab("position"); }}
-          onDrillLine={(l) => setOnly(l.id)} />
+          onDrillLine={(l) => setOnly(l.id)} onFix={openFix}
+          onGoTo={(p) => { showView("board"); lines.goTo(p); setTab("position"); }} />
       ) : <>
       {color === "white" && !mine.length && (
         <p className="callout">
@@ -252,6 +296,69 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           <button className="link" onClick={() => onExplore("white", [])}>look at suggestions in the explorer</button>.
         </p>
       )}
+
+      {fix && (() => {
+        const atFix = path.join(" ") === fix.path.join(" ");
+        const chapterTxt = fix.chapter ? <> in <em>{fix.chapter}</em></> : null;
+        return (
+          <div className="callout fix-callout">
+            <p>
+              <strong>An opening mistake from your game vs {fix.opponent} ({shortDate(fix.date)}):</strong> you played{" "}
+              <strong className="bad-ink">{fix.played}</strong>{fix.loss ? <span className="small muted"> (−{Math.round(fix.loss)}%)</span> : null};
+              the engine's move is <strong className="good-ink">{fix.best}</strong>.{" "}
+              {fix.exit?.kind === "theirs" ? `Your opponent had left your lines with ${fix.exit.played}.`
+                : fix.exit?.kind === "line_end" ? `Your lines had ended; the game went on with ${fix.exit.played}.`
+                : fix.exit?.kind === "not_covered" ? "Your lines didn't cover this game." : ""}
+              <button className="link small fix-close" onClick={closeFix} aria-label="Close">✕</button>
+            </p>
+            {fix.lesson && <p className="hint small">Your lesson: {fix.lesson}</p>}
+            {fix.kind === "drill" ? (
+              <p className="small">
+                {fix.fixed ? <span className="good-ink">✓ You've drilled your line since. </span> : null}
+                You had left your lines earlier with {fix.exit?.played} (your move: {fix.exit?.expected?.join(" / ")}), so the fix
+                is knowing your line.{" "}
+                {fix.line_id && <button className={fix.fixed ? "small-btn" : "primary small-btn"} onClick={() => setOnly(fix.line_id)}>Drill it now</button>}
+                <span className="muted"> If you meant to play {fix.exit?.played}, the board shows the game's moves with the engine's
+                  move: replace your move or keep both.</span>
+              </p>
+            ) : fix.fixed ? (
+              <p className="small">
+                <span className="good-ink">✓ {fix.best} is in your repertoire{chapterTxt}.</span>{" "}
+                {fix.line_id && <button className="small-btn" onClick={() => setOnly(fix.line_id)}>Drill it now</button>}{" "}
+                {!fix.noted && <span className="muted">Then one note for it below, while it's fresh.</span>}
+              </p>
+            ) : (
+              <div className="row wrap">
+                <button className="primary" onClick={applyFix}>
+                  {fix.kind === "replace" ? `Replace ${fix.played} with ${fix.best} in my lines` : `Add ${fix.best} to my repertoire`}</button>
+                <span className="small muted">in</span>
+                <ChapterPicker names={chapterNames} current={fixChapter}
+                  label={fixChapter ?? "Choose a chapter…"} onPick={setFixChapter} />
+                {!atFix && <button className="link small" onClick={() => lines.goTo(fix.path)}>Back to the mistake</button>}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {(() => {
+        const here = conflicts.find((c) => epd3(c.fen) === epd3(fenNow));
+        if (here) return (
+          <div className="callout conflict-callout">
+            <ConflictCard c={here} color={color} onShow={(p) => lines.goTo(p)}
+              onChanged={async (d) => { setDone(d); setFromGame(null); await loadItems(); }} />
+          </div>
+        );
+        if (!conflicts.length) return null;
+        return (
+          <p className="conflict-strip small">
+            ⚠ {conflicts.length === 1 ? "One position" : `${conflicts.length} positions`} in your {color} lines
+            {conflicts.length === 1 ? " gets" : " get"} a different move depending on the move order.{" "}
+            <button className="link small" onClick={() => { lines.goTo(conflicts[0].orders[0].path); setTab("position"); }}>
+              Show {conflicts.length === 1 ? "it" : "the first"}</button>
+          </p>
+        );
+      })()}
 
       {fromGame && (() => {
         const g = games.find((x) => x.id === fromGame.game);
@@ -308,7 +415,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               <p className="small">You've left your lines with {label(path.slice(0, off + 1))}, where you play {myOld.map(label).join(" or ")}.
                 {!endsWithMine && " End the line on your own move, then replace your move with this or keep both."}</p>
             )}
-            <div className="row wrap">
+            {!fixPending && <div className="row wrap">
               {!inRep && endsWithMine && myOld.map((old) => (
                 <button key={old.join(" ")} className="primary" onClick={() => replaceMove(old)}
                   title={`Removes the ${plural(mine.filter((i) => isPrefix(old, i.path.split(" "))).length)} through ${label(old)} and adds this one`}>
@@ -328,8 +435,10 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
                   onPick={moveHere} />
               </>}
               <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
-            </div>
-            {done && <p className="small good-ink">{done.text}{" "}{done.undo && <button className="link small" onClick={undoEdit}>Undo</button>}</p>}
+            </div>}
+            {fixPending && <p className="small muted">Add it with the button above the board: it's then due at once, at the
+              front of your drill queue.</p>}
+            {done && <p className="small good-ink">{done.text}{" "}{(done.undo || done.undoFn) && <button className="link small" onClick={undoEdit}>Undo</button>}</p>}
           </div>
 
           {inRep && (checked.byEpd.get(epd3(fenNow)) ?? []).map((m) => (

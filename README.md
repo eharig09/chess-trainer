@@ -44,8 +44,8 @@ If Windows warns about an unrecognised app when you double-click `Setup.cmd`, ch
    later games come with **Sync Lichess** on the Plan and Today pages (also automatic every 30 minutes).
 
 The engine then analyses your games in the background (progress at the bottom of the sidebar). Puzzles, reports and
-drills fill in as it goes. The first pass over a long history can take a few hours; if you close the app, it carries on
-with the next sync.
+drills fill in as it goes. The first pass over a long history can take a few hours; if you close the app, it stops and
+carries on where it left off the next time you open it.
 
 **4. Make the plan yours.** Your plan starts on the day you set up. In **My plan → Settings** you can change the start
 date, your rating goal and your repertoire.
@@ -77,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1 -Yes             # no questio
 |---|---|
 | `data/raw/` | Lichess PGN exports |
 | `data/trainer.db` | SQLite: games, moves, engine evals, training history |
-| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client), `endgame_books.py` (study books), `coach.py` (move judging + opponent), `tablebase.py`, `endgames.py` (studies from my games), `plan.py` (my 16-week study plan + progress measures), `sync.py` (Lichess game sync), `review.py` (game review + error categories), `tactics.py` (puzzles from my games + weakness report), `motifs.py` (tactic motif tags), `drills.py` (thinking routine + calculation worksheet grading), `themes.py` (positional theme detectors + examples), `masters.py` (Lichess masters games), `repertoire.py` (repertoire notes, game exits, drills, edits), `rep_chapters.py` (repertoire lines grouped into chapters) |
+| `analysis/` | Pipeline + logic: `ingest.py` (PGN → DB), `engine.py` (Stockfish batch + on-demand), `names.py` (opening names), `openings.py` (report, tree, mistakes, suggestions), `catalog.py` (suggestable openings with main lines), `explorer.py` (Lichess explorer client), `endgame_books.py` (study books), `coach.py` (move judging + opponent), `tablebase.py`, `endgames.py` (studies from my games), `plan.py` (my 16-week study plan + progress measures), `sync.py` (Lichess game sync), `review.py` (game review + error categories), `tactics.py` (puzzles from my games + weakness report), `motifs.py` (tactic motif tags), `drills.py` (thinking routine + calculation worksheet grading), `themes.py` (positional theme detectors + examples), `masters.py` (Lichess masters games), `repertoire.py` (repertoire notes, game exits, drills, edits), `rep_chapters.py` (repertoire lines grouped into chapters), `rep_fixes.py` (opening mistakes from the journal fixed in the repertoire), `opening_puzzles.py` (puzzles from my openings), `rep_conflicts.py` (positions my lines answer differently by move order) |
 | `data/ref/openings/` | Lichess chess-openings dataset (CC0) used for opening names |
 | `server/` | FastAPI API (`main.py`, `openings_api.py`, `endgames_api.py`, `plan_api.py`, `review_api.py`, `tactics_api.py`, `drills_api.py`, `lines_api.py`, `themes_api.py`, `repertoire_api.py`) + shared game filter (`filters.py`) |
 | `web/` | React + Vite front end |
@@ -138,7 +138,8 @@ cd web; npm run dev
 
 ## Desktop app (Chess Lab.exe)
 `dist\Chess Lab.exe` is one self-contained file: copy it anywhere (the Desktop, say) and double-click it. It starts
-the server and opens the app in its own window (Edge WebView2); closing the window stops it. Wherever it is, it uses
+the server and opens the app in its own window (Edge WebView2); closing the window shuts it all down within a few
+seconds (the server, its Stockfish engines and a background engine pass, which resumes the next time the app opens). Wherever it is, it uses
 the data of the project folder it was built from (database, Stockfish, `.env`, backups), whose path is built into the
 exe, so it and the source runs share one database.
 ```powershell

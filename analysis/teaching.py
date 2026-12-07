@@ -301,8 +301,8 @@ def engine_move(fen: str, level: int) -> chess.Move | None:
     return _play.run(move)
 
 
-def close_play_engine() -> None:
-    _play.close()
+def close_play_engine(timeout: float = -1) -> None:
+    _play.close(timeout)
 
 
 # ---------------------------------------------------------------------------------------- plan

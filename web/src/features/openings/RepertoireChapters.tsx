@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type RepChapter, type RepChapterLine, type RepMoment, type RepNote, type RepStatus, type RepUndo, type Side } from "../../api";
+import { api, type RepChapter, type RepChapterLine, type RepConflict, type RepFix, type RepMoment, type RepNote, type RepStatus, type RepUndo, type Side } from "../../api";
 import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { formatLine, moveLabel } from "../../components/PieceBoard";
 import { START_FEN } from "../../lib/lines";
@@ -69,19 +69,77 @@ export function ChapterPicker({ names, current, label = "Move to…", onPick }: 
 
 function openKey(color: Side) { return `rep-open-chapters-${color}`; }
 
+/** What a change did, and how to take it back: an edit's undo, or a function for other changes. */
+export type Done = { text: string; undo?: RepUndo; undoFn?: () => Promise<unknown> };
+export const undoDone = async (d: Done) => { if (d.undoFn) await d.undoFn(); else if (d.undo) await api.repUndo(d.undo); };
+
+/** A position my lines answer differently depending on the move order: choose the move for every order (the
+ *  engine's view beside each), or keep both on purpose. */
+export function ConflictCard({ c, color, onChanged, onShow }: {
+  c: RepConflict; color: Side; onChanged: (d: Done) => void; onShow?: (path: string[]) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const wins = c.moves.map((m) => m.win ?? -1);
+  const top = Math.max(...wins);
+  const run = async (f: () => Promise<Done>) => { setBusy(true); try { onChanged(await f()); } finally { setBusy(false); } };
+  const every = c.orders.length > 2 ? "every order" : "both orders";
+  return (
+    <div className="conflict">
+      <p className="small">Same position, different moves:</p>
+      <ul className="plain">
+        {c.orders.map((o) => (
+          <li key={o.path.join(" ")}>
+            after <span className="line-moves">{formatLine(o.san.split(" "))}</span> you play{" "}
+            <strong>{o.moves.map((m) => m.label).join(" or ")}</strong>{" "}
+            <span className="small muted">({plural(o.moves.reduce((n, m) => n + m.lines, 0), "line")}{o.chapter ? ` · ${o.chapter}` : ""})</span>
+            {onShow && <> <button className="link small" onClick={() => onShow(o.path)}>Show</button></>}
+          </li>
+        ))}
+      </ul>
+      <div className="row wrap">
+        {c.moves.map((m, i) => (
+          <button key={m.uci} disabled={busy} className={`small-btn${wins[i] === top && top >= 0 ? " primary" : ""}`}
+            title={`The other move's lines after this position are removed; the order that played it gets ${m.label} instead`}
+            onClick={() => run(async () => {
+              const r = await api.repResolveConflict(color, c.epd, m.uci);
+              return { text: r.text, undo: r.undo };
+            })}>
+            Play {m.label} in {every}{m.win != null ? ` · engine ${Math.round(m.win)}%` : ""}</button>
+        ))}
+        <button className="link small" disabled={busy} title="Both moves stay; this position isn't flagged again unless its moves change"
+          onClick={() => run(async () => {
+            await api.repKeepConflict(color, c.epd);
+            return { text: `Kept both moves at ${c.moves.map((m) => m.label).join(" / ")} on purpose.`,
+              undoFn: () => api.repKeepConflict(color, c.epd, false) };
+          })}>Keep both on purpose</button>
+      </div>
+    </div>
+  );
+}
+
 /** My lines by chapter: what each chapter covers, how well I know it, and ways in (study, drill, the board). */
-export function ChapterList({ color, onStudy, onDrill, onShow, onDrillLine }: {
+export function ChapterList({ color, onStudy, onDrill, onShow, onDrillLine, onFix, onGoTo }: {
   color: Side;
   onStudy: (c: RepChapter, at?: number) => void;
   onDrill: (c: RepChapter) => void;
   onShow: (l: RepChapterLine) => void;
   onDrillLine: (l: RepChapterLine) => void;
+  /** An opening mistake from my journal to fix in my lines (opens it on the board). */
+  onFix: (f: RepFix) => void;
+  /** Open a position on the board. */
+  onGoTo: (path: string[]) => void;
 }) {
   const [chapters, setChapters] = useState<RepChapter[] | null>(null);
+  const [fixes, setFixes] = useState<RepFix[]>([]);
   const [open, setOpen] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(openKey(color)) ?? "[]")));
   const [renaming, setRenaming] = useState<{ old: string; text: string } | null>(null);
-  const [done, setDone] = useState<{ text: string; undo?: RepUndo } | null>(null);
-  const load = useCallback(() => api.repChapters(color).then((r) => setChapters(r.chapters)).catch(() => setChapters([])), [color]);
+  const [done, setDone] = useState<Done | null>(null);
+  const [conflicts, setConflicts] = useState<RepConflict[]>([]);
+  const load = useCallback(() => {
+    api.repFixes(color, true).then((r) => setFixes(r.fixes)).catch(() => setFixes([]));
+    api.repConflicts(color).then((r) => setConflicts(r.conflicts)).catch(() => setConflicts([]));
+    return api.repChapters(color).then((r) => setChapters(r.chapters)).catch(() => setChapters([]));
+  }, [color]);
   useEffect(() => {
     setChapters(null); setDone(null); setRenaming(null);
     setOpen(new Set(JSON.parse(localStorage.getItem(openKey(color)) ?? "[]")));
@@ -110,8 +168,8 @@ export function ChapterList({ color, onStudy, onDrill, onShow, onDrillLine }: {
     changed("Your lines are grouped afresh.", r.undo);
   };
   const undo = async () => {
-    if (!done?.undo) return;
-    await api.repUndo(done.undo);
+    if (!done?.undo && !done?.undoFn) return;
+    await undoDone(done);
     setDone({ text: "Undone." });
     load();
   };
@@ -144,10 +202,40 @@ export function ChapterList({ color, onStudy, onDrill, onShow, onDrillLine }: {
           title="Group every line into chapters afresh, by the opponent's choices (chapters you renamed get automatic names again; you can undo it)">
           Regroup automatically</button>
       </div>
-      {done && <p className="small good-ink">{done.text}{" "}{done.undo && <button className="link small" onClick={undo}>Undo</button>}</p>}
+      {done && <p className="small good-ink">{done.text}{" "}{(done.undo || done.undoFn) && <button className="link small" onClick={undo}>Undo</button>}</p>}
+
+      {conflicts.length > 0 && (
+        <section className="card rep-conflicts">
+          <h3>Same position, different moves</h3>
+          <p className="small muted">Your lines reach {conflicts.length === 1 ? "this position" : "these positions"} by more than one
+            move order and play a different move depending on the order. Choose one move for every order (the line that
+            changes stops there, where it joins your other order), or keep both on purpose.</p>
+          {conflicts.map((c) => <ConflictCard key={c.epd} c={c} color={color} onShow={onGoTo}
+            onChanged={async (d) => { setDone(d); setRenaming(null); await load(); }} />)}
+        </section>
+      )}
+
+      {fixes.length > 0 && (
+        <section className="card rep-fixes">
+          <h3>Opening mistakes to fix</h3>
+          <p className="small muted">From your error journal: opening moves that cost you, and where each belongs in your
+            lines. Fixing one puts the better move in your repertoire, due at once at the front of your drill queue.</p>
+          <ul className="plain">
+            {fixes.map((f) => (
+              <li key={f.journal_id} className="row wrap">
+                <span><strong className="bad-ink">{f.played}</strong> → <strong className="good-ink">{f.best}</strong>{" "}
+                  <span className="small muted">vs {f.opponent}, {shortDate(f.date)}{f.chapter ? <> · {f.chapter}</> : null}</span></span>
+                <button className="link small" onClick={() => onFix(f)}>
+                  {f.kind === "drill" ? "You'd left your line: drill it" : f.kind === "replace" ? "Replace it in your lines" : "Add it to your lines"}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {chapters.map((c) => {
         const isOpen = open.has(c.name);
+        const toFix = fixes.filter((f) => f.chapter === c.name).length;
         return (
           <section key={c.name} className={`card chapter${isOpen ? " open" : ""}`}>
             <div className="chapter-head">
@@ -161,6 +249,8 @@ export function ChapterList({ color, onStudy, onDrill, onShow, onDrillLine }: {
                 </span>
               </button>
               <Mastery c={c} />
+              {toFix > 0 && <span className="badge bad" title="Opening mistakes from your games that belong in this chapter (listed above)">
+                {toFix} to fix</span>}
               {c.due > 0 ? <span className="badge due">{c.due} due</span> : <span className="badge muted">none due</span>}
               <span className="row">
                 <button className="small-btn" onClick={() => onStudy(c)}>Study</button>

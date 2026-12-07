@@ -5,7 +5,7 @@ import chess
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from analysis import rep_chapters, rep_prep
+from analysis import rep_chapters, rep_conflicts, rep_fixes, rep_prep
 from analysis import repertoire as rp
 from server.deps import db
 
@@ -188,6 +188,74 @@ class RegroupIn(BaseModel):
 def regroup(r: RegroupIn, con=Depends(db)):
     """Group every line of a colour into chapters afresh."""
     return rep_chapters.regroup(con, r.color)
+
+
+@router.get("/fixes")
+def fixes(color: str | None = Query(None, pattern="^(white|black)$"), open: bool = False, con=Depends(db)):
+    """Opening mistakes from my error journal and how each is fixed in my repertoire (see analysis.rep_fixes)."""
+    return {"fixes": rep_fixes.fixes(con, color, open_only=open)}
+
+
+@router.get("/fix/{journal_id}")
+def get_fix(journal_id: int, con=Depends(db)):
+    f = rep_fixes.fix(con, journal_id)
+    if not f:
+        raise HTTPException(404, "no opening entry with an engine move")
+    return f
+
+
+class FixIn(BaseModel):
+    chapter: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/fix/{journal_id}")
+def apply_fix(journal_id: int, f: FixIn, con=Depends(db)):
+    """Add the engine's move for this mistake to my repertoire (first in the next drill); undo with /undo."""
+    try:
+        return rep_fixes.apply(con, journal_id, (f.chapter or "").strip() or None)
+    except LookupError as x:
+        raise HTTPException(404, str(x))
+    except ValueError as x:
+        raise HTTPException(400, str(x))
+
+
+@router.get("/conflicts")
+def conflicts(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    """Positions my lines answer differently depending on the move order (see analysis.rep_conflicts)."""
+    return {"conflicts": rep_conflicts.find(con, color)}
+
+
+class ConflictIn(BaseModel):
+    color: str = Field(pattern="^(white|black)$")
+    epd: str = Field(max_length=120)
+    keep: str = Field(min_length=4, max_length=5)
+
+
+@router.post("/conflicts/resolve")
+def resolve_conflict(c: ConflictIn, con=Depends(db)):
+    """Play one move in the position after every move order; undo with /undo."""
+    try:
+        return rep_conflicts.resolve(con, c.color, c.epd, c.keep)
+    except LookupError as x:
+        raise HTTPException(404, str(x))
+    except ValueError as x:
+        raise HTTPException(400, str(x))
+
+
+class KeepIn(BaseModel):
+    color: str = Field(pattern="^(white|black)$")
+    epd: str = Field(max_length=120)
+    ok: bool = True
+
+
+@router.post("/conflicts/keep")
+def keep_conflict(k: KeepIn, con=Depends(db)):
+    """Keep the different moves on purpose (ok=false: flag the position again)."""
+    try:
+        rep_conflicts.keep_both(con, k.color, k.epd, k.ok)
+    except LookupError as x:
+        raise HTTPException(404, str(x))
+    return {"ok": k.ok}
 
 
 @router.get("/drill/next")

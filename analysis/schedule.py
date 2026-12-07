@@ -5,6 +5,9 @@ Every day
             REVIEW_PUZZLES_PER_DAY so the new work always gets its turn;
             new: NEW_PUZZLES_PER_DAY puzzles I haven't tried (a slow session: new positions from my games and
             library puzzles aimed at the motifs I miss). Puzzles played on Lichess that day count toward it.
+            On the opening puzzle day (a setting, Tuesday at first) the new puzzles come from my openings instead
+            (analysis/opening_puzzles.py):
+            library puzzles Lichess tagged with an opening of my repertoire, and tactics from my games in them.
   also due  error-journal cards, repertoire lines, mastered endgame topics and puzzle themes (spaced reviews).
 
 On set days (weekday numbers, Monday = 0)
@@ -210,10 +213,13 @@ def rhythm(con, week_start: date, today: date, targets: dict) -> list[dict]:
     op = opening_days(con, a, b)
     from analysis.common import SERIOUS_SQL
     games = {r[0] for r in con.execute(f"SELECT DISTINCT g.date FROM games g WHERE g.date BETWEEN ? AND ? AND {SERIOUS_SQL}", (a, b))}
+    from analysis import opening_puzzles
+    op_day = opening_puzzles.day(con)
     out = []
     for d in _days(week_start, sunday):
         ds, wd = d.isoformat(), d.weekday()
-        blocks = [{"key": "tactics", "label": "Tactics: review + new", "kind": "mix", "done": None}]
+        blocks = [{"key": "tactics", "label": "Tactics: review + new from your openings" if wd == op_day
+                   else "Tactics: review + new", "kind": "mix", "done": None}]
         if wd in ENDGAME_DAYS:
             blocks.append({"key": "endgame", "label": FOCUS[ENDGAME_DAYS[wd]], "kind": "review" if ENDGAME_DAYS[wd] == "test" else "new",
                            "done": ds in eg if d <= today else None})

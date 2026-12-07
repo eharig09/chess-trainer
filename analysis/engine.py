@@ -142,23 +142,28 @@ class SharedEngine:
         except Exception:
             pass
 
-    def close(self) -> None:
-        """Stop the engine (on server shutdown, so reloads don't hang)."""
-        with self._lock:
+    def close(self, timeout: float = -1) -> None:
+        """Stop the engine (on server shutdown, so reloads don't hang). With a `timeout`, give up waiting for an
+        analysis still running after that many seconds (the app is exiting: the engine quits when its pipe closes)."""
+        if not self._lock.acquire(timeout=timeout):
+            return
+        try:
             if self._engine is not None:
                 try:
                     self._engine.quit()
                 except Exception:
                     pass
                 self._engine = None
+        finally:
+            self._lock.release()
 
 
 _live = SharedEngine("live analysis", {"Threads": 2, "Hash": 64})
 
 
-def close_live_engine() -> None:
+def close_live_engine(timeout: float = -1) -> None:
     """Stop the on-demand engine (called on server shutdown so reloads don't hang)."""
-    _live.close()
+    _live.close(timeout)
 
 
 def ensure_evals(con, epds: list[str], nodes: int = 1_000_000, multipv: int = 3) -> int:
@@ -231,6 +236,29 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
+APP_JOB = DATA_DIR / "engine.app"        # the process id of a pass the app started (not one run by hand)
+RESUME = DATA_DIR / "engine.resume"      # a pass the app stopped when it closed: run it again when the app opens
+
+
+def _image_name(pid: int) -> str | None:
+    """The executable file name of a running process (Windows), so a stale id isn't mistaken for the pass."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(len(buf))
+        if not ctypes.windll.kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return None
+        return os.path.basename(buf.value).lower()
+    finally:
+        ctypes.windll.kernel32.CloseHandle(h)
+
+
 def job_running() -> bool:
     try:
         return _pid_alive(int(LOCK.read_text().strip()))
@@ -247,9 +275,54 @@ def start_job(workers: int = 3) -> bool:
     flags = NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     # the packaged app has no "python -m": Chess Lab.exe runs a module itself (see chess_lab.py)
     cmd = [sys.executable, "--run-module"] if FROZEN else [sys.executable, "-u", "-m"]
-    subprocess.Popen(cmd + ["analysis.engine", "--workers", str(workers)],
-                     cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+    proc = subprocess.Popen(cmd + ["analysis.engine", "--workers", str(workers)],
+                            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+    APP_JOB.write_text(str(proc.pid))
     return True
+
+
+def stop_job(resume: bool = True, wait_s: float = 10) -> bool:
+    """Stop a background pass the app started, with its engines (the desktop app does this when it closes). Positions
+    already analysed are kept (each is committed as it's done); with `resume`, the next start of the app runs the pass
+    again, which also redoes the rebuild that follows it. A pass run by hand is left alone. True if one was stopped."""
+    try:
+        pid = int(APP_JOB.read_text().strip())
+    except (OSError, ValueError):
+        return False
+    APP_JOB.unlink(missing_ok=True)
+    if not _pid_alive(pid):
+        return False
+    if os.name == "nt":
+        if _image_name(pid) != os.path.basename(sys.executable).lower():
+            return False          # the id now belongs to another program
+        if resume:
+            RESUME.write_text(str(pid))
+        # the whole tree: in the packaged app the pass is a launcher process with the Python process and Stockfish
+        # engines under it
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
+                       timeout=30)
+    else:
+        import signal
+        if resume:
+            RESUME.write_text(str(pid))
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            os.kill(pid, signal.SIGTERM)
+    deadline = time.time() + wait_s
+    while _pid_alive(pid) and time.time() < deadline:
+        time.sleep(0.1)
+    if not job_running():
+        LOCK.unlink(missing_ok=True)
+    return True
+
+
+def resume_job() -> bool:
+    """Run the pass the app stopped when it last closed (see stop_job). True if it started."""
+    if not RESUME.exists():
+        return False
+    RESUME.unlink(missing_ok=True)
+    return start_job()
 
 
 def run(workers: int, nodes: int, multipv: int, hash_mb: int) -> None:

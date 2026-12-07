@@ -929,3 +929,33 @@ table.gaps td.num, table.gaps th.num { text-align: right; }
 .study-toc li.on { background: var(--accent-soft); }
 .study-toc button.link { text-align: left; color: inherit; }
 .study-toc .line-moves { font-size: 0.85rem; }
+
+/* opening mistakes from the journal, fixed in the repertoire */
+.badge.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); background: var(--bad-soft); }
+.fix-callout { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.8rem; }
+.fix-callout p { margin: 0; }
+.fix-callout .fix-close { float: right; margin-left: 0.6rem; }
+.rep-fixes h3 { margin-top: 0; }
+.rep-fixes ul { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.4rem 0 0; }
+.rep-fixes li { justify-content: space-between; gap: 0.6rem; font-size: 0.9rem; }
+.fix-row { margin: 0.2rem 0; }
+
+/* plan settings: the opening puzzle day */
+.check-row { display: flex; align-items: baseline; gap: 0.5rem; cursor: pointer; }
+.check-row input { flex: none; }
+.opening-puzzles .check-row { margin: 0.5rem 0; }
+.op-groups-head { margin-top: 0.8rem; }
+.op-groups-head h3 { margin: 0; }
+.op-groups { margin: 0.3rem 0 0.6rem; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.op-groups .check-row { margin: 0; padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
+.op-groups .check-row > span:nth-of-type(2) { margin-left: auto; white-space: nowrap; }
+.op-groups li.muted { opacity: 0.6; }
+
+/* repertoire: one position, different moves by move order */
+.rep-conflicts h3 { margin-top: 0; }
+.conflict { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0; }
+.rep-conflicts .conflict + .conflict { border-top: 1px solid var(--line); }
+.conflict p, .conflict ul { margin: 0; }
+.conflict ul { display: flex; flex-direction: column; gap: 0.2rem; }
+.conflict-callout { margin-bottom: 0.8rem; background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.conflict-strip { margin: 0 0 0.6rem; color: var(--warn); }

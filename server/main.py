@@ -47,6 +47,8 @@ async def lifespan(_app: FastAPI):
     from analysis.common import connect
     with closing(connect()) as con:
         motifs.retag_stored(con)   # puzzles tagged by an older motif tagger get today's tags
+    from analysis import engine
+    engine.resume_job()  # the engine pass the desktop app stopped when it last closed carries on
     yield
     close_play_engine()
     close_live_engine()   # otherwise the Stockfish subprocess keeps the worker alive and --reload hangs

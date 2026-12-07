@@ -4,14 +4,16 @@ From source:   .venv\\Scripts\\python chess_lab.py
 Packaged:      Chess Lab.exe   (built by packaging\\build.ps1)
 
 The window is Microsoft Edge WebView2 (via pywebview); if that can't start, the app opens in the default browser and
-the server runs until this process is ended. Closing the window stops the server. A background engine pass keeps
-running on its own, as it does from the browser.
+the server runs until this process is ended. Closing the window shuts everything down: the server (open requests get a
+few seconds), its Stockfish engines, and a background engine pass the app started (it carries on the next time the app
+opens). Then the process exits, whatever threads are still running, so nothing named Chess Lab is left behind.
 
 `Chess Lab.exe --run-module analysis.sync [args]` runs one of the command-line tools inside the packaged app (the
 packaged app has no `python -m`); the engine's background job starts itself this way.
 """
 from __future__ import annotations
 
+import logging
 import os
 import runpy
 import socket
@@ -23,6 +25,7 @@ import urllib.request
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("CHESS_LAB_PORT", "8765"))   # fixed, so the window's saved settings (by origin) persist
 URL = f"http://{HOST}:{PORT}/"
+SHUTDOWN_S = 3          # requests still running when the window closes get this long before they're cut off
 
 
 def _quiet_streams(log_name: str) -> None:
@@ -60,7 +63,8 @@ def _port_free() -> bool:
 def _start_server():
     import uvicorn
     from server.main import app
-    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, log_level="warning", log_config=None))
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=PORT, log_level="warning", log_config=None,
+                                           timeout_graceful_shutdown=SHUTDOWN_S))
     thread = threading.Thread(target=server.run, name="server", daemon=True)
     thread.start()
     deadline = time.time() + 60
@@ -73,7 +77,31 @@ def _start_server():
 
 def _stop_server(server, thread) -> None:
     server.should_exit = True     # runs the app's shutdown: closes Stockfish
-    thread.join(timeout=10)
+    thread.join(timeout=SHUTDOWN_S + 7)
+    try:                          # the engines again, in case the shutdown didn't get that far
+        from analysis.engine import close_live_engine
+        from analysis.teaching import close_play_engine
+        close_live_engine(timeout=2)
+        close_play_engine(timeout=2)
+    except Exception:
+        pass
+    try:                          # a background engine pass the app started: stopped now, resumed at the next start
+        from analysis.engine import stop_job
+        stop_job(resume=True)
+    except Exception as exc:
+        print(f"couldn't stop the engine pass: {exc!r}", file=sys.stderr)
+
+
+def _exit_now(code: int = 0) -> None:
+    """End the process even if a thread is still busy (a sync, a backup check, an engine analysis): those threads hold
+    nothing that needs saving, since every database write is committed as it's made."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    logging.shutdown()
+    os._exit(code)
 
 
 def _open_window() -> bool:
@@ -100,7 +128,6 @@ def main() -> None:
         _run_module(sys.argv[2:])
         return
     _quiet_streams("chess-lab.log")
-    import logging
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     if sys.platform == "win32":    # own taskbar entry and icon rather than python's
         import ctypes
@@ -122,6 +149,7 @@ def main() -> None:
             thread.join()          # no window to close: run until the process is ended
     finally:
         _stop_server(server, thread)
+    _exit_now(0)
 
 
 if __name__ == "__main__":

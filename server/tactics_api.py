@@ -241,6 +241,8 @@ def next_puzzle(mode: str = Query("slow", pattern="^(slow|missed|allowed|motif|d
                 return {"puzzle": pz}
         return {"puzzle": None}
     if mode == "slow":
+        if motif == "openings":       # the weekly opening-puzzle day (analysis/schedule.py), or on demand
+            return {"puzzle": _pick_openings(con, done_here, seen)}
         return {"puzzle": _pick_slow(con, done_here, seen)}
     elif mode == "missed":
         p = pick("p.source='mine' AND p.found=0 AND p.dup=0")
@@ -309,6 +311,39 @@ def _pick_slow(con, done_here: set, seen: set) -> dict | None:
         return x
     p = choose(q(SLOW_TACTICS)) or choose(q(TACTIC_POOL))
     return _payload(con, p) if p else None
+
+
+def _pick_openings(con, done_here: set, seen: set) -> dict | None:
+    """A new position from my openings (analysis/opening_puzzles.py): about a third of the time one from my own games
+    in those openings (a tactic, or a quiet position where I decide first), otherwise a library puzzle Lichess tagged
+    with one of my openings, near my library rating. When both run out, an ordinary slow-session position."""
+    from analysis import opening_puzzles as op
+    if random.random() < op.game_share(con):
+        mine = [(pid, name) for pid, name in op.my_game_puzzle_ids(con, f"(({TACTIC_POOL}) OR p.source='quiet')")
+                if pid not in seen and pid not in done_here]
+        if mine:
+            pid, name = random.choice(mine)
+            pz = _payload(con, con.execute("SELECT * FROM puzzles WHERE id=?", (pid,)).fetchone())
+            return {**pz, "opening": name}
+    lib.ensure(con)
+    me = lib.rating(con, int(plan.get_settings(con).get("puzzle_rating_start") or 1500))
+    tried = {t[4:] for t in done_here | seen if t.startswith("lib:")}
+    got = op.next_library(con, me["rating"], tried)
+    pz = _ext_payload(con, f"lib:{got['id']}") if got else None
+    if pz:
+        return {**pz, "opening": got["opening"], "opening_mine": got["my_side"]}
+    return _pick_slow(con, done_here, seen)
+
+
+@router.get("/openings")
+def opening_puzzle_settings(con=Depends(db)):
+    """The opening puzzle day's settings, and my openings with how many library puzzles each has (near my rating)."""
+    from analysis import opening_puzzles as op
+    lib.ensure(con)
+    me = lib.rating(con, int(plan.get_settings(con).get("puzzle_rating_start") or 1500))
+    return {"settings": op.settings(con), "groups": op.groups(con, me["rating"]), "rating": me["rating"],
+            "own_games": len(op.my_game_puzzle_ids(con, f"(({TACTIC_POOL}) OR p.source='quiet')")),
+            "side_choices": list(op.SIDE_CHOICES)}
 
 
 _weak: dict = {"at": 0.0, "weights": None}

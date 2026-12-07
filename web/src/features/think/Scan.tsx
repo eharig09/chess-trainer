@@ -17,6 +17,7 @@ export function Scan({ onExit }: { onExit: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [log, setLog] = useState<ScanResult[]>([]);
   const started = useRef(Date.now());
+  const shown = useRef<{ game_id: string; ply: number }[]>([]);
   const sent = useRef(false);
   const pickedRef = useRef<string[]>([]);
   pickedRef.current = picked;
@@ -25,14 +26,15 @@ export function Scan({ onExit }: { onExit: () => void }) {
   const load = useCallback(async () => {
     setRes(null); setPicked([]); setError(null);
     try {
-      const p = next ?? api.scanPosition();
+      const p = next ?? api.scanPosition(shown.current);
       setItem(null);
       const it = await p;
       setItem(it);
       setLeft(it.seconds);
       sent.current = false;
       started.current = Date.now();
-      setNext(api.scanPosition());
+      shown.current = [...shown.current, { game_id: it.game_id, ply: it.ply }].slice(-60);
+      setNext(api.scanPosition(shown.current));
     } catch {
       setError("No positions available yet: sync some games first.");
     }

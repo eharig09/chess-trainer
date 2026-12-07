@@ -1,7 +1,7 @@
 """Blunder check ("Is my move safe?") and the hanging-piece scan, on positions from my games (analysis/safety.py)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from analysis import safety
@@ -10,14 +10,20 @@ from server.deps import db
 router = APIRouter(prefix="/api/safety")
 
 
+def shown(skip: list[str] = Query(default=[])) -> set[tuple[str, int]]:
+    """The positions already shown this session, as "game:ply"."""
+    keys = (s.rpartition(":") for s in skip)
+    return {(gid, int(ply)) for gid, _, ply in keys if gid and ply.isdecimal()}
+
+
 @router.get("/summary")
 def summary(con=Depends(db)):
     return {**safety.summary(con), "daily": {"safety": safety.DAILY_SAFETY, "scan": safety.DAILY_SCAN}}
 
 
 @router.get("/position")
-def position(con=Depends(db)):
-    p = safety.safety_position(con)
+def position(skip=Depends(shown), con=Depends(db)):
+    p = safety.safety_position(con, skip)
     if not p:
         raise HTTPException(404, "No positions yet: sync and analyse some games first.")
     return p
@@ -40,8 +46,8 @@ def answer(a: SafetyIn, con=Depends(db)):
 
 
 @router.get("/scan/position")
-def scan_position(con=Depends(db)):
-    p = safety.scan_position(con)
+def scan_position(skip=Depends(shown), con=Depends(db)):
+    p = safety.scan_position(con, skip)
     if not p:
         raise HTTPException(404, "No positions yet: sync some games first.")
     return p

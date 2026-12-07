@@ -759,6 +759,11 @@ export function filterQuery(f: Filters): string {
   return p.toString();
 }
 
+/** Positions already shown this session, which the server leaves out (the current one isn't answered yet). */
+type Shown = { game_id: string; ply: number }[];
+const skipQuery = (shown: Shown) =>
+  shown.length ? "?" + shown.map((p) => `skip=${encodeURIComponent(`${p.game_id}:${p.ply}`)}`).join("&") : "";
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
@@ -816,10 +821,10 @@ export const api = {
   themeAttempt: (id: string, uci: string) => send<ThemeAttemptResult>("POST", `/api/themes/example/${id}/attempt`, { uci }),
   fetchMasters: (theme: string) => send<{ added: number }>("POST", `/api/themes/${theme}/masters/fetch`),
   safetySummary: () => get<SafetySummary>("/api/safety/summary"),
-  safetyPosition: () => get<SafetyItem>("/api/safety/position"),
+  safetyPosition: (shown: Shown) => get<SafetyItem>(`/api/safety/position${skipQuery(shown)}`),
   safetyAnswer: (b: { game_id: string; ply: number; said_unsafe: boolean; reply_uci?: string | null; seconds?: number }) =>
     send<SafetyResult>("POST", "/api/safety/answer", b),
-  scanPosition: () => get<ScanItem>("/api/safety/scan/position"),
+  scanPosition: (shown: Shown) => get<ScanItem>(`/api/safety/scan/position${skipQuery(shown)}`),
   scanAnswer: (b: { game_id: string; ply: number; picked: string[]; seconds?: number }) =>
     send<ScanResult>("POST", "/api/safety/scan/answer", b),
   masterGame: (id: string) => get<MasterGame>(`/api/masters/${id}`),

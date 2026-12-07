@@ -8,9 +8,12 @@ Blunder check ("Is my move safe?")
 
 Scan ("Anything hanging?")
   A position on a short timer: click every piece (not pawns), mine or the opponent's, that is hanging: attacked
-  and undefended, or attacked by a cheaper piece. Most positions have one to three; some have none.
+  and undefended, or attacked by a cheaper piece. Most positions have one to three; some have none. Positions with
+  hardly any pieces left are passed over: there's nothing to scan.
 
-Misses come back the next day; positions answered right rest for REST_DAYS.
+Misses come back the next day; positions answered right rest for REST_DAYS. The page fetches the next position while I'm
+still answering this one, so it says which it has shown (`skip`): the answer isn't recorded yet, and a due miss would
+be served twice.
 """
 from __future__ import annotations
 
@@ -57,6 +60,8 @@ SAFE_SHARE = 0.5            # share of blunder-check positions where my move was
 SAFE_MAX_LOSS = 4.0         # win% a "safe" move may cost at most
 SCAN_EMPTY_SHARE = 0.2      # scan positions with nothing hanging
 SCAN_SECONDS = 12
+SCAN_MIN_PIECES = 4         # pieces (not pawns or kings) on the board, with at least one on each side
+SCAN_APART = 10             # plies between two scan positions of one game in a session (closer looks like a repeat)
 DAILY_SAFETY = 10           # the day's plan: blunder-check positions ...
 DAILY_SCAN = 8              # ... and scan positions
 NAME = drills.NAME
@@ -138,9 +143,10 @@ def _safe_ok(con, row, ev_before, ev_after) -> bool:
                if p.color == me and p.piece_type != chess.KING)
 
 
-def safety_position(con) -> dict | None:
+def safety_position(con, skip: set[tuple[str, int]] = frozenset()) -> dict | None:
+    """The next position; `skip`: those already shown this session (see the module docstring)."""
     unsafe = unsafe_keys(con)
-    status = _status(con, "safety_attempts")
+    status = _status(con, "safety_attempts") | {k: "rest" for k in skip}
     want_unsafe = random.random() >= SAFE_SHARE
     if want_unsafe:
         for gid, ply in _pick(list(unsafe), status):
@@ -162,7 +168,7 @@ def safety_position(con) -> dict | None:
             return _safety_item(con, *k)
     for gid, ply in _pick(list(unsafe), status):   # nothing sound found: fall back to a mistake
         return _safety_item(con, gid, ply)
-    return None
+    return safety_position(con) if skip else None   # everything has been shown: a repeat beats nothing
 
 
 def _safety_item(con, gid: str, ply: int) -> dict:
@@ -245,8 +251,15 @@ def hanging_pieces(b: chess.Board) -> list[chess.Square]:
     return [s for s in drills.hanging(b) if b.piece_type_at(s) != chess.PAWN]
 
 
-def scan_position(con) -> dict | None:
-    status = _status(con, "scan_attempts")
+def _enough_pieces(b: chess.Board) -> bool:
+    kings, pawns = b.kings, b.pawns
+    n = [chess.popcount(b.occupied_co[c] & ~kings & ~pawns) for c in chess.COLORS]
+    return sum(n) >= SCAN_MIN_PIECES and min(n) > 0
+
+
+def scan_position(con, skip: set[tuple[str, int]] = frozenset()) -> dict | None:
+    """The next position; `skip`: those already shown this session (see the module docstring)."""
+    status = _status(con, "scan_attempts") | {k: "rest" for k in skip}
     want_empty = random.random() < SCAN_EMPTY_SHARE
     due = [k for k, s in status.items() if s == "due"]
     random.shuffle(due)
@@ -257,10 +270,10 @@ def scan_position(con) -> dict | None:
         if row is None:
             continue
         k = (row["game_id"], row["ply"])
-        if status.get(k) == "rest":
+        if status.get(k) == "rest" or any(g == k[0] and abs(p - k[1]) < SCAN_APART for g, p in skip):
             continue
         b = chess.Board(row["fen_before"])
-        if b.is_check():
+        if b.is_check() or not _enough_pieces(b):
             continue
         prev = _move_row(con, row["game_id"], row["ply"] - 1)
         if prev is not None and chess.Board(prev["fen_before"]).is_capture(chess.Move.from_uci(prev["uci"])):
@@ -269,7 +282,9 @@ def scan_position(con) -> dict | None:
         if i < len(due[:3]) or (n == 0) == want_empty and n <= 3:
             return _scan_item(con, row)
         fallback = fallback or row
-    return _scan_item(con, fallback) if fallback else None
+    if fallback:
+        return _scan_item(con, fallback)
+    return scan_position(con) if skip else None     # everything has been shown: a repeat beats nothing
 
 
 def _scan_item(con, row) -> dict:

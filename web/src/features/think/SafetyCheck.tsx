@@ -30,17 +30,19 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
   const [today, setToday] = useState<{ done: number; goal: number } | null>(null);
   const [analysing, setAnalysing] = useState(false);
   const started = useRef(Date.now());
+  const shown = useRef<{ game_id: string; ply: number }[]>([]);
   const flash = useResultFlash(res ? res.correct : null, res);
 
   const load = useCallback(async () => {
     setPhase("ask"); setRes(null); setStep(0); setError(null); setAnalysing(false);
     try {
-      const p = next ?? api.safetyPosition();
+      const p = next ?? api.safetyPosition(shown.current);
       setItem(null);
       const it = await p;
       setItem(it);
       started.current = Date.now();
-      setNext(api.safetyPosition());       // fetch the following one while this is being answered
+      shown.current = [...shown.current, { game_id: it.game_id, ply: it.ply }].slice(-60);
+      setNext(api.safetyPosition(shown.current));       // fetch the following one while this is being answered
     } catch {
       setError("No positions available yet: sync and analyse some games first.");
     }

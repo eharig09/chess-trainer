@@ -928,6 +928,37 @@ def test_scan_counts_pieces_not_pawns(tmp_path):
     assert sorted(chess.square_name(s) for s in safety.hanging_pieces(b)) == ["d3", "e5"]
 
 
+def test_drill_positions_dont_repeat_in_a_session(tmp_path, monkeypatch):
+    from analysis import safety
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    full = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1"
+    pawns = "4k3/pppp4/8/8/8/8/4PPPP/4K3 w - - 0 1"
+    con.execute("INSERT INTO games (id, date, my_color) VALUES ('a', '2026.01.01', 'white')")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(moves)")}
+    for ply, fen in ((20, full), (22, full), (40, full), (60, pawns), (61, pawns)):
+        row = {"game_id": "a", "ply": ply, "fen_before": fen, "uci": "e2e3", "san": "e3", "is_mine": 1,
+               "epd_before": f"b{ply}", "epd_after": f"a{ply}", "color": "white"}
+        row = {k: v for k, v in row.items() if k in cols}
+        con.execute(f"INSERT INTO moves ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+    # a miss from yesterday, and one in a pawn ending
+    for ply in (20, 60):
+        con.execute("""INSERT INTO scan_attempts (game_id, ply, hanging, picked, missed_mine, missed_theirs, extra, correct, ts)
+                       VALUES ('a', ?, '[]', '[]', 0, 0, 1, 0, datetime('now', '-2 days'))""", (ply,))
+    con.commit()
+    for _ in range(20):
+        assert safety.scan_position(con)["ply"] == 20                      # the due miss first, never the pawn ending
+        # the next one is fetched before the first is answered: not the same again, nor two plies later
+        assert safety.scan_position(con, {("a", 20)})["ply"] == 40
+    assert safety.scan_position(con, {("a", 20), ("a", 40)})["ply"] == 20  # all shown: start over
+
+    # the blunder check: two misses due, never the one already on the board
+    monkeypatch.setattr(safety, "unsafe_keys", lambda con: {("a", 20): {}, ("a", 40): {}})
+    monkeypatch.setattr(safety, "_safety_item", lambda con, gid, ply: {"ply": ply})
+    for _ in range(20):
+        assert safety.safety_position(con, {("a", 20)})["ply"] == 40
+
+
 def test_master_notes_mark_a_slip_and_the_better_move(tmp_path):
     import json
     from analysis import master_notes as mn

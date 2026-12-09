@@ -1559,3 +1559,41 @@ def test_scan_marks_loose_and_hanging_pieces(tmp_path):
     assert (s["n"], s["ok"], s["loose"], s["wrong_kind"]) == (2, 1, 4, 1)
     with pytest.raises(ValueError):
         safety.scan_answer(con, "g", 30, {"d3": "maybe"}, 1.0)
+
+
+def test_opening_book_from_masters_my_games_and_repertoire(tmp_path, monkeypatch):
+    import json
+    from analysis import book, explorer
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    b = chess.Board()
+    for san in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"):
+        b.push_san(san)
+    # Lichess writes castling as king-takes-rook; the book uses the king's square like the rest of the app
+    masters = {"moves": [{"uci": "e2e3", "san": "Nonsense", "white": 9, "draws": 0, "black": 0},
+                         {"uci": "c2c3", "san": "c3", "white": 50, "draws": 30, "black": 20, "averageRating": 2450},
+                         {"uci": "e1h1", "san": "O-O", "white": 60, "draws": 50, "black": 40, "averageRating": 2400}]}
+    con.execute("INSERT INTO explorer_cache (key, json) VALUES (?, ?)", (f"masters|{b.epd()}", json.dumps(masters)))
+    # my repertoire as White plays 4.d3 here, which no master has played
+    path = "e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 d2d3"
+    con.execute("INSERT INTO repertoire (color, path, san_line, source) VALUES ('white', ?, '', 'manual')", (path,))
+    con.commit()
+    r = book.book(con, b.fen(), "masters", "white", path.split()[:6])
+    assert [(m["uci"], m["san"]) for m in r["moves"]] == [("e1g1", "O-O"), ("c2c3", "c3"), ("d2d3", "d3")]
+    assert r["rep"] == ["d2d3"] and r["moves"][2]["white"] == 0 and r["error"] is None
+    assert book.book(con, b.fen(), "masters", "black")["rep"] == []          # Black's repertoire has nothing here
+    monkeypatch.setattr(explorer, "token", lambda: None)
+    assert "Connect" in book.book(con, chess.Board().fen(), "masters", "white")["error"]   # not cached, no token
+
+    # my games, by position: a win as White and a loss as Black after 4.O-O, from White's and Black's side
+    after = b.copy()
+    after.push_san("O-O")
+    for gid, color, result in (("g1", "white", "win"), ("g2", "black", "loss"), ("g3", "white", "draw")):
+        con.execute("INSERT INTO games (id, date, my_color, result) VALUES (?, '2026-12-01', ?, ?)", (gid, color, result))
+        con.execute("INSERT INTO moves (game_id, ply, san, uci, fen_before, epd_before, epd_after, is_mine) "
+                    "VALUES (?, 7, 'O-O', 'e1g1', ?, ?, ?, 1)", (gid, b.fen(), b.epd(), after.epd()))
+    con.commit()
+    mine = book.book(con, b.fen(), "mine", "white")["moves"]
+    assert mine[0] == {"uci": "e1g1", "san": "O-O", "white": 2, "draws": 1, "black": 0, "rating": None}
+    with pytest.raises(ValueError):
+        book.book(con, b.fen(), "everyone", "white")

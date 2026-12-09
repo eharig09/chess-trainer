@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type RepertoireItem, type Side } from "../../api";
 import { DrawingBar, EnginePanel, MoveAnnotation } from "../../components/Annotate";
+import { BookPanel } from "../../components/BookPanel";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
 import { moveLabel, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
@@ -39,7 +40,8 @@ export function Explorer({ color, path, onNavigate }: Props) {
   const rows = useMoveRows(node, color, repMoves);
   // hovering a move in an engine line shows that line on the board; otherwise the table's arrows
   const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
-  const arrows = engArrows.some((a) => a.kind === "hover") ? engArrows : moveArrows(node, rows, hoverUci);
+  const [bookArrows, setBookArrows] = useState<BoardArrow[]>([]);
+  const arrows = bookArrows.length ? bookArrows : engArrows.some((a) => a.kind === "hover") ? engArrows : moveArrows(node, rows, hoverUci);
   const [practising, setPractising] = useState(false);
   useEffect(() => { setPractising(false); }, [color]);
   const endsOnMine = path.length > 0 && (path.length % 2 === 1) === (color === "white");
@@ -104,6 +106,11 @@ export function Explorer({ color, path, onNavigate }: Props) {
               : <InlineLoading label="Loading…" />}
             <p className="small muted">The engine's three best lines from here, each played on: hover a move to see the line on the
               board, click it to go there.</p>
+          </div>
+        ) },
+        { key: "book", label: "Opening book", content: (
+          <div className="pad">
+            <BookPanel fen={lines.fen} color={color} path={lines.path} onPlay={go} onArrows={setBookArrows} />
           </div>
         ) },
         { key: "notes", label: "Notes", badge: here?.comment || here?.glyph ? "•" : null, content: (

@@ -396,6 +396,12 @@ export interface BookLog {
   today: string; week_start: string; earliest: string; minutes_today: number; minutes_week: number;
   sessions_week: number; target: number | null;
 }
+/** The opening book for a position (analysis/book.py). */
+export type BookSource = "masters" | "club" | "mine";
+export interface BookData {
+  source: BookSource; fen: string; rep: string[]; opening: { eco: string; name: string } | null; error: string | null;
+  moves: { uci: string; san: string; white: number; draws: number; black: number; rating: number | null }[] | null;
+}
 export interface Activity {
   today: string; since: string; streak: number; best_streak: number; active_today: boolean; study_days: number;
   labels: Record<string, string>;
@@ -918,6 +924,11 @@ export const api = {
   planWeekly: (week: number, field: string, value: string) =>
     send<{ ok: boolean }>("POST", "/api/plan/weekly", { week, field, value }),
   books: () => get<BookLog>("/api/books"),
+  book: (fen: string, source: BookSource, color: Side, path: string[] | null) => {
+    const q = new URLSearchParams({ fen, source, color });
+    if (path?.length) q.set("path", path.join(","));
+    return get<BookData>(`/api/book?${q}`);
+  },
   saveBookEntry: async (e: BookEntryIn, id?: number): Promise<BookEntry> => {
     const r = await fetch(id ? `/api/books/${id}` : "/api/books", {
       method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e),

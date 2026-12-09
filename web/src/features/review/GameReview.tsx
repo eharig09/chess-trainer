@@ -4,6 +4,7 @@ import { api, type Glyph, type Mistake, type MoveMark, type ReviewPayload, type 
 import { MaterialBar } from "../../components/MaterialBar";
 import { EvalGraph, type GraphMark } from "../../components/EvalGraph";
 import { DrawingBar, EnginePanel, MoveAnnotation } from "../../components/Annotate";
+import { BookPanel } from "../../components/BookPanel";
 import { MoveTree } from "../../components/MoveTree";
 import { MovesPanel, Workspace } from "../../components/Workspace";
 import { shortDate } from "../../lib/format";
@@ -32,6 +33,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
   const [draft, setDraft] = useState<Partial<ReviewRecord>>({});
   const [toolTab, setToolTab] = useState<string | null>(null);
   const [engArrows, setEngArrows] = useState<BoardArrow[]>([]);
+  const [bookArrows, setBookArrows] = useState<BoardArrow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [lesson, setLesson] = useState("");
   const [engineOn, setEngineOn] = useState(true);   // after the engine is in: hide it for a moment to think
@@ -163,7 +165,7 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
 
       <Workspace
         nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
-        board={fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={engArrows.length ? engArrows : arrows} askPromotion
+        board={fen && <PieceBoard id="review" fen={fen} orientation={g.my_color} arrows={bookArrows.length ? bookArrows : engArrows.length ? engArrows : arrows} askPromotion
           lastMove={lines.path[lines.path.length - 1] ?? null} onMove={(uci) => lines.goTo([...lines.path, uci])}
           shapes={drawings.shapes} onShapesChange={drawings.setShapes} />}
         under={<>
@@ -307,6 +309,11 @@ export function GameReview({ gameId, initialPly = null }: { gameId: string; init
                 up to there; it becomes one of your lines.</p>
             </div>
           ) }] : []),
+          { key: "book", label: "Opening book", content: (
+            <div className="pad">
+              <BookPanel fen={fen} color={g.my_color} path={lines.path} onPlay={(u) => lines.goTo([...lines.path, u])} onArrows={setBookArrows} />
+            </div>
+          ) },
           { key: "rep", label: "Repertoire", content: <RepertoireCard gameId={gameId} onShow={(ply) => setCursor(ply)} /> },
         ]}
       />

@@ -12,6 +12,8 @@ import { RepertoireDrill, type QueueLine } from "./RepertoireDrill";
 import { ChapterList, ChapterPicker, ChapterStudy, ConflictCard, type Done, undoDone } from "./RepertoireChapters";
 import { moveArrows, MoveStatsTable, PositionHeader, repMovesAt, useMoveRows, useOpeningNode } from "./MoveStats";
 import { InlineLoading } from "../../components/Loading";
+import { BookPanel } from "../../components/BookPanel";
+import type { BoardArrow } from "../../components/PieceBoard";
 
 const epd3 = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
 const EXIT_TEXT: Record<string, (g: RepGame) => string> = {
@@ -119,7 +121,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   useEffect(() => {
     if (!arrive || !items) return;
     lines.goTo(arrive.path);
-    setFromGame({ path: arrive.path.join(" "), game: arrive.game });
+    // only a game's position gets the "your game left your lines here" note (a link may just pick the colour)
+    setFromGame(arrive.path.length ? { path: arrive.path.join(" "), game: arrive.game } : null);
     setArrive(null);
     window.history.replaceState(null, "", "#/openings/repertoire");
   }, [arrive, items, lines]);
@@ -148,6 +151,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   // results from here: my games, the engine, club players; my repertoire moves tagged
   const { node: stats } = useOpeningNode(color, path);
   const [hoverUci, setHoverUci] = useState<string | null>(null);
+  const [bookArrows, setBookArrows] = useState<BoardArrow[]>([]);
   useEffect(() => { setHoverUci(null); }, [color, path.join(",")]);
   const repMoves = useMemo(() => repMovesAt(mine, stats?.path ?? []), [mine, stats]);
   const rows = useMoveRows(stats, color, repMoves);
@@ -226,11 +230,13 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
 
   const grouped = Object.keys(fields).map((f) => ({ f, list: here.filter((n) => n.field === f) })).filter((x) => x.list.length);
   const plyLabel = (p: string) => {
-    const parts = p ? p.split(" ") : [];
+    const parts = p.split(" ").filter(Boolean);
     if (!parts.length) return "start";
     const c = new Chess();
     let san = "";
-    for (const u of parts) san = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san;
+    try {
+      for (const u of parts) san = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }).san;
+    } catch { return "this position"; }
     return moveLabel(parts.length, san);
   };
 
@@ -358,7 +364,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
         nav={{ prev: lines.prev ? () => lines.goTo(lines.prev!) : null, next: lines.next ? () => lines.goTo(lines.next!) : null }}
         board={<PieceBoard drawable id={`rep-${color}`} fen={fenNow} orientation={color} askPromotion
           lastMove={path[path.length - 1] ?? null} onMove={(u) => lines.goTo([...path, u])}
-          arrows={fresh ? moveArrows(fresh, rows, hoverUci) : []} />}
+          arrows={bookArrows.length ? bookArrows : fresh ? moveArrows(fresh, rows, hoverUci) : []} />}
         moves={
           <MovesPanel lines={lines} onNav={lines.goTo} allowClear={false}
             head={<span className="small muted">Your lines · <span title="A dot marks a position with notes">• notes</span>
@@ -461,6 +467,11 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           </div>
 
           </div> },
+          { key: "book", label: "Opening book", content: (
+            <div className="pad">
+              <BookPanel fen={fenNow} color={color} path={path} onPlay={(u) => lines.goTo([...path, u])} onArrows={setBookArrows} />
+            </div>
+          ) },
           { key: "gaps", label: "Gaps", badge: gaps?.gaps.filter((g) => g.kind === "hole").length || null, content: <>
           <div className="card">
             <h3>Replies you haven't prepared</h3>

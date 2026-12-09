@@ -68,7 +68,9 @@ export function useMoveRows(node: TreeNode | null, color: Side, repMoves: Set<st
     }
     for (const l of node.engine?.lines ?? []) get(l.uci, l.san).engine = l.win;
     for (const m of node.explorer?.moves ?? []) {
-      const r = get(m.uci, m.san);
+      // Lichess writes castling as king-takes-rook (e1h1); the rest of the app uses the king's square (e1g1)
+      const uci = m.san.startsWith("O-O") ? m.uci.slice(0, 2) + (m.san.startsWith("O-O-O") ? "c" : "g") + m.uci[3] : m.uci;
+      const r = get(uci, m.san);
       const total = m.white + m.draws + m.black;
       const wins = color === "white" ? m.white : m.black;
       r.expGames = total;

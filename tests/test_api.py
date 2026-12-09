@@ -22,6 +22,7 @@ GETS = [
     "/api/studies", "/api/studies/b-caro-kann", "/api/studies/b-slav", "/api/studies/b-london",
     "/api/studies/b-london/repertoire", "/api/studies/b-caro-kann/repertoire?chapter=0",
     "/api/safety/summary", "/api/safety/position", "/api/safety/scan/position", "/api/books",
+    "/api/book?source=mine&color=white&fen=rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR%20b%20KQkq%20-%200%201&path=e2e4",
 ]
 
 
@@ -244,3 +245,11 @@ def test_repertoire_moments_and_gaps_answer_for_both_colours():
         g = client.get(f"/api/repertoire/gaps?color={color}").json()
         assert g["my_games"] >= 0 and all(x["kind"] in ("hole", "line_end") for x in g["gaps"])
     assert client.get("/api/repertoire/gaps?color=red").status_code == 422
+
+
+def test_the_opening_book_answers_with_moves():
+    # (a saved-lines route once caught /api/lines/book and answered null with a 200)
+    start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    d = client.get("/api/book", params={"fen": start, "source": "mine", "color": "white"}).json()
+    assert d["source"] == "mine" and isinstance(d["moves"], list) and d["moves"]
+    assert client.get("/api/book", params={"fen": start, "source": "all", "color": "white"}).status_code == 422

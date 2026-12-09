@@ -121,3 +121,15 @@ def repertoire_delete(item_id: int, con=Depends(db)):
     if not n:
         raise HTTPException(404, "not found")
     return {"deleted": item_id}
+
+
+@router.get("/book")
+def opening_book(fen: str, source: str = "masters", color: str = "white", path: str = "", con=Depends(db)):
+    """The opening book for any position (analysis/book.py): masters, club players or my games, with my repertoire."""
+    from analysis import book
+    if color not in ("white", "black"):
+        raise HTTPException(422, "color is white or black")
+    try:
+        return book.book(con, fen, source, color, path.split(",") if path else None)
+    except ValueError:
+        raise HTTPException(422, "unknown source or position")

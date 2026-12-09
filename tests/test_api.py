@@ -21,7 +21,7 @@ GETS = [
     "/api/teach", "/api/teach/library?kind=puzzle&concept=fork", "/api/history", "/api/squares/stats", "/api/timeuse", "/api/timeuse?speed=rapid", "/api/endgames/conversion", "/api/plan/week/1/suggest", "/api/tactics/warmup",
     "/api/studies", "/api/studies/b-caro-kann", "/api/studies/b-slav", "/api/studies/b-london",
     "/api/studies/b-london/repertoire", "/api/studies/b-caro-kann/repertoire?chapter=0",
-    "/api/safety/summary", "/api/safety/position", "/api/safety/scan/position",
+    "/api/safety/summary", "/api/safety/position", "/api/safety/scan/position", "/api/books",
 ]
 
 
@@ -41,7 +41,8 @@ def test_today_lists_the_steps_in_order():
     review = next(s for s in d["steps"] if s["key"] == "review")
     # the scan warm-up opens the day; a game from the last two days comes next, with what earlier reviews found
     # right after it; otherwise the review comes last
-    assert keys == (["scan", "review", "followups", *middle] if review["fresh"] else ["scan", "followups", *middle, "review"])
+    assert keys == (["scan", "review", "followups", *middle, "book"] if review["fresh"]
+                    else ["scan", "followups", *middle, "review", "book"])
     # every step says what kind of work it is; review and new tactics every day, and a week of seven days
     assert all(s["kind"] in ("review", "new", "play", "plan") for s in d["steps"])
     kinds = {s["key"]: s["kind"] for s in d["steps"]}

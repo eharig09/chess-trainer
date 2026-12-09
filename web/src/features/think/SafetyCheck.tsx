@@ -112,6 +112,17 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
   const g = item.game;
   const pct = (x: number | null | undefined) => (x == null ? "?" : `${Math.round(x)}%`);
 
+  // a safe move I called unsafe: what's wrong with the reply I showed. Its win% is for that reply only, so it's named
+  // only when the reply is clearly worse for them than their best one
+  const notPunished = (r: SafetyResult) => {
+    const { reply, their_best: best, win_after } = r;
+    if (!reply) return "Nothing punishes it.";
+    if (reply.uci === best?.uci) return `${reply.san} is their best reply, but it doesn't punish your move.`;
+    if (reply.my_win_after != null && win_after != null && reply.my_win_after - win_after >= 5)
+      return `${reply.san} would be a mistake by them: ${reply.answer ? `you answer ${reply.answer} and` : "you'd"} have about ${pct(reply.my_win_after)}.`;
+    return `${reply.san} doesn't punish it.`;
+  };
+
   const banner = res && (
     <div className={`banner ${res.correct ? "good" : "bad"}`}>
       <strong>{res.correct ? "✓ " : "✗ "}{res.unsafe ? `${item.move.label} wasn't safe` : `${item.move.label} was safe`}</strong>
@@ -124,19 +135,17 @@ export function SafetyCheck({ onExit }: { onExit: () => void }) {
             {" "}They had <strong>{res.line_text ?? res.line_san?.join(" ")}</strong>
             {res.motifs?.length ? ` (${res.motifs.join(", ").toLowerCase()})` : ""}.
           </span>
-          <span className="small">Your chances: {pct(res.win_before)} before the move, {pct(res.win_after)} after it.
+          <span className="small">Your winning chances if both sides play well: {pct(res.win_before)} before {item.move.label}, {pct(res.win_after)} after.
             {res.better && <> Better was <strong>{res.better.san}</strong>.</>}</span>
           <span className="small muted">In the game: {res.opponent_found ? `they found it (${res.opponent_played})` : `they missed it and played ${res.opponent_played}`}.</span>
         </>
       ) : (
         <>
           <span>
-            {res.said_unsafe
-              ? res.reply ? `${res.reply.san} doesn't punish it: you'd still have about ${pct(res.reply.my_win_after)}.` : "Nothing punishes it."
-              : "Right: nothing punishes it."}
-            {res.their_best && <> Their best reply is {res.their_best.san}.</>}
+            {res.said_unsafe ? notPunished(res) : "Right: nothing punishes it."}
+            {res.their_best && res.reply?.uci !== res.their_best.uci && <> Their best reply is {res.their_best.san}.</>}
           </span>
-          <span className="small">Your chances: {pct(res.win_before)} before, {pct(res.win_after)} after.
+          <span className="small">Your winning chances if both sides play well: {pct(res.win_before)} before {item.move.label}, {pct(res.win_after)} after.
             {" "}Something stays attacked, but it's defended well enough.</span>
         </>
       )}

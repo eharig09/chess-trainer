@@ -36,7 +36,7 @@ export function PlanSettings({ ov, onSaved }: { ov: PlanOverview; onSaved: () =>
   useEffect(() => { api.openingPuzzles().then((r) => { setOpInfo(r); setOp(r.settings); }).catch(() => {}); }, []);
   // weekly targets per phase: what's in use now (0 = off); the plan's numbers are shown beside them
   const phases = Object.keys(ov.phase_targets).sort();
-  const keys = Object.keys(ov.target_labels).filter((k) => phases.some((ph) => k in ov.phase_targets[ph].default) || k in (s.target_overrides ? Object.assign({}, ...Object.values(s.target_overrides)) : {}));
+  const keys = Object.keys(ov.target_labels).filter((k) => k === "book" || phases.some((ph) => k in ov.phase_targets[ph].default) || k in (s.target_overrides ? Object.assign({}, ...Object.values(s.target_overrides)) : {}));
   const initialTargets = () => Object.fromEntries(phases.map((ph) => [ph,
     Object.fromEntries(keys.map((k) => [k, String(ov.phase_targets[ph].current[k] ?? 0)]))])) as Record<string, Record<string, string>>;
   const [targets, setTargets] = useState(initialTargets);

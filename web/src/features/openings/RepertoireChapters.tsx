@@ -73,8 +73,8 @@ function openKey(color: Side) { return `rep-open-chapters-${color}`; }
 export type Done = { text: string; undo?: RepUndo; undoFn?: () => Promise<unknown> };
 export const undoDone = async (d: Done) => { if (d.undoFn) await d.undoFn(); else if (d.undo) await api.repUndo(d.undo); };
 
-/** A position my lines answer differently depending on the move order: choose the move for every order (the
- *  engine's view beside each), or keep both on purpose. */
+/** A position where my lines play more than one move: choose one (for every move order, the engine's view beside
+ *  each), or keep both on purpose. */
 export function ConflictCard({ c, color, onChanged, onShow }: {
   c: RepConflict; color: Side; onChanged: (d: Done) => void; onShow?: (path: string[]) => void;
 }) {
@@ -82,10 +82,10 @@ export function ConflictCard({ c, color, onChanged, onShow }: {
   const wins = c.moves.map((m) => m.win ?? -1);
   const top = Math.max(...wins);
   const run = async (f: () => Promise<Done>) => { setBusy(true); try { onChanged(await f()); } finally { setBusy(false); } };
-  const every = c.orders.length > 2 ? "every order" : "both orders";
+  const every = c.one_order ? "" : c.orders.length > 2 ? " in every order" : " in both orders";
   return (
     <div className="conflict">
-      <p className="small">Same position, different moves:</p>
+      <p className="small">{c.one_order ? "Two of your moves in one position. If one is an old choice, drop it:" : "Same position, different moves:"}</p>
       <ul className="plain">
         {c.orders.map((o) => (
           <li key={o.path.join(" ")}>
@@ -99,12 +99,13 @@ export function ConflictCard({ c, color, onChanged, onShow }: {
       <div className="row wrap">
         {c.moves.map((m, i) => (
           <button key={m.uci} disabled={busy} className={`small-btn${wins[i] === top && top >= 0 ? " primary" : ""}`}
-            title={`The other move's lines after this position are removed; the order that played it gets ${m.label} instead`}
+            title={c.one_order ? "The other move's lines after this position are removed"
+              : `The other move's lines after this position are removed; the order that played it gets ${m.label} instead`}
             onClick={() => run(async () => {
               const r = await api.repResolveConflict(color, c.epd, m.uci);
               return { text: r.text, undo: r.undo };
             })}>
-            Play {m.label} in {every}{m.win != null ? ` · engine ${Math.round(m.win)}%` : ""}</button>
+            {c.one_order ? `Only ${m.label}` : `Play ${m.label}`}{every}{m.win != null ? ` · engine ${Math.round(m.win)}%` : ""}</button>
         ))}
         <button className="link small" disabled={busy} title="Both moves stay; this position isn't flagged again unless its moves change"
           onClick={() => run(async () => {
@@ -207,9 +208,8 @@ export function ChapterList({ color, onStudy, onDrill, onShow, onDrillLine, onFi
       {conflicts.length > 0 && (
         <section className="card rep-conflicts">
           <h3>Same position, different moves</h3>
-          <p className="small muted">Your lines reach {conflicts.length === 1 ? "this position" : "these positions"} by more than one
-            move order and play a different move depending on the order. Choose one move for every order (the line that
-            changes stops there, where it joins your other order), or keep both on purpose.</p>
+          <p className="small muted">Your lines play more than one move here: depending on the move order, or because an older
+            choice was never taken out. Drills ask for all of them. Choose one, or keep both on purpose.</p>
           {conflicts.map((c) => <ConflictCard key={c.epd} c={c} color={color} onShow={onGoTo}
             onChanged={async (d) => { setDone(d); setRenaming(null); await load(); }} />)}
         </section>

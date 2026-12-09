@@ -1,11 +1,12 @@
 import { Chess } from "chess.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type RepertoireItem, type RepMoment, type Side } from "../../api";
+import { api, type RepertoireItem, type RepMoment, type RepUndo, type Side } from "../../api";
 import { AnalysisBoard } from "../../components/AnalysisBoard";
 import { formatLine, PieceBoard, type BoardArrow } from "../../components/PieceBoard";
-import { START_FEN } from "../../lib/lines";
+import { isPrefix, START_FEN } from "../../lib/lines";
 import { useResultFlash } from "../../lib/feedback";
 import { InlineLoading } from "../../components/Loading";
+import { type Edited, LineEdit, lineEdits, ownStart, pathLabel } from "./LineEdit";
 
 const mv = (c: Chess, u: string) => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 const epd3 = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
@@ -55,7 +56,9 @@ type Wrong = { uci: string; expected: string; kind: "slip" | "mine" | "transpose
  *  With `only`, drill that one line of my repertoire (a follow-up from a game review), recorded as usual.
  *  With `random`, drill any of my lines on demand, due or not: a clean run leaves its schedule alone, a slip brings it back tomorrow.
  *  With `queue`, drill those lines (a chapter) one after another, due ones first: a due line is recorded as usual, the
- *  others as practice. `onRequeue` drills the slipped ones again. */
+ *  others as practice. `onRequeue` drills the slipped ones again.
+ *  My lines can be edited on the way: make the move I played my move, cut the line short, remove it, or edit it on the
+ *  analysis board. A line edited before it's finished isn't recorded. */
 export type QueueLine = RepertoireItem & { is_due?: boolean };
 export function RepertoireDrill({ color, onExit, practice, only, random, queue, onRequeue }: {
   color: Side; onExit: () => void; practice?: { path: string[]; name?: string | null }; only?: RepertoireItem; random?: boolean;
@@ -73,11 +76,13 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
   const [mistakes, setMistakes] = useState(0);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [note, setNote] = useState<{ kind: "key" | "order"; text: string } | null>(null);
-  const [result, setResult] = useState<{ ok: boolean; due: string } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; due: string; peeked?: boolean } | null>(null);
   const [empty, setEmpty] = useState(false);
   const [anyLine, setAnyLine] = useState(!!random);   // practice from all my lines, not just the due ones
   const [offLine, setOffLine] = useState<{ at: string[]; uci: string; expected: string }[]>([]);   // my moves off the line
   const [explore, setExplore] = useState<{ at: number } | null>(null);   // the line on an analysis board, opened this many moves in
+  const [edited, setEdited] = useState<{ text: string; undo?: RepUndo; gone: boolean } | null>(null);   // `gone`: the line drilled isn't mine any more
+  const [peeked, setPeeked] = useState(false);        // looked at the line (to edit it) before playing it through
   const flashCls = useResultFlash(result ? result.ok : wrong?.kind === "slip" ? false : null, result ?? wrong);
   const timer = useRef<number | null>(null);
   const lastId = useRef<number | undefined>(undefined);   // the line just drilled: the next one comes from another branch
@@ -92,20 +97,33 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
   const [finished, setFinished] = useState(false);
   const isPractice = (l: RepertoireItem) => anyLine || (!!queue && (l as QueueLine).is_due === false);
 
-  useEffect(() => { api.repertoire(color).then(setItems); api.repMoments(color).then(setMoments).catch(() => {}); }, [color]);
+  const latest = useRef<RepertoireItem[] | null>(null);   // my lines now, after any edits made during the drill
+  const loadItems = async () => {
+    const all = await api.repertoire(color);
+    latest.current = all;
+    setItems(all);
+    return all;
+  };
+  useEffect(() => { loadItems(); api.repMoments(color).then(setMoments).catch(() => {}); }, [color]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = useMemo(() => positionIndex(items), [items]);
 
   const begin = (l: RepertoireItem | null) => { setLine(l); setSeq(l ? l.path.split(" ") : []); };
   const next = useCallback(async () => {
     setPath([]); setMistakes(0); setWrong(null); setResult(null); setNote(null); setOffLine([]); setExplore(null);
+    setEdited(null); setPeeked(false);
     if (practice) {
       begin({ id: -1, color, path: practice.path.join(" "), san_line: sanLine(practice.path), name: practice.name ?? null, source: "current" } as RepertoireItem);
       return;
     }
     if (only) { begin(only); return; }
     if (queue) {
-      if (pos.current >= order.length) { setFinished(true); setLine(null); return; }
-      begin(order[pos.current++]);
+      // a line edited since the drill began comes up as it is now; a removed one doesn't
+      while (pos.current < order.length) {
+        const l = order[pos.current++];
+        const now = latest.current ? latest.current.find((i) => i.id === l.id) : l;
+        if (now) { begin({ ...l, path: now.path, san_line: now.san_line } as QueueLine); return; }
+      }
+      setFinished(true); setLine(null);
       return;
     }
     const r = await api.repDrillNext(color, lastId.current, anyLine, extra);
@@ -122,34 +140,39 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
 
   // the opponent's moves come from the line being drilled
   useEffect(() => {
-    if (!line || done || myTurn || wrong) return;
+    if (!line || done || myTurn || wrong || edited?.gone) return;
     timer.current = window.setTimeout(() => setPath((p) => [...p, seq[p.length]]), 450);
     return () => { if (timer.current) window.clearTimeout(timer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [line, path, myTurn, wrong, done]);
+  }, [line, path, myTurn, wrong, done, edited]);
 
   useEffect(() => {
     if (!line || !done || result) return;
     if (practice) { setResult({ ok: mistakes === 0, due: "" }); return; }
+    if (peeked && mistakes === 0) { setResult({ ok: true, due: "", peeked: true }); return; }
     const ok = mistakes === 0, prac = isPractice(line);
     if (queue) setTally((t) => ok ? { ...t, clean: t.clean + 1 } : { ...t, slipped: [...t.slipped, line] });
     api.repDrillDone(line.id, ok, prac).then((r) => setResult({ ok, due: prac && ok ? "" : r.due ?? "" }));
   }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lines = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
+  const slipped = tally.slipped.flatMap((l) => {      // as they are now: not those removed since
+    const now = items.length ? items.find((i) => i.id === l.id) : l;
+    return now ? [{ ...l, path: now.path, san_line: now.san_line }] : [];
+  });
   if (queue && finished) return (
     <div className="card">
       <h2 style={{ marginTop: 0 }}>{queue.title}</h2>
       <p><strong>{tally.clean} of {lines(order.length)} played from memory.</strong></p>
-      {tally.slipped.length > 0 ? <>
+      {slipped.length > 0 ? <>
         <p className="small muted">Slipped (each comes back for a drill tomorrow):</p>
-        <ul className="plain small">{tally.slipped.map((l) => <li key={l.id}>{formatLine(l.san_line.split(" "))}</li>)}</ul>
+        <ul className="plain small">{slipped.map((l) => <li key={l.id}>{formatLine(l.san_line.split(" "))}</li>)}</ul>
       </> : <p className="small muted">A clean chapter.</p>}
       <div className="row">
-        {tally.slipped.length > 0 && onRequeue &&
-          <button className="primary" onClick={() => onRequeue(tally.slipped.map((l) => ({ ...l, is_due: false })))}>
-            Drill the {lines(tally.slipped.length)} I slipped on again</button>}
-        <button className={tally.slipped.length ? "" : "primary"} onClick={onExit}>Back to the chapters</button>
+        {slipped.length > 0 && onRequeue &&
+          <button className="primary" onClick={() => onRequeue(slipped.map((l) => ({ ...l, is_due: false })))}>
+            Drill the {lines(slipped.length)} I slipped on again</button>}
+        <button className={slipped.length ? "" : "primary"} onClick={onExit}>Back to the chapters</button>
       </div>
     </div>
   );
@@ -176,7 +199,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
   const here = lineMoments.find((m) => epd3(m.epd + " 0 1") === epd3(fen));
 
   const play = (uci: string) => {
-    if (!myTurn || done || wrong) return;
+    if (!myTurn || done || wrong || edited?.gone) return;
     const k = path.length;
     const expected = seq[k];
     const offTheLine = (w: Wrong) => { setWrong(w); setOffLine([...offLine, { at: path, uci, expected }]); };
@@ -208,6 +231,38 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
         : here?.kind === "key" ? here.why ?? undefined : undefined });
   };
 
+  // ---- editing my lines during the drill
+  const editable = !practice;
+  const isGone = (all: RepertoireItem[]) => all.find((i) => i.id === line.id)?.path !== line.path;
+  const afterEdit = async (e: Edited) => {
+    const all = await loadItems();
+    setEdited({ text: e.text, undo: e.undo, gone: isGone(all) });
+  };
+  const undoEdit = async () => {
+    if (!edited?.undo) return;
+    await api.repUndo(edited.undo);
+    const gone = isGone(await loadItems());
+    setEdited(gone ? { text: "Undone.", gone } : null);
+  };
+  const openExplore = (at: number) => {
+    if (!done && !wrong && mistakes === 0) setPeeked(true);       // the line is on show from here
+    setExplore({ at });
+  };
+  const wrongPath = wrong ? [...path, wrong.uci] : [];
+  const oldPath = wrong ? [...path, wrong.expected] : [];
+  const through = (p: string[]) => items.filter((i) => isPrefix(p, i.path.split(" "))).length;
+  const canChange = editable && !!wrong && through(oldPath) > 0;   // not when another move order has left my lines
+  const keepBoth = async () => {
+    if (!wrong) return;
+    await afterEdit(await lineEdits.add(color, wrongPath, true));
+    if (wrong.kind === "slip") setMistakes(mistakes - 1);          // it's one of my moves now
+    setPath(oldPath); setWrong(null); setNote(null);
+  };
+  const own = ownStart(items, line);
+  const removeLine = async () => { if (own) await afterEdit(await lineEdits.remove(color, own)); };
+  const nextLabel = practice || only ? "Again" : queue && pos.current >= order.length ? "Finish" : "Next line";
+  const undoLink = edited?.undo && <button className="link small" onClick={undoEdit}>Undo</button>;
+
   const arrows: BoardArrow[] = wrong ? [
     { from: wrong.uci.slice(0, 2), to: wrong.uci.slice(2, 4), kind: wrong.kind === "slip" ? "bad" : "info" },
     { from: wrong.expected.slice(0, 2), to: wrong.expected.slice(2, 4), kind: "good" },
@@ -224,7 +279,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
     return (
       <AnalysisBoard id={`rep-${line.id}-${line.path}`} startFen={START_FEN} base={seq} extra={extra} orientation={color}
         startAt={explore.at} startTab="main" mainLabel="Line" onClose={() => setExplore(null)}
-        closeLabel={done ? "← Back to the result" : "← Back to the drill"}
+        closeLabel={edited?.gone ? "← Back" : done ? "← Back to the result" : "← Back to the drill"}
         markClass={(p) => (keyPaths.has(p.join(" ")) ? "key-move" : "")}
         arrowsAt={(at) => keys.filter((m) => keyBefore(m) === at.join(" "))
           .map((m) => ({ from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), kind: "good" as const }))}>
@@ -235,7 +290,8 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
             <>
               <h2 style={{ margin: 0 }}>{line.chapter ?? line.name ?? "Repertoire line"}</h2>
               <p className="small muted">Main line: this line{seq.join(" ") !== line.path ? " in the order you played it (the repertoire's order is beside it)" : ""}
-                {offLine.length ? ", with your moves off it in the tree" : ""}. Drag pieces for either side to try other moves;
+                {offLine.length ? ", with your moves off it in the tree" : ""}. Drag pieces for either side to try other moves
+                {editable ? " (nothing changes in your lines until you press a button below)" : ""};
                 the Engine lines tab shows what the engine thinks of the position.</p>
               {current && (
                 <p className="small drill-note key"><strong>Key move: {moveNo(current.ply, current.san)}!</strong> {current.why}</p>
@@ -261,9 +317,16 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
                   ))}</ul>
                 </div>
               )}
+              {editable && (
+                <div className="rep-edit drill-edit">
+                  <strong className="small">Edit your lines here</strong>
+                  <LineEdit color={color} mine={items} path={at} onEdited={async (e) => { await afterEdit(e); if (e.goTo) goTo(e.goTo); }} />
+                  {edited && <p className="small good-ink">{edited.text} {undoLink}</p>}
+                </div>
+              )}
               <div className="row">
-                {done ? <>
-                  <button className="primary" onClick={next}>{practice || only ? "Again" : queue && pos.current >= order.length ? "Finish" : "Next line"}</button>
+                {done || edited?.gone ? <>
+                  {!(only && edited?.gone) && <button className="primary" onClick={next}>{nextLabel}</button>}
                   <button onClick={onExit}>Done</button>
                 </> : <button className="primary" onClick={() => setExplore(null)}>Back to the drill</button>}
               </div>
@@ -278,7 +341,7 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
     <div className="study">
       <div className={`study-board ${flashCls}`}>
         <PieceBoard drawable id={`drill-${line.id}`} fen={fen} orientation={color} movableColor={color}
-          lastMove={path[path.length - 1] ?? null} arrows={arrows} onMove={myTurn && !done && !wrong ? play : undefined} />
+          lastMove={path[path.length - 1] ?? null} arrows={arrows} onMove={myTurn && !done && !wrong && !edited?.gone ? play : undefined} />
         <p className="small muted">{formatLine(path.length ? sanLine(path).split(" ") : [])}</p>
       </div>
       <aside className="study-side">
@@ -297,6 +360,20 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
           Play your moves from memory; your opponent follows the line. Harmless move orders are accepted.</p>
         {!practice && !lineMoments.length && moments.pending > 0 &&
           <p className="small muted">The engine is still checking your lines, so other move orders in this one aren't recognised yet.</p>}
+        {edited?.gone && (
+          <div className="banner good">
+            <strong>Your repertoire is changed</strong>
+            <span>{edited.text} {undoLink}</span>
+            {!result && <span className="small">This run isn't recorded. Any new line is due for a drill.</span>}
+            <div className="row">
+              {!only && <button className="primary" onClick={next} autoFocus>{nextLabel}</button>}
+              <button onClick={() => setExplore({ at: path.length })}>Edit more on the board</button>
+              <button onClick={onExit}>Done</button>
+            </div>
+          </div>
+        )}
+        {!edited?.gone && <>
+        {edited && <p className="small good-ink">{edited.text} {undoLink}</p>}
         {!done && !wrong && <p className="prompt">{myTurn ? "Your move." : "Opponent is moving…"}</p>}
         {note && !wrong && (
           <p className={`small drill-note ${note.kind}`}>
@@ -312,15 +389,31 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
             <span>This line plays <strong>{sanOf(wrong.expected)}</strong> (green){wrong.kind !== "slip" ? ", so the drill continues with that. Not counted as a slip." : "."}</span>
             <div className="row">
               <button className="primary" onClick={() => { setPath([...path, wrong.expected]); setWrong(null); setNote(null); }}>Continue</button>
-              <button onClick={() => setExplore({ at: path.length })}>Explore the line</button>
+              <button onClick={() => openExplore(path.length)}>{editable ? "Explore or edit" : "Explore the line"}</button>
             </div>
+            {editable && (
+              <div className="drill-change">
+                <span className="small muted">Is the line wrong, or out of date?</span>
+                <div className="row wrap">
+                  {canChange && <button className="small-btn" onClick={async () => afterEdit(await lineEdits.replace(color, oldPath, wrongPath))}
+                    title={`${lines(through(oldPath))} through ${pathLabel(oldPath)} removed; you can undo it`}>
+                    Make {sanOf(wrong.uci)} my move here{through(oldPath) > 1 ? ` (drops ${lines(through(oldPath))})` : ""}</button>}
+                  {canChange && wrong.kind !== "mine" && <button className="small-btn" onClick={keepBoth}
+                    title={`${pathLabel(oldPath)} stays; ${pathLabel(wrongPath)} becomes another line of yours`}>Keep both</button>}
+                  {path.length > 2 && through(path) > 0 && <button className="small-btn" onClick={async () => afterEdit(await lineEdits.remove(color, path))}
+                    title={`Drops ${pathLabel(path)} and what follows from ${lines(through(path))}; you can undo it`}>
+                    End the line before {pathLabel(path)}{through(path) > 1 ? ` (${lines(through(path))})` : ""}</button>}
+                </div>
+              </div>
+            )}
           </div>
         )}
         {done && result && (
           <div className={`banner ${result.ok ? "good" : "bad"}`}>
-            <strong>{result.ok ? "✓ Line played from memory" : `Line finished with ${mistakes} slip${mistakes === 1 ? "" : "s"}`}</strong>
+            <strong>{result.peeked ? "✓ Line played, after a look at it" : result.ok ? "✓ Line played from memory" : `Line finished with ${mistakes} slip${mistakes === 1 ? "" : "s"}`}</strong>
             {result.due && <span className="small">Next drill of this line: {result.due}.</span>}
-            {isPractice(line) && result.ok && <span className="small">Practice only: its schedule is unchanged.</span>}
+            {result.peeked && <span className="small">So this run isn't recorded.</span>}
+            {isPractice(line) && result.ok && !result.peeked && <span className="small">Practice only: its schedule is unchanged.</span>}
             {keys.length > 0 && (
               <div className="small">
                 <strong>Key moves in this line</strong>
@@ -330,12 +423,21 @@ export function RepertoireDrill({ color, onExit, practice, only, random, queue, 
               </div>
             )}
             <div className="row">
-              <button className="primary" onClick={next} autoFocus>{practice || only ? "Again" : queue && pos.current >= order.length ? "Finish" : "Next line"}</button>
-              <button onClick={() => setExplore({ at: offLine[0]?.at.length ?? 0 })}>Explore the line</button>
+              <button className="primary" onClick={next} autoFocus>{nextLabel}</button>
+              <button onClick={() => openExplore(offLine[0]?.at.length ?? 0)}>{editable ? "Explore or edit" : "Explore the line"}</button>
               <button onClick={onExit}>Done</button>
             </div>
           </div>
         )}
+        {editable && (
+          <p className="small drill-tools">
+            <button className="link small" onClick={() => openExplore(path.length)}
+              title={done || wrong ? undefined : "Shows the line, so this run won't be recorded"}>Edit this line</button>
+            {own && <button className="link small" onClick={removeLine}
+              title="Takes this line out of your repertoire (moves it shares with other lines stay); you can undo it">Remove this line</button>}
+          </p>
+        )}
+        </>}
       </aside>
     </div>
   );

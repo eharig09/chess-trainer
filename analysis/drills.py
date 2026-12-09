@@ -253,8 +253,9 @@ def grade_worksheet(con, fen: str, candidates: str, line: str, defence: str, eva
 
 
 def week_calc_sessions(con, a: str, b: str) -> int:
-    """Calculation sessions in [a, b] that count toward the plan's weekly target."""
-    return con.execute(
+    """Calculation sessions in [a, b] that count toward the plan's weekly target (a day of book calculation is one)."""
+    from analysis import books
+    return len(books.calc_days(con, a, b)) + con.execute(
         """SELECT COUNT(*) FROM drill_sessions WHERE kind='calc' AND substr(started_at,1,10) BETWEEN ? AND ?
            AND (seconds >= ? OR attempted >= ?)""",
         (a, b, CALC_SESSION_MIN_SECONDS, CALC_SESSION_MIN_WORKSHEETS)).fetchone()[0]

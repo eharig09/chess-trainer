@@ -5,6 +5,7 @@ fields, each with where it came from, so the review takes two minutes instead of
   endgame topic      studies, quizzes and winning-position drills attempted this week
   opening/positional themes practised, repertoire drills and notes
   annotated game     master and history games finished (guess-the-move)
+                     (books I logged for any of these are named too)
   teaching           lessons built or taught
   most common error  the most frequent error-journal category (this week, else the last four weeks)
   focus next week    targets missed this week, the common error, rushed critical moments and time losses
@@ -14,7 +15,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, timedelta
 
-from analysis import plan
+from analysis import books, plan
 from analysis.endgame_books import STUDIES
 from analysis.endgame_drills import FAMILIES
 from analysis.themes import THEMES
@@ -57,9 +58,9 @@ def suggestions(con, week: int) -> dict:
     prog = plan.week_progress(con, start, week)
     out: dict[str, dict] = {}
 
-    eg = _studies_this_week(con, a, b)
+    eg = books.topics(con, ("endgame",), a, b) + _studies_this_week(con, a, b)
     if eg:
-        out["endgame_topic"] = {"value": "; ".join(eg[:4]), "why": "endgame studies and quizzes you practised this week"}
+        out["endgame_topic"] = {"value": "; ".join(eg[:4]), "why": "endgame work you did this week"}
 
     parts = []
     themes = Counter(r[0] for r in con.execute(
@@ -73,12 +74,14 @@ def suggestions(con, week: int) -> dict:
         parts.append(f"repertoire drill ({drills} lines)")
     if notes:
         parts.append(f"{notes} repertoire note{'s' if notes != 1 else ''}")
+    parts += books.topics(con, ("opening", "strategy"), a, b)
     if parts:
-        out["opening_topic"] = {"value": "; ".join(parts), "why": "themes practised and repertoire work this week"}
+        out["opening_topic"] = {"value": "; ".join(parts), "why": "themes, repertoire work and books this week"}
 
     games = [f"{r['white']} – {r['black']}{', ' + str(r['year']) if r['year'] else ''}" for r in con.execute(
         f"""SELECT DISTINCT g.white, g.black, g.year FROM master_attempts m JOIN master_games g ON g.id = m.game_id
             WHERE m.finished = 1 AND {LOCAL.format(col='m.ts')}""", (a, b))]
+    games = books.topics(con, ("games",), a, b) + games
     if games:
         out["annotated_game"] = {"value": "; ".join(games[:3]), "why": "master and history games you finished this week"}
 

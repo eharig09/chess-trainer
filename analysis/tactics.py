@@ -334,15 +334,16 @@ def credit(seconds: float, attempted: int) -> int:
     """The slow session a day's slow work earns (0 or 1): it adds up across the day's sittings, and 15 minutes or ten
     puzzles of it is the day's session. A day counts once, however long it runs (decided 2026-12-01: the weekly
     target is days of slow tactics, so one long day can't fill the week). `seconds` includes the day's Lichess
-    puzzle time; `attempted` counts only the app's slow puzzles."""
+    puzzle time and book tactics; `attempted` counts the app's slow puzzles and the ones from books."""
     return int(seconds >= SESSION_MIN_SECONDS or attempted >= SESSION_MIN_PUZZLES)
 
 
 def day_totals(con, day: str | None = None, slow: bool = True) -> dict:
     """One local day's tactics, either the slow sessions (which count for the plan) or everything else (puzzle
     practice: due reviews, missed and allowed shots, motifs, a game's tactics), added up across sittings.
-    The slow side also carries the day's Lichess puzzles (`lichess`), whose time counts toward the credit."""
-    from analysis import lichess_puzzles
+    The slow side also carries the day's Lichess puzzles (`lichess`), whose time counts toward the credit, and the
+    tactics I logged from books (`book`), whose time and puzzles both do."""
+    from analysis import books, lichess_puzzles
     r = con.execute(
         f"""SELECT COUNT(*), COALESCE(SUM(seconds), 0), COALESCE(SUM(attempted), 0), COALESCE(SUM(solved), 0)
             FROM puzzle_sessions WHERE attempted > 0 AND mode {'=' if slow else '!='} 'slow'
@@ -351,18 +352,21 @@ def day_totals(con, day: str | None = None, slow: bool = True) -> dict:
     if slow:
         li = lichess_puzzles.day_totals(con, day)
         out["lichess"] = li
-        out["credit"] = credit(r[1] + li["seconds"], r[2])
+        d = day or con.execute("SELECT date('now', 'localtime')").fetchone()[0]
+        out["book"] = bk = books.tactics_on(con, d)
+        out["credit"] = credit(r[1] + li["seconds"] + bk["seconds"], r[2] + bk["puzzles"])
     return out
 
 
 def recent_days(con, limit: int = 8) -> list[dict]:
-    """The last days with any tactics: the slow work (and the sessions it earned, Lichess puzzles included) beside
-    the puzzle practice."""
-    from analysis import lichess_puzzles
+    """The last days with any tactics: the slow work (and the sessions it earned, Lichess puzzles and book
+    tactics included) beside the puzzle practice."""
+    from analysis import books, lichess_puzzles
     days = {r[0] for r in con.execute(
         """SELECT DISTINCT date(started_at, 'localtime') d FROM puzzle_sessions WHERE attempted > 0
            ORDER BY d DESC LIMIT ?""", (limit,))}
-    days |= {r["day"] for r in lichess_puzzles.timed(con, (date.today() - timedelta(days=60)).isoformat())}
+    since = (date.today() - timedelta(days=60)).isoformat()
+    days |= {r["day"] for r in lichess_puzzles.timed(con, since)} | set(books.tactics_by_day(con, since, "9999"))
     out = []
     for d in sorted(days, reverse=True)[:limit]:
         modes = [r[0] for r in con.execute(
@@ -374,8 +378,8 @@ def recent_days(con, limit: int = 8) -> list[dict]:
 
 def week_sessions(con, a: str, b: str) -> int:
     """Slow tactics sessions earned in [a, b] (local dates) toward the plan's weekly target, Lichess puzzle time
-    included."""
-    from analysis import lichess_puzzles
+    and book tactics included."""
+    from analysis import books, lichess_puzzles
     days: dict[str, list[float]] = {}
     for d, secs, n in con.execute(
             """SELECT date(started_at, 'localtime'), SUM(seconds), SUM(attempted) FROM puzzle_sessions WHERE mode = 'slow'
@@ -383,6 +387,10 @@ def week_sessions(con, a: str, b: str) -> int:
         days[d] = [secs or 0, n or 0]
     for d, secs in lichess_puzzles.seconds_by_day(con, a, b).items():
         days.setdefault(d, [0, 0])[0] += secs
+    for d, bk in books.tactics_by_day(con, a, b).items():
+        x = days.setdefault(d, [0, 0])
+        x[0] += bk["seconds"]
+        x[1] += bk["puzzles"]
     return sum(credit(secs, n) for secs, n in days.values())
 
 

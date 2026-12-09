@@ -67,12 +67,13 @@ export function Think() {
           <a className="button primary" href="#/think/safe">Check my moves</a>
         </div>
         <div className="card mode feature">
-          <h3>Scan: anything hanging?</h3>
-          <p className="small">Eight positions, {12} seconds each: click every piece, yours or theirs, that's hanging. A
-            two-minute warm-up for the "is anything loose?" habit.</p>
+          <h3>Scan: anything loose?</h3>
+          <p className="small">Eight positions, 20 seconds each: mark every piece, yours or theirs, that's loose (one click)
+            or already hanging (two). A three-minute warm-up for the "is anything loose?" habit.</p>
           {sc && sc.n > 0 ? (
-            <p className="small muted">Last {sc.n}: {Math.round((100 * sc.ok) / sc.n)}% clean · missed: {sc.missed_mine} of
-              yours, {sc.missed_theirs} of theirs · wrongly picked: {sc.extra}.</p>
+            <p className="small muted">Last {sc.n}: {Math.round((100 * sc.ok) / sc.n)}% clean · hanging missed: {sc.missed_mine} of
+              yours, {sc.missed_theirs} of theirs{sc.loose ? ` · loose missed: ${sc.missed_loose}` : ""}
+              {sc.wrong_kind ? ` · wrong mark: ${sc.wrong_kind}` : ""} · marked but defended: {sc.extra}.</p>
           ) : <p className="small muted">One round a day is on your plan.</p>}
           <a className="button primary" href="#/think/scan">Start a scan</a>
         </div>

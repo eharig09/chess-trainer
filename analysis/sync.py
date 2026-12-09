@@ -22,7 +22,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 from analysis import engine, explorer, lichess_puzzles
-from analysis.common import RAW_DIR, connect, speed_of
+from analysis.common import GAME_ORDER, GAME_ORDER_DESC, RAW_DIR, connect, local_day, speed_of
 from analysis.ingest import import_pgn
 from analysis.names import label_games
 
@@ -34,14 +34,14 @@ def wanted(h, plan_start: str) -> bool:
     speed = speed_of(*(int(x) for x in tc.split("+")))
     if speed in ("blitz", "rapid", "classical"):
         return True
-    return speed == "bullet" and h.get("UTCDate", "").replace(".", "-") >= plan_start
+    return speed == "bullet" and local_day(h.get("UTCDate", "").replace(".", "-"), h.get("UTCTime")) >= plan_start
 
 
 def _since_ms(con) -> int | None:
-    row = con.execute("SELECT date, utc_time FROM games ORDER BY date DESC, utc_time DESC LIMIT 1").fetchone()
+    row = con.execute(f"SELECT COALESCE(utc_date, date) d, utc_time FROM games ORDER BY {GAME_ORDER_DESC} LIMIT 1").fetchone()
     if not row or not row["utc_time"]:
         return None
-    dt = datetime.fromisoformat(f"{row['date']}T{row['utc_time']}+00:00")
+    dt = datetime.fromisoformat(f"{row['d']}T{row['utc_time']}+00:00")
     return int(dt.timestamp() * 1000) + 1000
 
 
@@ -87,7 +87,7 @@ def sync(con, start_engine: bool = True, full: bool = False) -> dict:
     started = engine.start_job() if ((added or behind) and start_engine) else False
     games = [dict(r) for r in con.execute(
         f"SELECT id, date, speed, time_control, my_color, opponent, result, my_elo, my_rating_diff FROM games "
-        f"WHERE id IN ({','.join('?' * len(new_ids))}) ORDER BY date, utc_time", new_ids)] if new_ids else []
+        f"WHERE id IN ({','.join('?' * len(new_ids))}) ORDER BY {GAME_ORDER}", new_ids)] if new_ids else []
     return {"added": added, "error": None, "games": games, "engine_started": started, "full": full,
             "checked": added + skipped, "puzzles": puzzles}
 

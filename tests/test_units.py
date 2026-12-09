@@ -3,6 +3,7 @@ import random
 import sqlite3
 
 import chess
+import pytest
 
 from analysis import activity, backup, endgame_drills, history, teaching
 from analysis.themes import move_notes
@@ -139,7 +140,8 @@ def test_slow_sittings_add_up_across_the_day_and_practice_stays_apart():
     con.executemany("INSERT INTO puzzle_sessions (mode, started_at, seconds, attempted, solved) VALUES (?, datetime('now'), ?, ?, ?)", rows)
     today = con.execute("SELECT date('now', 'localtime')").fetchone()[0]
     assert tactics.day_totals(con) == {"sittings": 3, "seconds": 950, "attempted": 7, "solved": 5, "credit": 1,
-                                       "lichess": {"puzzles": 0, "solved": 0, "seconds": 0, "sittings": 0}}
+                                       "lichess": {"puzzles": 0, "solved": 0, "seconds": 0, "sittings": 0},
+                                       "book": {"seconds": 0, "puzzles": 0}}
     assert tactics.day_totals(con, slow=False)["attempted"] == 22
     assert tactics.week_sessions(con, today, today) == 1
     # a day counts once, however long it runs
@@ -914,6 +916,7 @@ def test_blunder_check_grades_the_punishing_reply(tmp_path):
     assert item["move"]["san"] == "Qh5" and item["fen"].startswith("6k1/8/5n2")
     r = safety.safety_answer(con, "g", 41, True, "f6h5", 4.0)
     assert r["unsafe"] and r["correct"] and r["reply"]["ok"]
+    assert r["reply"]["answer"] == "g3"                               # what I'd play against the reply
     assert r["line_san"] == ["Nxh5"] and r["better"]["san"] == "Qd8+" and r["opponent_found"]
     r = safety.safety_answer(con, "g", 41, False, None, 2.0)          # called it safe: wrong
     assert r["unsafe"] and not r["correct"]
@@ -1323,7 +1326,9 @@ def test_repertoire_conflicts_find_one_position_answered_two_ways_and_resolve_it
     rp.save_line(con, "white", _san_path("d4 g6 Bf4 Nf6 c4 d6 Nc3"))
     rp.save_line(con, "white", _san_path("d4 Nf6 Bf4 g6 e3 Bg7 Nf3"))
     rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 e3 e6 Nf3"))
-    rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 e3 e6 Nd2"))                     # two moves, one order: a choice
+    rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 e3 e6 Nd2"))                     # two moves, one order
+    assert [c["one_order"] for c in rc.find(con, "white", engine=False)] == [False, True]
+    rc.keep_along(con, "white", _san_path("d4 d5 Bf4 Nf6 e3 e6 Nd2"))                    # ... added on purpose
     found = rc.find(con, "white", engine=False)
     assert len(found) == 1
     c = found[0]
@@ -1355,6 +1360,61 @@ def test_repertoire_conflicts_find_one_position_answered_two_ways_and_resolve_it
         rc.resolve(con, "black", c["epd"], "e2e3")
 
 
+def test_old_moves_stay_out_of_the_drill(tmp_path):
+    from analysis import rep_conflicts as rc
+    from analysis import repertoire as rp
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    paths = lambda: sorted(r[0] for r in con.execute("SELECT san_line FROM repertoire"))
+    # a line a longer one plays in full isn't added again, and one left from before is dropped
+    rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 e3"))
+    r = rp.save_line(con, "white", _san_path("d4 d5 Bf4"))
+    assert paths() == ["d4 d5 Bf4 Nf6 e3"] and r["undo"] == {"drop": [], "rows": [], "drill": []}
+    for p, note in (("d4 d5 Bf4", None), ("d4", "mine")):
+        con.execute("INSERT INTO repertoire (color, path, san_line, source, note) VALUES ('white', ?, ?, 'current', ?)",
+                    (" ".join(_san_path(p)), p, note))
+    con.execute("INSERT INTO repertoire (color, path, san_line, source) VALUES ('black', ?, 'd4 d5', 'current')",
+                (" ".join(_san_path("d4 d5")),))
+    assert rp.drop_covered(con) == ["d4 d5 Bf4"] and paths() == ["d4", "d4 d5", "d4 d5 Bf4 Nf6 e3"]
+    # a move I've changed my mind about: flagged, and choosing the new one drops the old one's lines
+    rp.save_line(con, "white", _san_path("d4 d5 Bf4 Nf6 Nc3"))
+    c, = rc.find(con, "white", engine=False)
+    assert c["one_order"] and {m["label"] for m in c["moves"]} == {"3.e3", "3.Nc3"}
+    r = rc.resolve(con, "white", c["epd"], _san_path("d4 d5 Bf4 Nf6 Nc3")[-1])
+    assert "d4 d5 Bf4 Nf6 Nc3" in paths() and "d4 d5 Bf4 Nf6 e3" not in paths() and "order" not in r["text"]
+
+
+def test_an_opening_fix_doesnt_put_an_earlier_slip_in_the_repertoire(tmp_path):
+    from analysis import rep_fixes as rf
+    from analysis import repertoire as rp
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    con.execute("INSERT INTO games (id, date, my_color, opponent) VALUES ('g', '2026-12-01', 'black', 'x')")
+    sans = "d4 d5 Bf4 Nf6 e3 e6 Nf3 c5 c3 Nc6 Nbd2 Be7 h3 O-O Bd3 b6 O-O Bb7 Qe2 a6"
+    path = _san_path(sans)
+    b = chess.Board()
+    for ply, (u, s) in enumerate(zip(path, sans.split()), 1):
+        fen, epd = b.fen(), b.epd()
+        b.push_uci(u)
+        con.execute("INSERT INTO moves (game_id, ply, san, uci, fen_before, epd_before, epd_after, is_mine) VALUES ('g',?,?,?,?,?,?,?)",
+                    (ply, s, u, fen, epd, b.epd(), int(ply % 2 == 0)))
+    def ev(ply, cp, best):           # the position before this ply
+        b = chess.Board()
+        for u in path[:ply - 1]:
+            b.push_uci(u)
+        con.execute("INSERT INTO evals (epd, cp, best_uci, nodes) VALUES (?,?,?,1)", (b.epd(), cp, b.parse_san(best).uci()))
+    ev(4, 0, "c5"); ev(5, 150, "e3")             # 2...Nf6 "cost" a lot, but that early it's my choice of opening
+    ev(16, 20, "cxd4"); ev(17, 150, "O-O")       # 8...b6: a slip on the way
+    rp.save_line(con, "black", path[:4])
+    con.execute("""INSERT INTO journal (game_id, ply, color, played_san, played_uci, best_san, best_uci, category, fen)
+                   VALUES ('g', 20, 'black', 'a6', ?, 'cxd4', 'c5d4', 'Opening misunderstandings', '')""", (path[19],))
+    f, = rf.fixes(con)
+    assert f["kind"] == "extend" and f["best"] == "8...cxd4" and f["later"] == "10...a6" and f["path"] == [*path[:15], "c5d4"]
+    rf.apply(con, f["journal_id"])
+    f, = rf.fixes(con)
+    assert f["fixed"] and [r[0] for r in con.execute("SELECT path FROM repertoire")] == [" ".join([*path[:15], "c5d4"])]
+
+
 def test_closing_the_app_stops_its_engine_pass_and_the_next_start_resumes_it(tmp_path, monkeypatch):
     import subprocess
     import sys
@@ -1383,3 +1443,119 @@ def test_closing_the_app_stops_its_engine_pass_and_the_next_start_resumes_it(tmp
             assert not engine.stop_job() and other.poll() is None and not engine.RESUME.exists()
         finally:
             other.kill()
+
+
+def test_book_work_counts_for_the_day_and_the_week(tmp_path):
+    from datetime import date, timedelta
+    from analysis import books, plan, schedule, tactics, weekly
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    today = date.today()
+    t = today.isoformat()
+    start = today - timedelta(days=today.weekday())          # week 1 begins this Monday
+    plan.set_setting(con, "start_date", start.isoformat())
+    count = lambda: plan.week_progress(con, start, 1)["counts"]
+    before = count()
+    log = lambda kind, minutes, **kw: books.add(con, {"book": "The Book", "kind": kind, "minutes": minutes, **kw})
+
+    # tactics: ten minutes isn't a session; five more is (the day adds up). Puzzles are the day's new puzzles
+    log("tactics", 10, amount=4)
+    assert count()["tactics"] == before["tactics"] and schedule.new_puzzles(con, t)["total"] == 4
+    log("tactics", 5)
+    assert count()["tactics"] == before["tactics"] + 1 and tactics.day_totals(con)["credit"] == 1
+    assert tactics.recent_days(con)[0]["slow"]["book"] == {"seconds": 900, "puzzles": 4}
+    # endgames: five minutes is one position of the session's three
+    log("endgame", 10, note="ch. 3")
+    assert schedule.endgame_items_by_day(con, t, t) == {t: 2} and count()["endgame"] == 1
+    log("endgame", 5)
+    assert schedule.endgame_items_by_day(con, t, t) == {t: 3} and count()["endgame"] == 1        # a day counts once
+    log("calc", 10)
+    assert count()["calc"] == 0
+    log("calc", 2, amount=3)
+    assert count()["calc"] == 1
+    log("games", 30, amount=2)
+    log("games", 20)
+    assert count()["master_game"] == 3
+    log("opening", 20)
+    assert count()["repertoire"] == 1 and schedule.opening_days(con, t, t) == {t}
+    log("strategy", 20)
+    # every kind together makes one study day, and one book session
+    assert activity.by_day(con)[t] == {"books": 132} and activity.summary(con)["streak"] == 1
+    assert count()["book"] == 1 and "book" not in plan.week_progress(con, start, 1)["targets"]
+    plan.set_setting(con, "target_overrides", {"1": {"book": 3}})
+    assert plan.week_progress(con, start, 1)["targets"]["book"] == 3
+    s = weekly.suggestions(con, 1)["suggestions"]
+    assert s["endgame_topic"]["value"].startswith("The Book (ch. 3)") and s["annotated_game"]["value"] == "The Book"
+
+
+def test_book_entries_are_checked_and_can_be_changed(tmp_path):
+    from datetime import date, timedelta
+    import pytest
+    from analysis import books
+    from analysis.common import connect
+    con = connect(tmp_path / "t.db")
+    today = date.today()
+    ok = {"book": "  My  System ", "kind": "strategy", "minutes": 25, "amount": 9, "note": " p. 40 "}
+    e = books.add(con, ok)
+    # tidied; strategy has nothing to count; the day is today unless said otherwise
+    assert (e["book"], e["amount"], e["note"], e["day"]) == ("My System", None, "p. 40", today.isoformat())
+    assert books.add(con, {**ok, "book": "my system"})["book"] == "My System"                  # the same book
+    for bad in ({"book": " "}, {"kind": "nap"}, {"minutes": 0}, {"minutes": 601}, {"day": "soon"},
+                {"day": (today + timedelta(days=1)).isoformat()}, {"day": (today - timedelta(days=61)).isoformat()},
+                {"kind": "tactics", "amount": -1}):
+        with pytest.raises(ValueError):
+            books.add(con, {**ok, **bad})
+    yesterday = (today - timedelta(days=1)).isoformat()
+    assert books.update(con, e["id"], {**ok, "kind": "tactics", "day": yesterday})["amount"] == 9
+    assert books.tactics_on(con, yesterday) == {"seconds": 1500, "puzzles": 9}
+    assert books.remove(con, e["id"]) and not books.remove(con, e["id"]) and books.update(con, e["id"], ok) is None
+    assert [b["title"] for b in books.overview(con, yesterday, {})["books"]] == ["My System"]
+
+
+def test_games_are_dated_by_my_local_day(tmp_path):
+    # Lichess dates games in UTC: an evening game in the Americas starts on the next UTC day. The plan counts local days
+    from datetime import datetime
+    from analysis import common
+    from analysis.common import connect, local_day
+    local = datetime.fromisoformat("2026-12-09T01:20:19+00:00").astimezone().date().isoformat()
+    assert local_day("2026-12-09", "01:20:19") == local and local_day("2026-12-09", None) == "2026-12-09"
+    con = connect(tmp_path / "t.db")
+    # a game stored the old way (UTC date, no utc_date), as an older copy of the app still running would
+    con.execute("INSERT INTO games (id, date, utc_time, my_color) VALUES ('old', '2026-12-09', '01:20:19', 'white')")
+    con.execute("INSERT INTO games (id, date, utc_time, my_color) VALUES ('otb', '2026-12-05', NULL, 'white')")
+    con.commit()
+    common._migrate(con)
+    rows = {r["id"]: (r["date"], r["utc_date"]) for r in con.execute("SELECT id, date, utc_date FROM games")}
+    assert rows == {"old": (local, "2026-12-09"), "otb": ("2026-12-05", "2026-12-05")}
+    common._migrate(con)                                                    # once only
+    assert con.execute("SELECT date FROM games WHERE id='old'").fetchone()[0] == local
+    from analysis import sync
+    assert sync._since_ms(con) == int(datetime.fromisoformat("2026-12-09T01:20:19+00:00").timestamp() * 1000) + 1000
+
+
+def test_scan_marks_loose_and_hanging_pieces(tmp_path):
+    from analysis import safety
+    from analysis.common import connect
+    # White (me): Bd3 attacked by the e5 knight and undefended (hanging); Rh1 nothing defends or attacks (loose);
+    # Nc3 defended by the b2 pawn (neither). Black: Ne5 attacked by the d4 pawn (hanging), Ra8 loose
+    fen = "r3k3/8/8/4n3/3P4/2NB4/1P6/4K2R w - - 0 1"
+    b = chess.Board(fen)
+    assert sorted(chess.square_name(s) for s in safety.loose_pieces(b)) == ["a8", "h1"]
+    assert sorted(chess.square_name(s) for s in safety.hanging_pieces(b)) == ["d3", "e5"]
+    con = connect(tmp_path / "t.db")
+    con.execute("INSERT INTO games (id, date, my_color, opponent) VALUES ('g', '2026-12-09', 'white', 'x')")
+    con.execute("INSERT INTO moves (game_id, ply, san, uci, fen_before, epd_before, epd_after, is_mine) "
+                "VALUES ('g', 30, 'Kf1', 'e1f1', ?, 'x', 'y', 1)", (fen,))
+    con.commit()
+    r = safety.scan_answer(con, "g", 30, {"d3": "hanging", "e5": "hanging", "h1": "loose", "a8": "loose"}, 9.0)
+    assert r["correct"] and len(r["found"]) == 4 and len(r["details"]) == 2
+    # a hanging piece marked loose is the wrong mark; a defended piece marked is extra; a loose piece left out is missed
+    r = safety.scan_answer(con, "g", 30, {"d3": "loose", "e5": "hanging", "h1": "loose", "c3": "loose"}, 9.0)
+    assert not r["correct"] and (r["wrong"], r["missed"], r["extra"]) == (["d3"], ["a8"], ["c3"])
+    assert {p["square"]: (p["kind"], p["mine"]) for p in r["pieces"]}["a8"] == ("loose", False)
+    row = con.execute("SELECT * FROM scan_attempts ORDER BY id DESC").fetchone()
+    assert (row["missed_mine"], row["missed_theirs"], row["missed_loose"], row["wrong_kind"], row["extra"]) == (0, 0, 1, 1, 1)
+    s = safety.summary(con)["scan"]
+    assert (s["n"], s["ok"], s["loose"], s["wrong_kind"]) == (2, 1, 4, 1)
+    with pytest.raises(ValueError):
+        safety.scan_answer(con, "g", 30, {"d3": "maybe"}, 1.0)

@@ -7,6 +7,7 @@ import { formatLine, moveLabel, PieceBoard } from "../../components/PieceBoard";
 import { isPrefix, nodeAt, START_FEN, type LineNode } from "../../lib/lines";
 import { shortDate } from "../../lib/format";
 import { useLines } from "../../lib/useLines";
+import { LineEdit } from "./LineEdit";
 import { RepertoireDrill, type QueueLine } from "./RepertoireDrill";
 import { ChapterList, ChapterPicker, ChapterStudy, ConflictCard, type Done, undoDone } from "./RepertoireChapters";
 import { moveArrows, MoveStatsTable, PositionHeader, repMovesAt, useMoveRows, useOpeningNode } from "./MoveStats";
@@ -61,7 +62,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
   const [queue, setQueue] = useState<{ title: string; lines: QueueLine[]; key: number } | null>(null);
   const [moments, setMoments] = useState<{ lines: Record<string, RepMoment[]>; pending: number } | null>(null);
   const [gaps, setGaps] = useState<{ gaps: RepGap[]; my_games: number; club_missing: number } | null>(null);
-  // positions my lines answer differently depending on the move order (checked whenever my lines change)
+  // positions where my lines play more than one move (checked whenever my lines change)
   const [conflicts, setConflicts] = useState<RepConflict[]>([]);
 
   const loadItems = useCallback(() => api.repertoire().then(setItems).catch(() => setItems([])), []);
@@ -177,38 +178,13 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
     }} />;
   }
 
-  // ---- editing my lines: every change can be undone
-  const isMine = (k: number) => (k % 2 === 0) === (color === "white");     // the move at index k is mine
-  const label = (p: string[]) => plyLabel(p.join(" "));
+  // ---- editing my lines (LineEdit): every change can be undone
   const edited = async (text: string, undo: RepUndo, goTo?: string[]) => {
     setDone({ text, undo }); setFromGame(null);
     await loadItems();
     if (goTo) lines.goTo(goTo);
   };
   const plural = (n: number) => `${n} line${n === 1 ? "" : "s"}`;
-  // off my lines: where the board left them, and my move there if the board changed it
-  const off = inRep ? -1 : path.findIndex((_, k) => !(nodeAt(lines.tree, path.slice(0, k + 1)) as LineNode | null)?.locked);
-  const offAt = off >= 0 ? path.slice(0, off) : path;
-  const offFrom = off > 0 ? (nodeAt(lines.tree, offAt) as LineNode | null) : off === 0 ? lines.tree : null;
-  const myOld = off >= 0 && isMine(off) ? (offFrom?.children ?? []).filter((c) => c.locked).map((c) => [...offAt, c.uci]) : [];
-  const extending = inRep ? undefined : mine.filter((i) => { const q = i.path.split(" "); return q.length < path.length && isPrefix(q, path); })
-    .sort((a, b) => b.path.length - a.path.length)[0];
-  const myHere = inRep && path.length % 2 === (color === "white" ? 0 : 1) ? (node ?? lines.tree).children.filter((c) => c.locked) : [];
-
-  const addLine = async () => {
-    const r = await api.addRepertoire({ color, path, source: "current" });
-    edited(r.extended ? `Extended ${formatLine(r.extended.split(" "))} to ${formatLine(r.san_line.split(" "))}.`
-      : `Added ${formatLine(r.san_line.split(" "))}.`, r.undo);
-  };
-  const replaceMove = async (old: string[]) => {
-    const r = await api.repEdit({ op: "replace", color, path: old, new_path: path });
-    edited(`${label(old)} is now ${label(path.slice(0, old.length))}: ${plural(r.removed.length)} through ${label(old)} removed.`, r.undo);
-  };
-  const removeHere = async () => {
-    const r = await api.repEdit({ op: "remove", color, path });
-    edited(`Removed ${label(path)} and what follows (${plural(r.removed.length)})${r.kept ? `; ${formatLine(r.kept.split(" "))} stays as a line` : ""}.`,
-      r.undo, path.slice(0, -1));
-  };
   const applyFix = async () => {
     if (!fix) return;
     const r = await api.repApplyFix(fix.journal_id, fixChapter);
@@ -311,6 +287,8 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
                 : fix.exit?.kind === "not_covered" ? "Your lines didn't cover this game." : ""}
               <button className="link small fix-close" onClick={closeFix} aria-label="Close">✕</button>
             </p>
+            {fix.later && <p className="small">Your journal entry is about {fix.later}, but {fix.played} a little earlier had already cost you, so
+              the fix starts there (otherwise your repertoire would drill {fix.played}).</p>}
             {fix.lesson && <p className="hint small">Your lesson: {fix.lesson}</p>}
             {fix.kind === "drill" ? (
               <p className="small">
@@ -353,7 +331,7 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
         return (
           <p className="conflict-strip small">
             ⚠ {conflicts.length === 1 ? "One position" : `${conflicts.length} positions`} in your {color} lines
-            {conflicts.length === 1 ? " gets" : " get"} a different move depending on the move order.{" "}
+            {conflicts.length === 1 ? " has" : " have"} more than one of your moves.{" "}
             <button className="link small" onClick={() => { lines.goTo(conflicts[0].orders[0].path); setTab("position"); }}>
               Show {conflicts.length === 1 ? "it" : "the first"}</button>
           </p>
@@ -407,35 +385,13 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
               : <><h2 className="opening-name">{title}</h2>{sub}</>;
           })()}
           <div className="rep-edit">
-            {myHere.length > 0 && (
-              <p className="small muted">Your move here: <strong>{myHere.map((c) => label([...path, c.uci])).join(" or ")}</strong>. To change it,
-                play another move on the board.</p>
-            )}
-            {!inRep && off >= 0 && myOld.length > 0 && (
-              <p className="small">You've left your lines with {label(path.slice(0, off + 1))}, where you play {myOld.map(label).join(" or ")}.
-                {!endsWithMine && " End the line on your own move, then replace your move with this or keep both."}</p>
-            )}
-            {!fixPending && <div className="row wrap">
-              {!inRep && endsWithMine && myOld.map((old) => (
-                <button key={old.join(" ")} className="primary" onClick={() => replaceMove(old)}
-                  title={`Removes the ${plural(mine.filter((i) => isPrefix(old, i.path.split(" "))).length)} through ${label(old)} and adds this one`}>
-                  Replace {label(old)} with {label(path.slice(0, old.length))}</button>
-              ))}
-              {!inRep && endsWithMine && (
-                <button className={myOld.length ? "" : "primary"} onClick={addLine}>
-                  {myOld.length ? "Keep both: add as another line" : extending ? `Extend your line ${formatLine(extending.san_line.split(" "))}` : "Add this line to my repertoire"}</button>
-              )}
-              {!inRep && !endsWithMine && path.length > 0 && !myOld.length && <span className="small muted">End the line on your own move to add it.</span>}
-              {inRep && path.length > 0 && <>
-                <button className="small-btn" onClick={removeHere}
-                  title={`Takes ${label(path)} out of your lines, with the ${plural(throughLines.length)} through it`}>
-                  Remove {label(path)} and what follows</button>
+            <LineEdit color={color} mine={mine} path={path} quiet={fixPending} onEdited={(e) => edited(e.text, e.undo, e.goTo)}>
+              {inRep && path.length > 0 &&
                 <ChapterPicker names={chapterNames} current={hereChapters.length === 1 ? hereChapters[0] : null}
                   label={throughLines.length > 1 ? `Put the ${throughLines.length} lines through here in…` : "Put this line in chapter…"}
-                  onPick={moveHere} />
-              </>}
+                  onPick={moveHere} />}
               <button className="link small" onClick={() => onExplore(color, path)}>Open in explorer</button>
-            </div>}
+            </LineEdit>
             {fixPending && <p className="small muted">Add it with the button above the board: it's then due at once, at the
               front of your drill queue.</p>}
             {done && <p className="small good-ink">{done.text}{" "}{(done.undo || done.undoFn) && <button className="link small" onClick={undoEdit}>Undo</button>}</p>}

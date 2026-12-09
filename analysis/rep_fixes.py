@@ -5,7 +5,9 @@ few moves after the game left my lines (my line ended, or the opponent played so
 
   extend    the mistake came outside my lines: add the game's moves up to it with the engine's move instead, as a
             line in the chapter it belongs to (a shorter line of mine that it continues grows in place). When the game
-            reached my lines by another move order, the line takes my order up to where the game left them
+            reached my lines by another move order, the line takes my order up to where the game left them.
+            If one of my moves on the way was already a slip (SLIP or more), the fix starts there instead, with the
+            engine's move: otherwise the slip itself would become a repertoire move to drill
   replace   my own repertoire move was the mistake: replace it with the engine's move
   drill     I had left my lines in that game, with a move my repertoire doesn't play, before the mistake or with it:
             the fix is knowing the line, so drill it (adding the later position would put my wrong move into the
@@ -25,6 +27,8 @@ import chess
 from analysis import repertoire as rp
 
 CATEGORY = "Opening misunderstandings"
+SLIP = 5.0        # win% one of my moves before the mistake may cost and still go into my repertoire
+SLIP_FROM = 13    # ... from this ply (move 7): before it, a move the engine likes less is my choice of opening
 
 
 def _game_path(con, game_id: str, upto: int) -> list[str]:
@@ -51,13 +55,44 @@ def _label(ply: int, san: str | None) -> str | None:
     return rp.label(ply, san) if san else None
 
 
+def _earlier_slip(con, game_id: str, ply: int) -> dict | None:
+    """My first move in the game, from SLIP_FROM and before `ply`, that already cost SLIP or more (by the engine's cached view)."""
+    from analysis.common import win_pct
+    for m in con.execute("""SELECT m.ply, m.uci, m.san, m.fen_before, a.cp acp, a.mate amate, a.best_uci, b.cp bcp, b.mate bmate
+                            FROM moves m JOIN evals a ON a.epd = m.epd_before JOIN evals b ON b.epd = m.epd_after
+                            WHERE m.game_id = ? AND m.ply BETWEEN ? AND ? AND m.is_mine = 1 ORDER BY m.ply""", (game_id, SLIP_FROM, ply - 1)):
+        if not m["best_uci"] or m["best_uci"] == m["uci"] or None in (
+                m["acp"] if m["amate"] is None else 0, m["bcp"] if m["bmate"] is None else 0):
+            continue
+        board = chess.Board(m["fen_before"])
+        loss = win_pct(m["acp"], m["amate"]) - win_pct(m["bcp"], m["bmate"])
+        if (loss if board.turn == chess.WHITE else -loss) >= SLIP:
+            return {"ply": m["ply"], "played_uci": m["uci"], "played_san": m["san"], "best_uci": m["best_uci"],
+                    "best_san": board.san(chess.Move.from_uci(m["best_uci"])),
+                    "loss": round(loss if board.turn == chess.WHITE else -loss, 1)}
+    return None
+
+
 def fix_for(con, j: dict, indexes: dict | None = None) -> dict | None:
     """The repertoire fix for one journal entry (a row of `journal` joined to its game's date and opponent), or None
-    when there's nothing to fix (no engine move, or not an opening entry)."""
+    when there's nothing to fix (no engine move, or not an opening entry). `later`: the entry's own move, when the fix
+    starts at an earlier slip of mine."""
     if j.get("category") != CATEGORY or not j.get("best_uci"):
         return None
-    color, ply = j["color"], j["ply"]
     indexes = indexes if indexes is not None else {}
+    out = _fix_at(con, j, indexes)
+    slip = _earlier_slip(con, j["game_id"], j["ply"])
+    if slip:
+        early = _fix_at(con, {**j, **slip}, indexes)
+        # (once the slip is fixed, the game leaves my lines there: that's still this fix, done)
+        if early["kind"] != "drill" and (early["fixed"] or out["kind"] != "drill"):
+            return {**early, "later": out["played"]}
+    return out
+
+
+def _fix_at(con, j: dict, indexes: dict) -> dict:
+    """The fix for the move the entry is about (or an earlier slip put in its place)."""
+    color, ply = j["color"], j["ply"]
     if color not in indexes:
         indexes[color] = rp.rep_index(con, color)
     pos = indexes[color]["pos"]
@@ -72,6 +107,7 @@ def fix_for(con, j: dict, indexes: dict | None = None) -> dict | None:
         "journal_id": j["id"], "game_id": j["game_id"], "color": color, "ply": ply,
         "date": j.get("date"), "opponent": j.get("opponent"), "lesson": j.get("lesson"), "loss": j.get("loss"),
         "played": _label(ply, j["played_san"]), "best": _label(ply, j["best_san"]), "best_uci": j["best_uci"],
+        "later": None,
         "path": path, "fixed": fixed, "line_id": None, "chapter": None, "exit": None, "old": None,
     }
     if here and j["played_uci"] in here["moves"]:

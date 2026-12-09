@@ -196,12 +196,15 @@ def drill_result(con, rep_id: int, ok: bool, practice: bool = False) -> dict:
 
 
 def week_repertoire(con, a: str, b: str) -> int:
-    """Days in [a, b] with repertoire work (a note added or a line drilled): the plan's 'repertoire review'."""
-    return con.execute(
-        """SELECT COUNT(DISTINCT d) FROM (
+    """Days in [a, b] with repertoire work (a note added, a line drilled or an opening book): the plan's 'repertoire review'."""
+    from analysis import books
+    days = books.opening_days(con, a, b)
+    days |= {r[0] for r in con.execute(
+        """SELECT DISTINCT d FROM (
                SELECT substr(created_at,1,10) d FROM repertoire_notes
                UNION ALL SELECT substr(ts,1,10) FROM repertoire_activity)
-           WHERE d BETWEEN ? AND ?""", (a, b)).fetchone()[0]
+           WHERE d BETWEEN ? AND ?""", (a, b))}
+    return len(days)
 
 
 # ------------------------------------------------------------------------------------------------------ editing
@@ -259,7 +262,7 @@ def save_line(con, color: str, path: list[str], name: str | None = None, source:
               note: str | None = None, commit: bool = True, chapter: str | None = None) -> dict:
     """Add a line ending on my move. A shorter line of mine that this one continues grows in place (it keeps its drill
     record and chapter, and comes up for a drill today, for the new moves); the same line again only updates its name
-    and note. A new line goes in `chapter`, or the chapter of the lines it's grouped with (analysis.rep_chapters)."""
+    and note; one that a longer line of mine already plays changes nothing (it would be drilled twice). A new line goes in `chapter`, or the chapter of the lines it's grouped with (analysis.rep_chapters)."""
     if not ends_on_mine(color, path):
         raise ValueError("the line must end with your own move")
     sans = san_line(path)
@@ -270,6 +273,9 @@ def save_line(con, color: str, path: list[str], name: str | None = None, source:
                     (name, source, note, same["id"]))
         out = {"id": same["id"], "extended": None, "san_line": sans, "name": name or same["name"],
                "undo": {"drop": [same["id"]], "rows": [dict(same)], "drill": _drill_rows(con, [same["id"]])}}
+    elif longer := lines_through(con, color, path):
+        out = {"id": longer[0]["id"], "extended": None, "san_line": sans, "name": longer[0]["name"],
+               "undo": {"drop": [], "rows": [], "drill": []}}
     else:
         shorter = [r for r in lines_through(con, color, []) if p.startswith(r["path"] + " ")]
         if not name:
@@ -294,6 +300,17 @@ def save_line(con, color: str, path: list[str], name: str | None = None, source:
     if commit:
         con.commit()
     return out
+
+
+def drop_covered(con) -> list[str]:
+    """Remove lines that a longer line of mine plays in full (left from when extending a line added a second one), so
+    the drill doesn't ask for the old, shorter version too. Lines with a note of their own stay."""
+    rows = [dict(r) for r in con.execute("SELECT id, color, path, san_line, note FROM repertoire")]
+    old = [r for r in rows if not r["note"] and any(
+        o["color"] == r["color"] and o["path"].startswith(r["path"] + " ") for o in rows)]
+    _delete(con, [r["id"] for r in old])
+    con.commit()
+    return [r["san_line"] for r in old]
 
 
 def remove_through(con, color: str, path: list[str], keep_before: bool = True, commit: bool = True) -> dict:

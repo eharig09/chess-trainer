@@ -14,8 +14,8 @@ from datetime import date, timedelta
 
 import chess
 
-from analysis import schedule
-from analysis.common import SERIOUS_SQL, win_pct
+from analysis import books, schedule
+from analysis.common import GAME_ORDER_DESC, SERIOUS_SQL, win_pct
 from analysis.drills import week_calc_sessions
 from analysis.tactics import week_sessions
 from analysis.themes import week_master_games
@@ -73,7 +73,7 @@ TARGET_LABELS = {
     "serious_games": "Serious games (rapid or slower)", "analyzed": "Serious games analyzed (before engine)",
     "tactics": "Slow tactics sessions", "calc": "Calculation sessions", "endgame": "Endgame sessions",
     "master_game": "Annotated master games", "repertoire": "Repertoire review", "blitz_max": "Blitz sessions (max)",
-    "teaching": "Ten-minute lesson prepared",
+    "teaching": "Ten-minute lesson prepared", "book": "Book sessions (15+ minutes)",     # off until set in Settings
 }
 
 # Weekly framework by weekday (Mon=0). "link" points to the app section that supports the task. Every day also has
@@ -185,7 +185,7 @@ def current_ratings(con, before: str | None = None) -> dict:
         if before:
             sql += " AND date <= ?"
             params.append(before)
-        r = con.execute(sql + " ORDER BY date DESC, utc_time DESC LIMIT 1", params).fetchone()
+        r = con.execute(sql + f" ORDER BY {GAME_ORDER_DESC} LIMIT 1", params).fetchone()
         if r:
             out[speed] = {"rating": r["my_elo"] + (r["my_rating_diff"] or 0), "date": r["date"]}
     return out
@@ -252,7 +252,7 @@ def week_progress(con, start: date, week: int) -> dict:
         f"""SELECT g.id, g.date, g.utc_time, g.speed, g.time_control, g.my_color, g.opponent, g.result, g.termination,
                    g.my_elo, g.my_rating_diff, o.name opening, {SERIOUS_SQL} AS serious
             FROM games g LEFT JOIN game_openings o ON o.game_id = g.id
-            WHERE g.date BETWEEN ? AND ? ORDER BY g.date, g.utc_time""", (a, b))]
+            WHERE g.date BETWEEN ? AND ? ORDER BY COALESCE(g.utc_date, g.date), g.utc_time""", (a, b))]
     ck = checks(con, "")
     statuses = {r[0]: r[1] for r in con.execute(
         "SELECT game_id, status FROM game_reviews WHERE game_id IN (SELECT id FROM games WHERE date BETWEEN ? AND ?)", (a, b))}
@@ -265,7 +265,8 @@ def week_progress(con, start: date, week: int) -> dict:
     manual = lambda item: sum(1 for k, v in ck.items() if k.startswith(f"w{week}-{item}-") and v["done"])
     auto = {"tactics": week_sessions(con, a, b), "endgame": len(endgame_days),   # counted by the app itself
             "calc": week_calc_sessions(con, a, b), "master_game": week_master_games(con, a, b),
-            "repertoire": week_repertoire(con, a, b), "teaching": week_teaching(con, a, b)}
+            "repertoire": week_repertoire(con, a, b), "teaching": week_teaching(con, a, b),
+            "book": len(books.session_days(con, a, b))}
     counts = {
         "serious_games": len(serious),
         "analyzed": sum(1 for g in serious if g["analyzed"]),
@@ -276,6 +277,7 @@ def week_progress(con, start: date, week: int) -> dict:
         "repertoire": manual("repertoire") + auto["repertoire"],
         "blitz_max": len(blitz_days),
         "teaching": manual("teaching") + auto["teaching"],
+        "book": auto["book"],
     }
     targets = phase_targets(phase, get_settings(con).get("target_overrides"))
     review = {r["field"]: r["value"] for r in con.execute("SELECT field, value FROM plan_weekly WHERE week=?", (week,))}

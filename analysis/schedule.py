@@ -4,7 +4,8 @@ Every day
   tactics   review: positions due again (my games' positions, and library or Lichess puzzles I missed), at most
             REVIEW_PUZZLES_PER_DAY so the new work always gets its turn;
             new: NEW_PUZZLES_PER_DAY puzzles I haven't tried (a slow session: new positions from my games and
-            library puzzles aimed at the motifs I miss). Puzzles played on Lichess that day count toward it.
+            library puzzles aimed at the motifs I miss). Puzzles played on Lichess or worked from a book
+            (analysis/books.py) that day count toward it.
             On the opening puzzle day (a setting, Tuesday at first) the new puzzles come from my openings instead
             (analysis/opening_puzzles.py):
             library puzzles Lichess tagged with an opening of my repertoire, and tactics from my games in them.
@@ -25,6 +26,8 @@ week 1 starts on the plan's start date, so it can be short (see plan.week_info).
 from __future__ import annotations
 
 from datetime import date, timedelta
+
+from analysis import books
 
 ENDGAME_DAYS = {0: "learn", 2: "test", 5: "puzzles"}
 GAME_DAYS = (1, 4, 6)
@@ -48,7 +51,7 @@ def _tables(con) -> set[str]:
 # ---------------------------------------------------------------------------------------- what was done when
 def endgame_items_by_day(con, a: str, b: str) -> dict[str, int]:
     """Endgame work per local day in [a, b]: studies and path positions, judging answers, endgame puzzles; a
-    finished tutorial counts as a whole session."""
+    finished tutorial counts as a whole session. Endgame work logged from a book counts too."""
     t = _tables(con)
     sets = ",".join(f"'lib:{k}'" for k in ENDGAME_LIB)
     parts = []
@@ -60,10 +63,12 @@ def endgame_items_by_day(con, a: str, b: str) -> dict[str, int]:
         parts.append(f"SELECT date(ts, 'localtime') d, 1 n FROM practice_log WHERE set_key LIKE 'eg:%' OR set_key IN ({sets})")
     if "practice_tutorial" in t:
         parts.append(f"SELECT date(completed_at, 'localtime') d, {ENDGAME_SESSION_ITEMS} n FROM practice_tutorial")
-    if not parts:
-        return {}
-    return {d: n for d, n in con.execute(
-        f"SELECT d, SUM(n) FROM ({' UNION ALL '.join(parts)}) WHERE d BETWEEN ? AND ? GROUP BY d", (a, b))}
+    out = books.endgame_items(con, a, b)
+    if parts:
+        for d, n in con.execute(
+                f"SELECT d, SUM(n) FROM ({' UNION ALL '.join(parts)}) WHERE d BETWEEN ? AND ? GROUP BY d", (a, b)):
+            out[d] = out.get(d, 0) + n
+    return out
 
 
 def endgame_days(con, a: str, b: str) -> set[str]:
@@ -72,7 +77,7 @@ def endgame_days(con, a: str, b: str) -> set[str]:
 
 
 def opening_days(con, a: str, b: str) -> set[str]:
-    """Local days in [a, b] with opening study: a line added, a note written, or an opening study quiz."""
+    """Local days in [a, b] with opening study: a line added, a note written, an opening study quiz, or an opening book."""
     t = _tables(con)
     q = []
     if "repertoire" in t:
@@ -81,13 +86,15 @@ def opening_days(con, a: str, b: str) -> set[str]:
         q.append("SELECT date(created_at, 'localtime') d FROM repertoire_notes")
     if "repertoire_activity" in t:
         q.append("SELECT date(ts, 'localtime') d FROM repertoire_activity WHERE kind = 'study'")
-    if not q:
-        return set()
-    return {r[0] for r in con.execute(f"SELECT DISTINCT d FROM ({' UNION ALL '.join(q)}) WHERE d BETWEEN ? AND ?", (a, b))}
+    out = books.opening_days(con, a, b)
+    if q:
+        out |= {r[0] for r in con.execute(f"SELECT DISTINCT d FROM ({' UNION ALL '.join(q)}) WHERE d BETWEEN ? AND ?", (a, b))}
+    return out
 
 
 def new_puzzles(con, day: str) -> dict:
-    """New puzzles on a local day: first tries here (outside the review sessions) plus puzzles played on Lichess."""
+    """New puzzles on a local day: first tries here (outside the review sessions) plus puzzles played on Lichess
+    and puzzles logged from a book."""
     from analysis import lichess_puzzles
     here = con.execute(
         """SELECT COUNT(*) FROM (SELECT a.puzzle_id, MIN(a.ts) t FROM puzzle_attempts a GROUP BY a.puzzle_id) f
@@ -95,7 +102,8 @@ def new_puzzles(con, day: str) -> dict:
            LEFT JOIN puzzle_sessions s ON s.id = a.session_id
            WHERE date(f.t, 'localtime') = ? AND COALESCE(s.mode, '') != 'due'""", (day,)).fetchone()[0]
     li = lichess_puzzles.day_totals(con, day)
-    return {"here": here, "lichess": li["puzzles"], "lichess_seconds": li["seconds"], "total": here + li["puzzles"]}
+    return {"here": here, "lichess": li["puzzles"], "lichess_seconds": li["seconds"], "book": (bk := books.tactics_on(con, day)["puzzles"]),
+            "total": here + li["puzzles"] + bk}
 
 
 def reviews_done(con, day: str) -> int:

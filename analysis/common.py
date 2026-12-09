@@ -5,6 +5,7 @@ import math
 import os
 import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 
 APP_NAME = "Chess Lab"
@@ -44,7 +45,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
     id            TEXT PRIMARY KEY,
     site          TEXT,
-    date          TEXT,          -- YYYY-MM-DD (UTC)
+    date          TEXT,          -- YYYY-MM-DD, the local day I played it (Lichess dates games in UTC)
+    utc_date      TEXT,          -- YYYY-MM-DD (UTC), with utc_time: when it started
     utc_time      TEXT,
     event         TEXT,
     rated         INTEGER,
@@ -488,16 +490,48 @@ def connect(path: Path = DB_PATH, *, schema: bool = True, check_same_thread: boo
         _migrate(con)
         _migrate_reviews(con)
         _migrate_repertoire(con)
-        # practice sets, mastery, the puzzle library, imported opening studies
-        from analysis import opening_studies, practice, puzzle_library, rep_conflicts, safety
+        # practice sets, mastery, the puzzle library, imported opening studies, book work
+        from analysis import books, opening_studies, practice, puzzle_library, rep_conflicts, safety
         con.executescript(practice.SCHEMA + puzzle_library.SCHEMA + opening_studies.SCHEMA + safety.SCHEMA
-                          + rep_conflicts.SCHEMA)
+                          + rep_conflicts.SCHEMA + books.SCHEMA)
+        safety.migrate(con)
     return con
+
+
+# Games in the order they were played: UTC start (a game imported without a time sorts by its day)
+GAME_ORDER = "COALESCE(utc_date, date), utc_time"
+GAME_ORDER_DESC = "COALESCE(utc_date, date) DESC, utc_time DESC"
+
+
+def local_day(utc_date: str, utc_time: str | None) -> str:
+    """The local calendar day of a game that started at `utc_date` `utc_time` (PGN UTCDate/UTCTime), in this computer's
+    time zone: an evening game in the Americas starts on the next UTC day. Without a time, the date is all there is."""
+    if not utc_date or not utc_time:
+        return utc_date
+    try:
+        return datetime.fromisoformat(f"{utc_date}T{utc_time}+00:00").astimezone().date().isoformat()
+    except ValueError:
+        return utc_date
+
+
+def _migrate_local_days(con: sqlite3.Connection) -> None:
+    """Games stored with their UTC date (before 2026-12-09, or by an older copy of the app still running) get their
+    local day; the UTC date moves to utc_date."""
+    rows = con.execute("SELECT id, date, utc_time FROM games WHERE utc_date IS NULL AND date IS NOT NULL").fetchall()
+    for gid, d, t in rows:
+        con.execute("UPDATE games SET utc_date=?, date=? WHERE id=?", (d, local_day(d, t), gid))
+    if rows:
+        con.commit()
 
 
 def _migrate(con: sqlite3.Connection) -> None:
     """Additive column changes for databases created by older versions."""
     cols = {r[1] for r in con.execute("PRAGMA table_info(games)")}
+    if cols and "utc_date" not in cols:
+        con.execute("ALTER TABLE games ADD COLUMN utc_date TEXT")
+        cols.add("utc_date")
+    if cols:
+        _migrate_local_days(con)
     if "my_rating_diff" not in cols:
         con.execute("ALTER TABLE games ADD COLUMN my_rating_diff INTEGER")
         import re

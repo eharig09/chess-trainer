@@ -316,8 +316,9 @@ def generate(con) -> dict:
 
 
 def week_master_games(con, a: str, b: str) -> int:
-    """Master games studied (guess-the-move finished) in [a, b], for the plan's weekly target."""
-    return con.execute("SELECT COUNT(DISTINCT game_id) FROM master_attempts WHERE finished=1 AND substr(ts,1,10) BETWEEN ? AND ?",
+    """Master games studied (guess-the-move finished, or gone through in a book) in [a, b], for the plan's weekly target."""
+    from analysis import books
+    return books.games(con, a, b) + con.execute("SELECT COUNT(DISTINCT game_id) FROM master_attempts WHERE finished=1 AND substr(ts,1,10) BETWEEN ? AND ?",
                        (a, b)).fetchone()[0]
 
 

@@ -1,11 +1,14 @@
 """Study activity per local day: what was trained, the current streak of study days, and the best streak.
 
 Every training table records a UTC timestamp; days are counted in local time so a late-evening session lands
-on the right day. Activity is anything done in the app's training tools (not games played: those are in the plan).
+on the right day. Activity is anything done in the app's training tools, and book work I logged (not games played: those
+are in the plan).
 """
 from __future__ import annotations
 
 from datetime import date, timedelta
+
+from analysis import books
 
 # (key, label, table, timestamp column)
 SOURCES = [
@@ -22,7 +25,7 @@ SOURCES = [
     ("teaching", "Teaching", "teaching_log", "ts"),
     ("practice", "Drills and library puzzles", "practice_log", "ts"),
 ]
-LABELS = {k: label for k, label, _, _ in SOURCES}
+LABELS = {k: label for k, label, _, _ in SOURCES} | {"books": "Book minutes"}
 
 
 def by_day(con) -> dict[str, dict[str, int]]:
@@ -36,6 +39,8 @@ def by_day(con) -> dict[str, dict[str, int]]:
                 f"SELECT date({col}, 'localtime') AS d, COUNT(*) FROM {table} WHERE {col} IS NOT NULL GROUP BY d"):
             if d:
                 days.setdefault(d, {})[key] = n
+    for d, minutes in books.minutes_by_day(con).items():      # already local days
+        days.setdefault(d, {})["books"] = minutes
     return days
 
 

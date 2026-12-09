@@ -424,16 +424,16 @@ def repertoire_status(con, sid: str, chapter: int | None = None) -> dict | None:
 
 
 def add_to_repertoire(con, sid: str, chapter: int | None = None) -> dict | None:
-    """Adds the lines that aren't in my repertoire yet (nothing already there is changed)."""
+    """Adds the lines that aren't in my repertoire yet (a shorter line of mine that one continues grows in place)."""
+    from analysis import repertoire as rp
     st = repertoire_status(con, sid, chapter)
     if st is None:
         return None
     added = 0
     for ln in st["lines"]:
         if not ln["in_repertoire"]:
-            added += con.execute(
-                "INSERT INTO repertoire (color, path, san_line, name, source) VALUES (?,?,?,?,'adopted') "
-                "ON CONFLICT(color, path) DO NOTHING", (ln["color"], ln["path"], ln["san_line"], ln["name"])).rowcount
+            rp.save_line(con, ln["color"], ln["path"].split(), name=ln["name"], source="adopted", commit=False)
+            added += 1
     con.commit()
     return {"added": added, "lines": len(st["lines"])}
 

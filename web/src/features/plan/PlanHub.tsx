@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type PlanMeasures, type PlanOverview, type PlanWeek, type PuzzleRating, type TrackerRow } from "../../api";
 import { formatTc } from "../../filters";
 import { PlanSettings } from "./PlanSettings";
+import { BookWork } from "../books/BookWork";
 import { PageLoading } from "../../components/Loading";
 import { SyncControl, syncedAt } from "../../components/SyncControl";
 
@@ -14,6 +15,7 @@ const AUTO_NOTE: Record<string, string> = {
   tactics: "auto from Tactics sessions + manual",
   blitz_max: "days with blitz/bullet",
   teaching: "auto from lessons you build or teach + manual",
+  book: "days with 15+ minutes of book work",
 };
 // Plan's Phase 1 endgame topics → matching studies in the app
 const TOPIC_LINKS: Record<string, string> = {
@@ -198,6 +200,11 @@ export function PlanHub() {
             })}
           </ul>
         </div>
+      </div>
+
+      <div className="card book-card" id="books">
+        <h2>Book work</h2>
+        <BookWork onChanged={load} full />
       </div>
 
       <div className="card">

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from analysis import rep_chapters, rep_conflicts, rep_fixes, rep_prep
 from analysis import repertoire as rp
+from analysis.common import GAME_ORDER_DESC
 from server.deps import db
 
 router = APIRouter(prefix="/api/repertoire")
@@ -68,8 +69,8 @@ def game_exit(game_id: str, con=Depends(db)):
 @router.get("/games")
 def recent_games(limit: int = Query(15, le=60), con=Depends(db)):
     out, indexes = [], {}
-    for g in con.execute("""SELECT id, date, opponent, my_color, result, time_control FROM games
-                            ORDER BY date DESC, utc_time DESC LIMIT ?""", (limit,)):
+    for g in con.execute(f"""SELECT id, date, opponent, my_color, result, time_control FROM games
+                             ORDER BY {GAME_ORDER_DESC} LIMIT ?""", (limit,)):
         e = rp.game_exit(con, g["id"], indexes)
         e["noted"] = bool(con.execute("SELECT 1 FROM repertoire_notes WHERE game_id=?", (g["id"],)).fetchone())
         out.append({**dict(g), "exit": e})

@@ -84,6 +84,7 @@ class RepertoireIn(BaseModel):
     name: str | None = None
     source: str = Field(default="adopted", pattern="^(adopted|current)$")
     note: str | None = None
+    keep_both: bool = False          # it adds a second move of mine somewhere on purpose: don't flag that
 
 
 @router.get("/repertoire")
@@ -107,6 +108,9 @@ def repertoire_add(item: RepertoireIn, con=Depends(db)):
     except ValueError as e:
         raise HTTPException(400, f"illegal move: {e}" if "your own move" not in str(e)
                             else "the path must end with a move by the repertoire's side")
+    if item.keep_both:
+        from analysis import rep_conflicts
+        rep_conflicts.keep_along(con, item.color, item.path)
     return {"ok": True, **r}
 
 

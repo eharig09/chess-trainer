@@ -6,10 +6,13 @@ Blunder check ("Is my move safe?")
   opponent a tactic (puzzles with source='opponent': my move is the ply before), half were sound moves, chosen
   from those where something of mine is attacked afterwards, so "safe" isn't the obvious answer either.
 
-Scan ("Anything hanging?")
-  A position on a short timer: click every piece (not pawns), mine or the opponent's, that is hanging: attacked
-  and undefended, or attacked by a cheaper piece. Most positions have one to three; some have none. Positions with
-  hardly any pieces left are passed over: there's nothing to scan.
+Scan ("Anything loose?")
+  A position on a short timer: mark every piece (not pawns or kings), mine or the opponent's, that is loose or hanging.
+  One click marks a piece loose (nothing defends it, nothing attacks it yet: the next tactic's target), a second
+  click hanging (attacked and undefended, or attacked by a cheaper piece), a third clears it. Each piece has to have
+  the right mark. Most positions have two to four loose pieces and few have anything hanging (in my games about one in
+  three), so the drill chooses positions with one to three hanging pieces most of the time and positions with only
+  loose ones the rest. Positions with hardly any pieces left are passed over: there's nothing to scan.
 
 Misses come back the next day; positions answered right rest for REST_DAYS. The page fetches the next position while I'm
 still answering this one, so it says which it has shown (`skip`): the answer isn't recorded yet, and a due miss would
@@ -44,11 +47,14 @@ CREATE TABLE IF NOT EXISTS scan_attempts (
     game_id     TEXT NOT NULL,
     ply         INTEGER NOT NULL,
     hanging     TEXT NOT NULL,               -- JSON squares
-    picked      TEXT NOT NULL,               -- JSON squares
-    missed_mine INTEGER NOT NULL,            -- my hanging pieces I didn't click
+    loose       TEXT,                        -- JSON squares (NULL: before loose pieces were part of the scan)
+    picked      TEXT NOT NULL,               -- JSON {square: "loose" | "hanging"} (before: a list of squares)
+    missed_mine INTEGER NOT NULL,            -- my hanging pieces I didn't mark (as either)
     missed_theirs INTEGER NOT NULL,
-    extra       INTEGER NOT NULL,            -- clicked but not hanging
-    correct     INTEGER NOT NULL,            -- everything found, nothing extra
+    missed_loose INTEGER NOT NULL DEFAULT 0, -- loose pieces I didn't mark (as either)
+    wrong_kind  INTEGER NOT NULL DEFAULT 0,  -- marked loose but hanging, or the other way round
+    extra       INTEGER NOT NULL,            -- marked but neither
+    correct     INTEGER NOT NULL,            -- every piece with its right mark, nothing extra
     seconds     REAL,
     ts          TEXT DEFAULT (datetime('now'))
 );
@@ -58,13 +64,24 @@ CREATE INDEX IF NOT EXISTS idx_scan_pos ON scan_attempts(game_id, ply);
 REST_DAYS = 21              # a position answered right doesn't come back for this long
 SAFE_SHARE = 0.5            # share of blunder-check positions where my move was fine
 SAFE_MAX_LOSS = 4.0         # win% a "safe" move may cost at most
-SCAN_EMPTY_SHARE = 0.2      # scan positions with nothing hanging
-SCAN_SECONDS = 12
+SCAN_EMPTY_SHARE = 0.25     # scan positions with nothing hanging (only loose pieces)
+SCAN_MAX_MARKS = 6          # loose and hanging pieces in a scan position, at most
+SCAN_SECONDS = 20
 SCAN_MIN_PIECES = 4         # pieces (not pawns or kings) on the board, with at least one on each side
 SCAN_APART = 10             # plies between two scan positions of one game in a session (closer looks like a repeat)
 DAILY_SAFETY = 10           # the day's plan: blunder-check positions ...
 DAILY_SCAN = 8              # ... and scan positions
 NAME = drills.NAME
+
+
+def migrate(con) -> None:
+    """Columns added to scan_attempts when loose pieces joined the scan (2026-12-09)."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(scan_attempts)")}
+    for col, decl in (("loose", "TEXT"), ("missed_loose", "INTEGER NOT NULL DEFAULT 0"),
+                      ("wrong_kind", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in cols:
+            con.execute(f"ALTER TABLE scan_attempts ADD COLUMN {col} {decl}")
+    con.commit()
 
 
 def _label(ply: int, san: str) -> str:
@@ -216,7 +233,11 @@ def safety_answer(con, gid: str, ply: int, said_unsafe: bool, reply_uci: str | N
         # the reply punishes the move if it's the tactic, or about as strong (and it really hurts me)
         hurts = mine_after is not None and w_before is not None and w_before - mine_after >= 10
         reply_ok = bool(exact or (unsafe and j["ok"] and hurts))
-        reply = {"uci": reply_uci, "san": j["san"], "my_win_after": mine_after, "ok": reply_ok}
+        replied = after.copy()
+        replied.push(mv)
+        answer = (drills._eval(con, replied) or {}).get("best")     # my best answer to it
+        reply = {"uci": reply_uci, "san": j["san"], "my_win_after": mine_after, "ok": reply_ok,
+                 "answer": replied.san(chess.Move.from_uci(answer)) if answer else None}
     correct = said_unsafe == unsafe and (not unsafe or bool(reply_ok))
     con.execute("""INSERT INTO safety_attempts (game_id, ply, unsafe, said_unsafe, reply_uci, reply_ok, correct, seconds)
                    VALUES (?,?,?,?,?,?,?,?)""",
@@ -251,6 +272,12 @@ def hanging_pieces(b: chess.Board) -> list[chess.Square]:
     return [s for s in drills.hanging(b) if b.piece_type_at(s) != chess.PAWN]
 
 
+def loose_pieces(b: chess.Board) -> list[chess.Square]:
+    """Pieces (not pawns or kings) that nothing defends and nothing attacks yet: loose, not hanging."""
+    return [s for s, p in b.piece_map().items() if p.piece_type not in (chess.PAWN, chess.KING)
+            and not b.attackers(p.color, s) and not b.attackers(not p.color, s)]
+
+
 def _enough_pieces(b: chess.Board) -> bool:
     kings, pawns = b.kings, b.pawns
     n = [chess.popcount(b.occupied_co[c] & ~kings & ~pawns) for c in chess.COLORS]
@@ -278,8 +305,9 @@ def scan_position(con, skip: set[tuple[str, int]] = frozenset()) -> dict | None:
         prev = _move_row(con, row["game_id"], row["ply"] - 1)
         if prev is not None and chess.Board(prev["fen_before"]).is_capture(chess.Move.from_uci(prev["uci"])):
             continue                 # mid-exchange: the recapture is too obvious
-        n = len(hanging_pieces(b))
-        if i < len(due[:3]) or (n == 0) == want_empty and n <= 3:
+        n, n_loose = len(hanging_pieces(b)), len(loose_pieces(b))
+        fits = (n == 0 and n_loose >= 1) if want_empty else 1 <= n <= 3
+        if i < len(due[:3]) or fits and n + n_loose <= SCAN_MAX_MARKS:
             return _scan_item(con, row)
         fallback = fallback or row
     if fallback:
@@ -295,25 +323,38 @@ def _scan_item(con, row) -> dict:
             "game": g}
 
 
-def scan_answer(con, gid: str, ply: int, picked: list[str], seconds: float | None) -> dict:
+def scan_answer(con, gid: str, ply: int, picked: dict[str, str], seconds: float | None) -> dict:
+    """Grade the marks: `picked` maps squares to "loose" or "hanging". Every loose and hanging piece needs its own mark;
+    found / wrong kind / missed / extra are by square, and `pieces` says what each one really was."""
     row = _move_row(con, gid, ply)
     if row is None:
         raise ValueError("no such position")
+    if any(k not in ("loose", "hanging") for k in picked.values()):
+        raise ValueError("a mark is loose or hanging")
     b = chess.Board(row["fen_before"])
     g = _game(con, gid)
     me = chess.WHITE if g.get("my_color", "white") == "white" else chess.BLACK
-    hang = hanging_pieces(b)
-    want = {chess.square_name(s) for s in hang}
-    got = set(picked)
-    found, missed, extra = sorted(want & got), sorted(want - got), sorted(got - want)
-    missed_mine = sum(1 for s in missed if b.color_at(chess.parse_square(s)) == me)
-    correct = not missed and not extra
-    con.execute("""INSERT INTO scan_attempts (game_id, ply, hanging, picked, missed_mine, missed_theirs, extra, correct, seconds)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
-                (gid, ply, json.dumps(sorted(want)), json.dumps(sorted(got)), missed_mine, len(missed) - missed_mine,
-                 len(extra), int(correct), seconds))
+    hang, loose = hanging_pieces(b), loose_pieces(b)
+    truth = {chess.square_name(s): "hanging" for s in hang} | {chess.square_name(s): "loose" for s in loose}
+    found = sorted(s for s, k in picked.items() if truth.get(s) == k)
+    wrong = sorted(s for s, k in picked.items() if s in truth and truth[s] != k)
+    missed = sorted(set(truth) - set(picked))
+    extra = sorted(set(picked) - set(truth))
+    mine = lambda s: b.color_at(chess.parse_square(s)) == me
+    missed_hang = [s for s in missed if truth[s] == "hanging"]
+    missed_mine = sum(1 for s in missed_hang if mine(s))
+    correct = not missed and not extra and not wrong
+    con.execute("""INSERT INTO scan_attempts (game_id, ply, hanging, loose, picked, missed_mine, missed_theirs, missed_loose,
+                                              wrong_kind, extra, correct, seconds)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (gid, ply, json.dumps(sorted(chess.square_name(s) for s in hang)),
+                 json.dumps(sorted(chess.square_name(s) for s in loose)), json.dumps(dict(sorted(picked.items()))),
+                 missed_mine, len(missed_hang) - missed_mine, len(missed) - len(missed_hang), len(wrong), len(extra),
+                 int(correct), seconds))
     con.commit()
-    return {"correct": correct, "found": found, "missed": missed, "extra": extra,
+    return {"correct": correct, "found": found, "wrong": wrong, "missed": missed, "extra": extra,
+            "pieces": [{"square": s, "kind": k, "mine": mine(s), "name": NAME[b.piece_type_at(chess.parse_square(s))]}
+                       for s, k in sorted(truth.items())],
             "details": [_why_hanging(b, s, me) for s in hang]}
 
 
@@ -335,7 +376,9 @@ def summary(con) -> dict:
                               SUM(unsafe) n_unsafe, SUM(unsafe = 0) n_safe
                        FROM (SELECT * FROM safety_attempts ORDER BY id DESC LIMIT 50)""").fetchone()
     c = con.execute("""SELECT COUNT(*) n, SUM(correct) ok, SUM(missed_mine) missed_mine, SUM(missed_theirs) missed_theirs,
-                              SUM(extra) extra, SUM(json_array_length(hanging)) hanging
+                              SUM(missed_loose) missed_loose, SUM(wrong_kind) wrong_kind,
+                              SUM(extra) extra, SUM(json_array_length(hanging)) hanging,
+                              SUM(json_array_length(COALESCE(loose, '[]'))) loose
                        FROM (SELECT * FROM scan_attempts ORDER BY id DESC LIMIT 50)""").fetchone()
     return {"safety": {k: s[k] or 0 for k in s.keys()}, "scan": {k: c[k] or 0 for k in c.keys()},
             "today": today_counts(con), "pool": len(unsafe_keys(con))}

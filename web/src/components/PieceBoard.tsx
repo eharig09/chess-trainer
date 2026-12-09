@@ -46,6 +46,8 @@ interface Props {
   onSquareClick?: (square: string) => void;
   /** Coloured square marks: picked / good / bad / missed. */
   marks?: Record<string, SquareMark>;
+  /** Corner letters on squares. */
+  tags?: Record<string, SquareTag>;
   /** Drawings shown on the board (controlled). Use with onShapesChange, e.g. from useDrawings. */
   shapes?: Shape[];
   onShapesChange?: (s: Shape[]) => void;
@@ -70,18 +72,25 @@ const squareOf = (e: ReactMouseEvent) =>
 const ring = (c: string) =>
   `radial-gradient(circle, transparent 0 60%, ${c} 61% 70%, transparent 71%)`;
 
-export type SquareMark = "pick" | "good" | "bad" | "miss" | "zone";
+export type SquareMark = "pick" | "good" | "bad" | "miss" | "zone" | "loose" | "hang";
 const MARK_STYLE: Record<SquareMark, CSSProperties> = {
   pick: { boxShadow: "inset 0 0 0 4px rgba(42, 120, 214, 0.95)" },
-  good: { boxShadow: "inset 0 0 0 4px rgba(31, 138, 76, 0.95)", background: "rgba(31, 138, 76, 0.25)" },
+  good: { boxShadow: "inset 0 0 0 4px rgba(31, 138, 76, 0.95)", backgroundColor: "rgba(31, 138, 76, 0.25)" },
   bad: { boxShadow: "inset 0 0 0 4px rgba(200, 56, 43, 0.95)" },
-  miss: { boxShadow: "inset 0 0 0 4px rgba(214, 140, 20, 0.95)", background: "rgba(214, 140, 20, 0.25)" },
+  miss: { boxShadow: "inset 0 0 0 4px rgba(214, 140, 20, 0.95)", backgroundColor: "rgba(214, 140, 20, 0.25)" },
   zone: { boxShadow: "inset 0 0 0 100px rgba(42, 120, 214, 0.28)" },
+  loose: { boxShadow: "inset 0 0 0 4px rgba(214, 140, 20, 0.95)" },
+  hang: { boxShadow: "inset 0 0 0 4px rgba(200, 56, 43, 0.95)", backgroundColor: "rgba(200, 56, 43, 0.28)" },
 };
+/** A letter in a square's top corner (e.g. L / H in the scan), so a mark doesn't rely on colour alone. */
+export interface SquareTag { text: string; color: string }
+const tagImage = (t: SquareTag) => `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='86' cy='14' r='12.5' fill='${t.color}' stroke='white' stroke-width='2'/>` +
+  `<text x='86' y='20' font-family='Arial' font-weight='700' font-size='17' fill='white' text-anchor='middle'>${t.text}</text></svg>`)}")`;
 
 export function PieceBoard({
   id, fen, orientation, arrows = [], onMove, showNotation = true, movableColor, askPromotion = false, lastMove,
-  onSquareClick, marks, shapes, onShapesChange, drawable,
+  onSquareClick, marks, tags, shapes, onShapesChange, drawable,
 }: Props) {
   const [settings] = useSettings();
   const { flipped } = useFlip();
@@ -147,6 +156,7 @@ export function PieceBoard({
     squareStyles[lastMove.slice(2, 4)] = { boxShadow: "inset 0 0 0 100px rgba(240, 200, 60, 0.38)" };
   }
   for (const [sq, m] of Object.entries(marks ?? {})) squareStyles[sq] = { ...squareStyles[sq], ...MARK_STYLE[m] };
+  for (const [sq, t] of Object.entries(tags ?? {})) squareStyles[sq] = { ...squareStyles[sq], backgroundImage: tagImage(t) };
   for (const sh of drawn) if (!sh.to) squareStyles[sh.from] = { ...squareStyles[sh.from], backgroundImage: ring(SHAPE_COLORS[sh.color]) };
   const drawnArrows = drawn.filter((sh) => sh.to).map((sh) => ({ startSquare: sh.from, endSquare: sh.to!, color: SHAPE_COLORS[sh.color] }));
   if (draw && draw.over !== draw.from) drawnArrows.push({ startSquare: draw.from, endSquare: draw.over, color: SHAPE_COLORS[draw.color].replace(/[\d.]+\)$/, "0.5)") });

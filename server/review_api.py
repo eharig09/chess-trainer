@@ -31,7 +31,7 @@ def games(limit: int = Query(60, le=500), serious: bool = False, unreviewed: boo
         f"""SELECT g.id, g.date, g.utc_time, g.speed, g.time_control, g.my_color, g.opponent, g.opp_elo, g.result,
                    g.termination, g.my_rating_diff, o.name opening, {SERIOUS_SQL} serious, r.status review_status
             FROM games g LEFT JOIN game_openings o ON o.game_id = g.id LEFT JOIN game_reviews r ON r.game_id = g.id
-            WHERE {' AND '.join(where)} ORDER BY g.date DESC, g.utc_time DESC LIMIT ?""", (limit,))
+            WHERE {' AND '.join(where)} ORDER BY COALESCE(g.utc_date, g.date) DESC, g.utc_time DESC LIMIT ?""", (limit,))
     return [dict(r) for r in rows]
 
 

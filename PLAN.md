@@ -368,6 +368,40 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - *Drill my lines*: play my side of a line from memory while the opponent follows the line. Slips show the right move. Lines are spaced 1/3/7/16/35/80 days.
 - The plan's weekly "repertoire review" counts days with a note added or a line drilled.
 
+**Changed: the scan marks loose pieces too (2026-12-09)**
+- Most scan positions had a single hanging piece: in my games about two positions in three have nothing hanging, but
+  nearly all have two to four loose pieces (nothing defending them, nothing attacking them yet).
+- Now one click marks a piece loose, a second click marks it hanging and a third clears it. Each piece needs the right
+  mark, and a hanging piece marked loose counts as wrong. About a quarter of positions have only loose pieces; the rest have
+  one to three hanging, with at most six marks in all. The timer is 20 seconds instead of 12.
+- The board shows L / H letters as well as colours. `scan_attempts` gained `loose`, `missed_loose` and `wrong_kind`.
+
+**Fixed: games dated by my local day (2026-12-09)**
+- Lichess dates games in UTC, so an evening game (after 7 pm here) landed on the next day: Tuesday's game didn't tick
+  Tuesday's rhythm, and could count in the wrong plan week. `games.date` is now the local day the game started (this
+  computer's time zone); the UTC date is kept in `games.utc_date` for the sync and for ordering games. Games stored the
+  old way are converted whenever the database is opened (77 had moved a day).
+
+**Built: book work (2026-12-08)**
+- *Log book work* (a step on Today, a card on the Plan page): book, kind of work, minutes, and optionally how many puzzles,
+  positions or games and where I got to. Entries can be dated back, edited and removed (with undo).
+- It counts by the same rules as the app's own work (`analysis/books.py`): tactics join the day's new puzzles and slow
+  session, endgames the endgame session, and calculation, annotated games and openings their weekly targets. Any entry
+  makes a study day for the streak. Strategy counts as a study day only.
+- *Plan → Settings → Weekly targets* has an optional "Book sessions" target (days with 15+ minutes), off at first. When
+  it's on, Today asks for book work until it's met.
+- The weekly review's suggestions name the books worked on.
+
+**Built: editing lines while drilling, and old moves kept out of the drills (2026-12-07)**
+- *Editing in the drill* (`web/src/features/openings/LineEdit.tsx`, shared with the repertoire board): after a move off the
+  line, make it my move, keep both, or end the line before that point; at any time, edit the line on the analysis board or
+  remove it. Everything can be undone; a line edited or looked at before it's finished isn't recorded.
+- *Old moves* got into drills three ways, each closed:
+  - a short line that a longer one plays in full is dropped at start and never added again (`repertoire.drop_covered`);
+  - two of my moves in one position are flagged even in the same move order (unless I chose "Keep both"), so a move I've
+    replaced doesn't linger;
+  - an opening fix no longer copies my own earlier slip (5% or more, from move 7) from the game: it starts at the slip.
+
 **Built: opening mistakes fixed in the repertoire, and puzzles from my openings (2026-12-07)**
 - Why: after two weeks, "Opening misunderstandings" is the biggest journal category (6 of 17), and those mistakes come a
   few moves *after* the game leaves my lines (exit around move 4-5, mistake around move 7-12), so drilling the existing

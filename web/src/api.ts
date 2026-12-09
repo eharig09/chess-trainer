@@ -385,6 +385,17 @@ export interface PlanWeek {
   targets: Record<string, number>; counts: Record<string, number>; auto?: Record<string, number>; games: PlanGame[];
   review: Record<string, string>; lost_on_time: number; journal_week: Record<string, number>;
 }
+/** Work from a chess book, logged by hand (analysis/books.py). */
+export interface BookEntry { id: number; day: string; book: string; kind: string; minutes: number; amount: number | null; note: string | null }
+export type BookEntryIn = Omit<BookEntry, "id">;
+export interface BookLog {
+  kinds: { key: string; label: string; unit: string | null; counts: string }[];
+  books: { title: string; kind: string; last_day: string; last_note: string | null; minutes: number; days: number }[];
+  /** This week's entries and last week's, newest first. */
+  entries: BookEntry[];
+  today: string; week_start: string; earliest: string; minutes_today: number; minutes_week: number;
+  sessions_week: number; target: number | null;
+}
 export interface Activity {
   today: string; since: string; streak: number; best_streak: number; active_today: boolean; study_days: number;
   labels: Record<string, string>;
@@ -502,6 +513,8 @@ export interface RepFix {
   lesson: string | null; loss: number | null;
   kind: "extend" | "replace" | "drill";
   played: string; best: string; best_uci: string;
+  /** The journal's own mistake, when the fix starts at an earlier slip in the game. */
+  later: string | null;
   /** The line to add (the game's moves to the mistake, then the engine's move). */
   path: string[];
   /** replace: my repertoire's line through the mistake. */
@@ -526,6 +539,8 @@ export interface OpeningPuzzleInfo {
 /** A position my repertoire answers differently depending on the move order (analysis/rep_conflicts.py). */
 export interface RepConflict {
   epd: string; fen: string; ply: number;
+  /** Reached by one move order only: two moves of mine in the same line of play. */
+  one_order: boolean;
   orders: { path: string[]; san: string; chapter: string | null; moves: { uci: string; label: string; lines: number }[] }[];
   /** Every move my lines play here, with the engine's view (win % for me) when it has one. */
   moves: { uci: string; label: string; lines: number; win: number | null }[];
@@ -581,6 +596,8 @@ export interface TacticsDayTotals {
   sittings: number; seconds: number; attempted: number; solved: number; credit?: number;
   /** Slow days: the day's Lichess puzzles (their time counts toward the credit). */
   lichess?: { puzzles: number; solved: number; seconds: number; sittings: number };
+  /** Slow days: tactics logged from books (time and puzzles both count). */
+  book?: { seconds: number; puzzles: number };
 }
 
 export interface TacticsSession {
@@ -694,7 +711,7 @@ export interface SafetyItem {
 }
 export interface SafetyResult {
   unsafe: boolean; correct: boolean; said_unsafe: boolean; win_before: number | null; win_after: number | null;
-  reply: { uci: string; san: string; my_win_after: number | null; ok: boolean } | null;
+  reply: { uci: string; san: string; my_win_after: number | null; ok: boolean; answer: string | null } | null;
   better?: { uci: string; san: string }; line?: string[]; line_san?: string[]; line_text?: string; motifs?: string[];
   opponent_found?: boolean; opponent_played?: string | null; their_best?: { uci: string; san: string };
 }
@@ -702,10 +719,19 @@ export interface ScanItem {
   game_id: string; ply: number; fen: string; color: Side; seconds: number; game: SafetyGame;
   last_move: { uci: string; label: string } | null;
 }
-export interface ScanResult { correct: boolean; found: string[]; missed: string[]; extra: string[]; details: string[] }
+export type ScanMark = "loose" | "hanging";
+export interface ScanResult {
+  correct: boolean;
+  /** Squares: marked right, marked the other kind, not marked, marked but neither. */
+  found: string[]; wrong: string[]; missed: string[]; extra: string[];
+  /** What each loose or hanging piece really was. */
+  pieces: { square: string; kind: ScanMark; mine: boolean; name: string }[];
+  details: string[];
+}
 export interface SafetySummary {
   safety: { n: number; ok: number; missed_blunders: number; false_alarms: number; wrong_reply: number; n_unsafe: number; n_safe: number };
-  scan: { n: number; ok: number; missed_mine: number; missed_theirs: number; extra: number; hanging: number };
+  scan: { n: number; ok: number; missed_mine: number; missed_theirs: number; missed_loose: number; wrong_kind: number;
+    extra: number; hanging: number; loose: number };
   today: { safety: number; scan: number }; daily: { safety: number; scan: number }; pool: number;
 }
 export interface MasterMove { ply: number; san: string; uci: string; fen_before: string; notes: { theme: string; text: string }[] }
@@ -825,7 +851,7 @@ export const api = {
   safetyAnswer: (b: { game_id: string; ply: number; said_unsafe: boolean; reply_uci?: string | null; seconds?: number }) =>
     send<SafetyResult>("POST", "/api/safety/answer", b),
   scanPosition: (shown: Shown) => get<ScanItem>(`/api/safety/scan/position${skipQuery(shown)}`),
-  scanAnswer: (b: { game_id: string; ply: number; picked: string[]; seconds?: number }) =>
+  scanAnswer: (b: { game_id: string; ply: number; picked: Record<string, ScanMark>; seconds?: number }) =>
     send<ScanResult>("POST", "/api/safety/scan/answer", b),
   masterGame: (id: string) => get<MasterGame>(`/api/masters/${id}`),
   masterAnalyse: (id: string) => send<{ done: number; total: number; running: boolean }>("POST", `/api/masters/${id}/analyse`),
@@ -891,6 +917,16 @@ export const api = {
   planCheck: (key: string, done: boolean, note?: string) => send<{ ok: boolean }>("POST", "/api/plan/check", { key, done, note }),
   planWeekly: (week: number, field: string, value: string) =>
     send<{ ok: boolean }>("POST", "/api/plan/weekly", { week, field, value }),
+  books: () => get<BookLog>("/api/books"),
+  saveBookEntry: async (e: BookEntryIn, id?: number): Promise<BookEntry> => {
+    const r = await fetch(id ? `/api/books/${id}` : "/api/books", {
+      method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Couldn't save it.");
+    return j;
+  },
+  removeBookEntry: (id: number) => send<{ ok: boolean }>("DELETE", `/api/books/${id}`),
   planSetting: (key: string, value: unknown) => send<{ ok: boolean }>("POST", "/api/plan/settings", { key, value }),
   studies: () => get<OpeningStudyInfo[]>("/api/studies"),
   study: (id: string) => get<OpeningStudy>(`/api/studies/${encodeURIComponent(id)}`),
@@ -935,7 +971,7 @@ export const api = {
     get<Suggestions>(withFilters("/api/openings/suggestions", f, { color, path: path.join(",") })),
   repertoire: (color?: Side) => get<RepertoireItem[]>(`/api/repertoire${color ? `?color=${color}` : ""}`),
   /** Adds a line; a shorter line it continues grows in place (`extended`: that line before). */
-  addRepertoire: (item: { color: Side; path: string[]; name?: string; source?: "adopted" | "current"; note?: string }) =>
+  addRepertoire: (item: { color: Side; path: string[]; name?: string; source?: "adopted" | "current"; note?: string; keep_both?: boolean }) =>
     send<{ ok: boolean; id: number; san_line: string; name: string | null; extended: string | null; undo: RepUndo }>("POST", "/api/repertoire", item),
   /** remove: the last move of `path` and everything after it; replace: my move at the end of `path` becomes `new_path`. */
   repEdit: (b: { op: "remove" | "replace"; color: Side; path: string[]; new_path?: string[] }) =>

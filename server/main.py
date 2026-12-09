@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from analysis import explorer, profile
-from analysis.common import APP_NAME, BUNDLE, ROOT
+from analysis.common import APP_NAME, BUNDLE, GAME_ORDER, ROOT
 from analysis.engine import close_live_engine, status as engine_status
 from server.cache import cached
 from server.deps import db
@@ -30,6 +30,7 @@ from server.history_api import router as history_router
 from server.practice_api import router as practice_router
 from server.studies_api import router as studies_router
 from server.safety_api import router as safety_router
+from server.books_api import router as books_router
 from analysis.teaching import close_play_engine
 
 @asynccontextmanager
@@ -47,6 +48,8 @@ async def lifespan(_app: FastAPI):
     from analysis.common import connect
     with closing(connect()) as con:
         motifs.retag_stored(con)   # puzzles tagged by an older motif tagger get today's tags
+        from analysis import repertoire
+        repertoire.drop_covered(con)   # short lines a longer one has replaced
     from analysis import engine
     engine.resume_job()  # the engine pass the desktop app stopped when it last closed carries on
     yield
@@ -69,6 +72,7 @@ app.include_router(history_router)
 app.include_router(practice_router)
 app.include_router(studies_router)
 app.include_router(safety_router)
+app.include_router(books_router)
 
 
 # ---------------------------------------------------------------- meta / filters
@@ -168,8 +172,8 @@ def game_ratings(speed: str = "rapid", con=Depends(db)):
                  "diff": h["rating"] - hist[i - 1]["rating"] if i else None, "result": "", "opponent": ""}
                 for i, h in enumerate(hist)]
     return [dict(r) for r in con.execute(
-        """SELECT id, date, my_elo + COALESCE(my_rating_diff, 0) AS rating, my_rating_diff AS diff, result, opponent
-           FROM games WHERE speed = ? AND my_elo IS NOT NULL ORDER BY date, utc_time""", (speed,))]
+        f"""SELECT id, date, my_elo + COALESCE(my_rating_diff, 0) AS rating, my_rating_diff AS diff, result, opponent
+           FROM games WHERE speed = ? AND my_elo IS NOT NULL ORDER BY {GAME_ORDER}""", (speed,))]
 
 
 @app.get("/api/games/summary")

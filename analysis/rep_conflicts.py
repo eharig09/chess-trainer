@@ -1,10 +1,10 @@
-"""Positions my repertoire answers differently depending on the move order.
+"""Positions where my repertoire plays more than one move.
 
 Lines are stored as move orders, but a position can be reached by more than one: 1.d4 g6 2.Bf4 Nf6 and 1.d4 Nf6 2.Bf4
 g6 are the same position. If my lines play 3.c4 after one order and 3.e3 after the other, the drill teaches both,
-and in a game I'm playing whichever order I happened to see last. That's a conflict: a position, on my move, where two
-move orders reaching it carry different sets of my moves. Two moves in the same order (keeping both on purpose, "Keep
-both: add as another line") is a choice, not a conflict.
+and in a game I'm playing whichever order I happened to see last. Or I changed my mind (9.Qe2 became 9.e4) and the old
+move was never taken out, so it still comes up in drills. Either is a conflict: a position, on my move, with two or more of
+my moves. Adding a second move on purpose ("Keep both: add as another line") is recorded as kept (`keep_along`).
 
 Resolving one means choosing the move: every order then plays it. An order that played another move has its lines
 through that move removed and gets the chosen move instead (a line that stops there, since from that move on it
@@ -85,12 +85,11 @@ def _win(con, fen: str, uci: str, color: str, engine: bool) -> float | None:
 
 def find(con, color: str, engine: bool = True) -> list[dict]:
     """The conflicts in my lines of this colour, earliest position first (those I kept on purpose are left out while
-    their moves stay the same)."""
+    their moves stay the same). `one_order`: reached by one move order only, so it's two moves in the same line of play."""
     kept = _kept(con, color)
     out = []
     for epd, e in _positions(con, color).items():
-        sets = {frozenset(c) for c in e["orders"].values()}
-        if len(e["orders"]) < 2 or len(sets) < 2 or kept.get(epd) == _all_moves(e):
+        if len(_all_moves(e)) < 2 or kept.get(epd) == _all_moves(e):
             continue
         b = chess.Board(e["fen"])
         ply = e["ply"] + 1
@@ -104,7 +103,7 @@ def find(con, color: str, engine: bool = True) -> list[dict]:
         total = Counter()
         for c in e["orders"].values():
             total.update(c)
-        out.append({"epd": epd, "fen": e["fen"], "ply": ply, "orders": orders,
+        out.append({"epd": epd, "fen": e["fen"], "ply": ply, "orders": orders, "one_order": len(orders) == 1,
                     "moves": [{"uci": u, "label": label(u), "lines": n, "win": _win(con, e["fen"], u, color, engine)}
                               for u, n in total.most_common()]})
     return sorted(out, key=lambda c: (c["ply"], c["epd"]))
@@ -140,8 +139,18 @@ def resolve(con, color: str, epd: str, keep: str) -> dict:
     b = chess.Board(e["fen"])
     san = rp.label(e["ply"] + 1, b.san(chess.Move.from_uci(keep)))
     return {"kept": san, "orders_changed": changed, "removed": removed, "undo": undo,
-            "text": f"{san} is now your move here after every move order"
+            "text": f"{san} is now your only move here{' after every move order' if len(e['orders']) > 1 else ''}"
                     f" ({len(removed)} line{'s' if len(removed) != 1 else ''} through the other move removed)."}
+
+
+def keep_along(con, color: str, path: list[str]) -> None:
+    """A line added as a second choice on purpose: keep every position on it where I now have more than one move."""
+    at, b = _positions(con, color), chess.Board()
+    for u in path:
+        e = at.get(b.epd())
+        if e and u in _all_moves(e) and len(_all_moves(e)) > 1:
+            keep_both(con, color, b.epd())
+        b.push_uci(u)
 
 
 def keep_both(con, color: str, epd: str, ok: bool = True) -> None:

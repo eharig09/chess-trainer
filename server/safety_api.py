@@ -1,6 +1,8 @@
 """Blunder check ("Is my move safe?") and the hanging-piece scan, on positions from my games (analysis/safety.py)."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -56,7 +58,7 @@ def scan_position(skip=Depends(shown), con=Depends(db)):
 class ScanIn(BaseModel):
     game_id: str
     ply: int
-    picked: list[str] = Field(default_factory=list)
+    picked: dict[str, Literal["loose", "hanging"]] = Field(default_factory=dict)   # square -> mark
     seconds: float | None = None
 
 

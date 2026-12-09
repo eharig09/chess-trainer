@@ -487,8 +487,11 @@ function SessionProgress({ day, slow, live, rule, log }: {
     );
   }
   const li = day?.lichess;
-  const all = secs + (li?.seconds ?? 0);       // Lichess puzzle time counts toward the session (its count doesn't)
-  const got = earned(all, n, rule);
+  const bk = day?.book;
+  // Lichess puzzle time counts toward the session (its count doesn't); book tactics count both ways
+  const all = secs + (li?.seconds ?? 0) + (bk?.seconds ?? 0);
+  const slowN = n + (bk?.puzzles ?? 0);
+  const got = earned(all, slowN, rule);
   const tGoal = rule.minutes * 60, nGoal = rule.puzzles;
   return (
     <div className="sess-progress" aria-label="Today's slow tactics">
@@ -499,11 +502,13 @@ function SessionProgress({ day, slow, live, rule, log }: {
       </div>
       <div className="sp-item" title={`Today's slow sittings add up: ${rule.puzzles} puzzles makes today's session for your plan`}>
         <span className="sp-label">Puzzles</span>
-        <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * n) / nGoal)}%` }} /></span>
-        <span className="sp-num num">{n} <span className="muted">/ {nGoal}</span>{day ? <span className="muted"> · {day.solved} right</span> : null}</span>
+        <span className="sp-bar"><span style={{ width: `${Math.min(100, (100 * slowN) / nGoal)}%` }} /></span>
+        <span className="sp-num num">{slowN} <span className="muted">/ {nGoal}</span>{day ? <span className="muted"> · {day.solved} right</span> : null}</span>
       </div>
       {li && li.puzzles > 0 && <span className="small muted" title="Timed from when you finished each one on Lichess">
         incl. {li.puzzles} Lichess puzzle{li.puzzles === 1 ? "" : "s"} ({mmss(li.seconds)})</span>}
+      {bk && bk.seconds > 0 && <span className="small muted" title="Tactics you logged from a book today">
+        incl. book work ({mmss(bk.seconds)}{bk.puzzles ? `, ${bk.puzzles} puzzle${bk.puzzles === 1 ? "" : "s"}` : ""})</span>}
       {streak}
       {got > 0 && <span className="badge good" title="A day counts once toward the weekly target; keep going for the practice">
         ✓ today counts for this week's plan</span>}
@@ -520,7 +525,7 @@ function SessionSummary({ title, log, stats, day, slow, rule, unannounced, onExi
   const right = log.filter((x) => x.correct).length;
   const secs = stats?.seconds ?? log.reduce((a, x) => a + x.seconds, 0);
   const { best } = streaks(log);
-  const got = slow && day ? earned(day.seconds + (day.lichess?.seconds ?? 0), day.attempted, rule) : 0;
+  const got = slow && day ? earned(day.seconds + (day.lichess?.seconds ?? 0) + (day.book?.seconds ?? 0), day.attempted + (day.book?.puzzles ?? 0), rule) : 0;
   const counted = got > 0;
   const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
   const dayLine = !slow

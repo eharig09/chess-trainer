@@ -7,6 +7,7 @@ import { Flame } from "lucide-react";
 import { api, type Activity, type JournalEntry, type PlanOverview, type PlanWeek, type Side, type TacticsOverview } from "../../api";
 import { ActivityCalendar } from "../../components/ActivityCalendar";
 import { useFilters } from "../../filters";
+import { BookWork } from "../books/BookWork";
 import { RepertoireDrill } from "../openings/RepertoireDrill";
 import { Cards } from "../review/Journal";
 import { Trainer } from "../tactics/Trainer";
@@ -18,16 +19,16 @@ import { Scan } from "../think/Scan";
 type StepKind = "review" | "new" | "play" | "plan";
 interface Step {
   key: "puzzles" | "journal" | "repertoire" | "endgames" | "themes" | "slow" | "review" | "followups" | "weekly"
-    | "endgame_session" | "opening" | "calc" | "master" | "game" | "scan" | "safety";
+    | "endgame_session" | "opening" | "calc" | "master" | "game" | "scan" | "safety" | "book";
   kind: StepKind;
   title: string; due: number; done: number; minutes: number; why: string;
   /** Tactics review: how many are due in all, and the day's cap (the rest wait for tomorrow). */
   waiting?: number; cap?: number;
   /** New puzzles: the day's goal, today's Lichess puzzles, and the plan sessions earned today. */
-  goal?: number; credit?: number; lichess?: { puzzles: number; solved: number; seconds: number; sittings: number };
+  goal?: number; puzzles?: number; credit?: number; book?: { seconds: number; puzzles: number }; lichess?: { puzzles: number; solved: number; seconds: number; sittings: number };
   /** Endgame session: positions needed for it to count. Opening study: the gap to prepare. */
   need?: number; focus?: string | null; gap?: { label: string; line: string; club_pct: number; mine: number } | null;
-  week_games?: number; target?: number;
+  week_games?: number; week_sessions?: number; target?: number | null;
   /** What's due in this step, each with its own page (endgame path topics, puzzle sets, study tests). */
   items?: { title: string; href: string; kind: string; source?: string; lesson?: { title: string; href: string } | null }[];
   /** The review step: a game played in the last two days (the step comes first). */
@@ -55,6 +56,7 @@ export function Today() {
   const [running, setRunning] = useState<Step["key"] | null>(null);
   const [upNext, setUpNext] = useState<Step | null>(null);   // after a step: what comes next (you choose to go on)
   const [finished, setFinished] = useState<Step["key"] | null>(null);
+  const [bookOpen, setBookOpen] = useState(0);               // counts up to open the book form
   const [started, setStarted] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [tov, setTov] = useState<TacticsOverview | null>(null);
@@ -75,6 +77,11 @@ export function Today() {
   useEffect(() => { if (!started) return; const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, [started]);
 
   const open = async (s: Step) => {
+    if (s.key === "book") {               // the form is in the step itself
+      setBookOpen((n) => n + 1);
+      document.getElementById("book-step")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     if (!started) setStarted(Date.now());
     lastKey.current = s.key;
     if (s.key === "puzzles" || s.key === "slow") {
@@ -209,7 +216,8 @@ export function Today() {
               const state = s.due > 0 ? "todo" : s.done > 0 ? "done" : "none";
               const no = pending.indexOf(s) + 1;
               return (
-                <li key={s.key} className={`today-step ${state}`}>
+                <li key={s.key} id={s.key === "book" ? "book-step" : undefined}
+                  className={`today-step ${s.key === "book" && state === "none" ? "book" : state}`}>
                   <span className="step-mark" aria-hidden>{state === "done" ? "✓" : state === "none" ? "–" : no}</span>
                   <div className="step-main">
                     <strong>{s.title} <span className={`kind-badge ${s.kind}`}>{KIND_LABEL[s.kind]}</span></strong>
@@ -217,8 +225,9 @@ export function Today() {
                     <span className="small">
                       {s.due > 0 ? <>{stepDue(s)}</> : null}
                       {s.done > 0 && <span className="good-ink">{s.due > 0 ? " · " : ""}{doneText(s)}</span>}
-                      {s.due === 0 && s.done === 0 && <span className="muted">Nothing due</span>}
+                      {s.due === 0 && s.done === 0 && s.key !== "book" && <span className="muted">Nothing due</span>}
                     </span>
+                    {s.key === "book" && <BookWork openSignal={bookOpen} onChanged={() => { load(); loadSide(); }} />}
                     {s.key === "followups" && s.items && s.items.length > 0 && (
                       <ul className="followup-list">
                         {s.items.map((it) => (
@@ -240,7 +249,7 @@ export function Today() {
                           mastered at {s.next.need} of {s.next.window ?? 10})</span> : null}</span>
                     )}
                   </div>
-                  {s.due > 0 && (
+                  {s.due > 0 && s.key !== "book" && (
                     <button onClick={() => open(s)} title={INLINE.has(s.key) ? undefined : "Opens on its own page"}>
                       {INLINE.has(s.key) ? "Start" : "Open"}
                     </button>
@@ -361,7 +370,8 @@ function stepDue(s: Step): string {
     case "review": return s.game ? `${s.due > 1 ? `${s.due} games waiting · ` : ""}first: vs ${s.game.opponent}, ${s.game.date}` : `${s.due} waiting`;
     case "followups": return `${s.due} thing${s.due === 1 ? "" : "s"} to train`;
     case "weekly": return "most answers are suggested";
-    case "scan": return "one round of 8 positions, about 2 minutes";
+    case "book": return `${s.week_sessions ?? 0} of ${s.target ?? 0} book sessions this week`;
+    case "scan": return "one round of 8 positions, about 3 minutes";
     case "safety": return `${s.due} more move${s.due === 1 ? "" : "s"} to check today`;
   }
 }
@@ -369,8 +379,11 @@ function stepDue(s: Step): string {
 function doneText(s: Step): string {
   switch (s.key) {
     case "slow": {
-      const li = s.lichess?.puzzles ? ` (${s.lichess.puzzles} on Lichess)` : "";
-      return s.due ? `${s.done} new so far today${li}` : `✓ ${s.done} new puzzles today${li}${s.credit ? " · counts for the plan" : ""}`;
+      const from = [s.lichess?.puzzles && `${s.lichess.puzzles} on Lichess`, s.book?.puzzles && `${s.book.puzzles} from a book`].filter(Boolean);
+      const li = from.length ? ` (${from.join(", ")})` : "";
+      const n = s.puzzles ?? s.done;
+      if (!n) return `✓ ${Math.round((s.book?.seconds ?? 0) / 60)} minutes of book tactics · counts for the plan`;
+      return s.due ? `${n} new so far today${li}` : `✓ ${n} new puzzle${n === 1 ? "" : "s"} today${li}${s.credit ? " · counts for the plan" : ""}`;
     }
     case "endgame_session": return s.due ? `${s.done} so far` : "✓ session done today";
     case "opening": return "✓ opening work done today";
@@ -384,6 +397,7 @@ function doneText(s: Step): string {
     case "themes": return `${s.done} library puzzles today`;
     case "weekly": return "✓ next week's focus is set";
     case "followups": return `${s.done} done today`;
+    case "book": return `✓ ${s.done} minutes today`;
     case "scan": return s.due ? `${s.done} positions so far` : `✓ ${s.done} positions scanned today`;
     case "safety": return `${s.done} moves checked today`;
     default: return "";

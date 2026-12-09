@@ -11,7 +11,7 @@ from pathlib import Path
 import chess
 import chess.pgn
 
-from analysis.common import RAW_DIR, connect, speed_of
+from analysis.common import RAW_DIR, connect, local_day, speed_of
 
 
 def _int(v: str | None) -> int | None:
@@ -80,12 +80,12 @@ def import_pgn(con, fh, keep=None) -> tuple[int, int, list[str]]:
             rows.append((gid, ply, san, node.move.uci(), fen_before, epd_before, board.epd(),
                          int((mover == chess.WHITE) == (my_color == "white")), clk, spent))
 
-        date = h.get("UTCDate", h.get("Date", "")).replace(".", "-")
+        utc_date = h.get("UTCDate", h.get("Date", "")).replace(".", "-")
         con.execute(
-            "INSERT INTO games (id, site, date, utc_time, event, rated, speed, time_control, base_seconds, "
+            "INSERT INTO games (id, site, date, utc_date, utc_time, event, rated, speed, time_control, base_seconds, "
             "increment, my_color, opponent, my_elo, opp_elo, result, termination, ply_count, final_epd, pgn, "
-            "my_rating_diff) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (gid, h.get("Site"), date, h.get("UTCTime"), h.get("Event"),
+            "my_rating_diff) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (gid, h.get("Site"), local_day(utc_date, h.get("UTCTime")), utc_date, h.get("UTCTime"), h.get("Event"),
              int("rated" in h.get("Event", "").lower()), speed_of(base, inc) if base else "correspondence",
              tc, base, inc, my_color, h.get(opp), _int(h.get(f"{me}Elo")), _int(h.get(f"{opp}Elo")),
              _result(h.get("Result", "*"), my_color), h.get("Termination"), len(rows), board.epd(),

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from analysis import engine, plan
-from analysis.common import SERIOUS_SQL
+from analysis.common import GAME_ORDER_DESC, SERIOUS_SQL
 from analysis.sync import sync as lichess_sync
 from server.cache import cached
 from server.deps import db
@@ -98,7 +98,7 @@ def plan_measures(con=Depends(db)):
 
 def _measures(con, start: str) -> dict:
     before_ids = [r[0] for r in con.execute(
-        "SELECT id FROM games WHERE date < ? ORDER BY date DESC, utc_time DESC LIMIT 50", (start,))]
+        f"SELECT id FROM games WHERE date < ? ORDER BY {GAME_ORDER_DESC} LIMIT 50", (start,))]
     baseline = plan.measures(con, f"g.id IN ({','.join('?' * len(before_ids))})", before_ids) if before_ids else {"games": 0}
     return {
         "baseline": {"label": "Last 50 games before the plan", **baseline},
@@ -306,8 +306,8 @@ def _history_due(con, today: str) -> int:
 def today_session(con=Depends(db)):
     """Today's session: the due work and the day's new material in a sensible order (analysis/schedule.py), with
     what's already been done today (local time). Every step says whether it's review, new or play."""
+    from analysis import books, schedule
     from analysis import repertoire as rp
-    from analysis import schedule
     from analysis.tactics import day_totals
     q = plan_queue(con)
     s = plan.ensure_initialized(con)
@@ -358,10 +358,10 @@ def today_session(con=Depends(db)):
                      "why": "What your reviews found: the tactics you missed, the line you left, the ending that slipped."}
     from analysis import safety
     sd = safety.today_counts(con)
-    scan_step = {"key": "scan", "kind": "new", "title": "Scan: anything hanging?",
-                 "due": 0 if sd["scan"] >= safety.DAILY_SCAN else 1, "done": sd["scan"], "minutes": 2,
-                 "why": "Warm-up: eight positions on a timer, click every loose piece, yours and theirs. Free pieces are "
-                        "the tactic you miss and hand over most."}
+    scan_step = {"key": "scan", "kind": "new", "title": "Scan: anything loose?",
+                 "due": 0 if sd["scan"] >= safety.DAILY_SCAN else 1, "done": sd["scan"], "minutes": 3,
+                 "why": "Warm-up: eight positions on a timer. Mark every loose piece, yours and theirs, and which of them "
+                        "are already hanging. Loose pieces are where the tactics you miss and hand over start."}
     safety_step = {"key": "safety", "kind": "review", "title": "Is my move safe?",
                    "due": max(0, safety.DAILY_SAFETY - sd["safety"]), "done": sd["safety"], "minutes": 8,
                    "why": "Your own moves: safe, or did it hand them a tactic? Show the punishment. Most of the points "
@@ -380,14 +380,16 @@ def today_session(con=Depends(db)):
          "why": "Positions you got wrong before (from your games, the library and Lichess), spaced out so they stick."},
         {"key": "slow", "kind": "new",
          "title": "New puzzles: from your openings" if openings_day else "New puzzles: slow session",
-         "due": 0 if (new_left == 0 or slow_today["credit"]) else new_left, "done": fresh_puzzles["total"],
+         "due": 0 if (new_left == 0 or slow_today["credit"]) else new_left,
+         # book tactics logged by the minute earn the session without a puzzle count
+         "done": fresh_puzzles["total"] or slow_today["credit"], "puzzles": fresh_puzzles["total"], "book": slow_today["book"],
          "minutes": 15, "goal": schedule.NEW_PUZZLES_PER_DAY, "lichess": slow_today["lichess"], "credit": slow_today["credit"],
          "focus": "openings" if openings_day else None,
          "why": "Opening day: library puzzles from games played in the openings of your repertoire, some from your "
                 "opponents' side, and tactics from your own games in them. No hints; write the line first."
                 if openings_day else
                 "Positions you haven't seen: new ones from your games and library puzzles aimed at the motifs you "
-                "miss. No hints; write the line first. Puzzles you play on Lichess count too."},
+                "miss. No hints; write the line first. Puzzles from Lichess or a book count too."},
         {"key": "journal", "kind": "review", "title": "Error journal cards", "due": q["journal"], "done": cards_today,
          "minutes": 2 * q["journal"], "why": "Your own mistakes: find the right move this time."},
         {"key": "repertoire", "kind": "review", "title": "Repertoire lines",
@@ -431,10 +433,11 @@ def today_session(con=Depends(db)):
     wd = today.weekday()
     if targets.get("calc") and wd in schedule.CALC_DAYS:
         n = done(f"SELECT COUNT(*) FROM drill_sessions WHERE kind = 'calc' AND {local_today.replace('ts', 'started_at')}")
+        n += len(books.calc_days(con, t, t))
         steps.append({"key": "calc", "kind": "new", "title": "Calculation session", "due": 0 if n else 1, "done": n,
                       "minutes": 20, "href": "#/think", "why": "Candidates, lines and an evaluation, without moving the pieces."})
     if targets.get("master_game") and wd == schedule.MASTER_DAY:
-        n = done(f"SELECT COUNT(*) FROM master_attempts WHERE finished = 1 AND {local_today}")
+        n = done(f"SELECT COUNT(*) FROM master_attempts WHERE finished = 1 AND {local_today}") + books.games(con, t, t)
         steps.append({"key": "master", "kind": "new", "title": "Annotated master game", "due": 0 if n else 1, "done": n,
                       "minutes": 25, "href": "#/themes", "why": "This week's positional theme, in a master game."})
     if targets.get("serious_games") and wd in schedule.GAME_DAYS:
@@ -448,6 +451,13 @@ def today_session(con=Depends(db)):
                           "why": "Rapid or slower, with the thinking routine. Sync afterwards and it comes up for review."})
     if not fresh:
         steps.append(review_step)
+    # work from a book: always there to log, and asked for only when Settings sets a number of book sessions a week
+    book_today = books.minutes_by_day(con, t, t).get(t, 0)
+    book_week = len(books.session_days(con, info["week_start"], t))
+    book_due = book_week < targets.get("book", 0) and book_today < books.SESSION_MINUTES
+    steps.append({"key": "book", "kind": "new", "title": "Book work", "due": int(book_due), "done": book_today,
+                  "minutes": 20, "week_sessions": book_week, "target": targets.get("book"),
+                  "why": "Studying from a chess book? Log it here: it counts for today, your streak and the week's targets."})
     from analysis import weekly
     sug = weekly.suggestions(con, week)
     if sug and sug["review_day"]:

@@ -433,6 +433,11 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
             </div>
           )}
 
+          <div className="from-here">
+            <h3>Opening book</h3>
+            <BookPanel fen={fenNow} color={color} path={path} onPlay={(u) => lines.goTo([...path, u])} onArrows={setBookArrows} />
+          </div>
+
           <div className="card">
             <h3>Notes for this position</h3>
             {grouped.length === 0 && <p className="small muted">No notes yet on the way to this position.</p>}
@@ -467,11 +472,6 @@ export function Repertoire({ onExplore }: { onExplore: (color: Side, path: strin
           </div>
 
           </div> },
-          { key: "book", label: "Opening book", content: (
-            <div className="pad">
-              <BookPanel fen={fenNow} color={color} path={path} onPlay={(u) => lines.goTo([...path, u])} onArrows={setBookArrows} />
-            </div>
-          ) },
           { key: "gaps", label: "Gaps", badge: gaps?.gaps.filter((g) => g.kind === "hole").length || null, content: <>
           <div className="card">
             <h3>Replies you haven't prepared</h3>

@@ -369,12 +369,14 @@ The app is now the home of my 16-week *Chess Improvement and Tutoring Study Plan
 - The plan's weekly "repertoire review" counts days with a note added or a line drilled.
 
 **Built: the opening book beside analysis boards (2026-12-09)**
-- An "Opening book" tab, like Lichess's explorer, on game review, the Explorer and repertoire pages, and every analysis board
+- An "Opening book" tab, like Lichess's explorer, on game review, the Explorer, chapter study, and every analysis board
   (after puzzles, drills and the safety check). For the position shown it lists each move with its game count, share
   and a White / draw / Black bar, from one of three sources: master games (Lichess masters database, 2200+ over the board),
   club players (Lichess 1200–1600 blitz and rapid, the opening pages' source) or my own games, found by position so
   transpositions count. Moves in my repertoire (for the colour I'm playing) are marked, and listed even with no games.
   Hover a move to see its arrow, click to play it. `analysis/book.py`, `GET /api/book`.
+- On My repertoire's board the book sits in "This position", under "From here", so it's in view while building lines:
+  click a book move to play it, then add the line.
 - Lichess writes castling as king-takes-rook (e1h1); the book and the Explorer's club column now use the king's square.
 - Fixed: a link to My repertoire with a colour but no moves crashed the page (Today's opening step when no gap is found).
 

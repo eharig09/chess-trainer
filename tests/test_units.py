@@ -615,32 +615,98 @@ def test_lichess_study_links():
         o.fetch_lichess("https://lichess.org/@/someone")
 
 
-def test_key_and_flexible_moves_in_a_line():
-    """My next moves played first are the natural other orders: fine ones transpose back, costly ones make a key move."""
+def _after(moves):
     import chess
+    b = chess.Board()
+    for u in moves:
+        b.push_uci(u)
+    return b
+
+
+def _london_compare(line):
+    """A stand-in for the engine's comparison: Nf3 before e3 allows Ne4 (2 pawns), c3 before e3 costs a pawn."""
+    bad = _after(line[:4] + ["g1f3"]).epd()
+    at_e3 = _after(line[:4]).epd()
+
+    def cmp(board, ucis):
+        out = []
+        for u in ucis:
+            b = board.copy(stack=False)
+            b.push_uci(u)
+            cp = -200 if b.epd() == bad else -100 if u == "c2c3" and board.epd() == at_e3 else 0
+            out.append({"uci": u, "cp": cp, "mate": None, "pv": [u, "f6e4"] if b.epd() == bad else [u]})
+        return out
+    return cmp
+
+
+def test_move_orders_in_a_line_are_graded():
+    """My next moves in any order that comes back to the line; one engine comparison grades each choice."""
     from analysis import rep_prep
     line = "d2d4 d7d5 c1f4 g8f6 e2e3 e7e6 g1f3 c7c5 c2c3".split()
-    after = lambda moves: (lambda b: [b.push_uci(u) for u in moves] and b.epd())(chess.Board())
-    bad = after("d2d4 d7d5 c1f4 g8f6 g1f3".split())            # Nf3 before e3 here: say it allows something
-    def ev(board, multi):
-        return {"cp": -120 if board.epd() == bad else 0, "mate": None, "best": "f6e4" if board.epd() == bad else None, "lines": []}
-    m = {x["san"]: x for x in rep_prep.line_moments(line, "white", ev)}
-    assert m["d4"]["kind"] == m["Bf4"]["kind"] == "plain"      # my first two moves pick the opening: not reordered
-    # Nf3 before e3 costs something; c3 first is harmless and still accepted
+    states = rep_prep.order_states(line, "white")
+    g = rep_prep.grade(states, line, "white", _london_compare(line))
+    k = lambda moves: rep_prep.state_key(len(moves), _after(moves))
+    at_e3 = g[k(line[:4])]
+    assert at_e3["on_line"] and at_e3["prefer"] == "e2e3" and at_e3["moves"]["e2e3"]["tier"] == "line"
+    nf3 = at_e3["moves"]["g1f3"]
+    assert (nf3["tier"], nf3["loss"], nf3["reply"], nf3["reply_uci"]) == ("slip", 200, "Ne4", "f6e4")
+    assert (at_e3["moves"]["c2c3"]["tier"], at_e3["moves"]["c2c3"]["loss"]) == ("loose", 100)
+    # c3 first, then either of e3 and Nf3: both come back to the line (two reorderings in a row)
+    off = g[k(line[:4] + ["c2c3", "e7e6"])]
+    assert not off["on_line"] and set(off["moves"]) == {"e2e3", "g1f3"} and off["prefer"] == "e2e3"
+    # another order for my first two moves is noted (1.Nf3 d5 2.d4 Nf6 3.Bf4 comes back)
+    first = g[k([])]["moves"]
+    assert first["g1f3"]["opening"] and not first["d2d4"]["opening"]
+    # not compared by the engine yet: accepted as unchecked; a position with one way on needs no comparison
+    g0 = rep_prep.grade(states, line, "white", lambda board, ucis: None)
+    assert g0[k(line[:4])]["moves"]["g1f3"]["tier"] == "unchecked"
+    assert all(m["loss"] == 0 for s in g0.values() if len(s["moves"]) == 1 for m in s["moves"].values() if m["tier"] != "line")
+
+
+def test_every_accepted_order_keeps_a_way_back():
+    """From any state, any of its moves and the line's next opponent move lead to another state or the line's end."""
+    import chess
+    from analysis import rep_prep
+    for line, color in (("d2d4 d7d5 c1f4 g8f6 e2e3 e7e6 g1f3 c7c5 c2c3 b8c6 b1d2 f8d6".split(), "white"),
+                        ("d2d4 c7c6 c2c4 d7d5 g1f3 g8f6 e2e3 c8f5 b1c3 e7e6 f3h4 f5g6".split(), "black")):
+        states = rep_prep.order_states(line, color)
+        end = _after(line).epd()
+        for s in states.values():
+            for u in s["moves"]:
+                b = chess.Board()
+                b.set_epd(s["epd"])
+                b.push_uci(u)
+                p = s["ply"] + 1
+                if p < len(line):
+                    mv = chess.Move.from_uci(line[p])
+                    assert mv in b.legal_moves, (s, u)
+                    b.push(mv)
+                    p += 1
+                assert rep_prep.state_key(p, b) in states or (p == len(line) and b.epd() == end), (s, u)
+
+
+def test_key_and_flexible_moves_in_a_line():
+    """Costly orders make a key move, fine ones a flexible one; my first two moves are neither."""
+    from analysis import rep_prep
+    line = "d2d4 d7d5 c1f4 g8f6 e2e3 e7e6 g1f3 c7c5 c2c3".split()
+    ev = lambda board, multi: {"cp": 0, "mate": None, "best": None, "lines": []}
+    m = {x["san"]: x for x in rep_prep.line_moments(line, "white", ev, _london_compare(line))}
+    assert m["d4"]["kind"] == m["Bf4"]["kind"] == "plain" and m["d4"]["alts"] == []   # they pick the opening
     assert m["e3"]["kind"] == "key" and "Nf3 first (before e3) allows Ne4" in m["e3"]["why"]
     assert [a["san"] for a in m["e3"]["alts"]] == ["c3"] and [b["san"] for b in m["e3"]["bad"]] == ["Nf3"]
-    assert m["Nf3"]["kind"] == "flexible" and m["Nf3"]["alts"][0]["seq"] == ["c2c3", "c7c5", "g1f3"]
+    assert m["Nf3"]["kind"] == "flexible" and [a["san"] for a in m["Nf3"]["alts"]] == ["c3"]
     assert m["c3"]["kind"] == "plain"                           # last move: nothing to reorder
+    none = lambda board, ucis: None
     # the only good move: the engine's second choice is far worse (but recaptures never count)
     def ev2(board, multi):
         lines = [{"uci": "d2d4", "cp": 30, "mate": None}, {"uci": "a2a3", "cp": -200, "mate": None}] if multi else []
         return {"cp": 0, "mate": None, "best": None, "lines": lines}
-    assert rep_prep.line_moments(["d2d4"], "white", ev2)[0]["kind"] == "key"
+    assert rep_prep.line_moments(["d2d4"], "white", ev2, none)[0]["kind"] == "key"
     rec = "e2e4 d7d5 e4d5 d8d5".split()
     def ev3(board, multi):
         lines = [{"uci": "d8d5", "cp": 0, "mate": None}, {"uci": "g8f6", "cp": 300, "mate": None}] if multi else []
         return {"cp": 0, "mate": None, "best": None, "lines": lines}
-    assert [x["kind"] for x in rep_prep.line_moments(rec, "black", ev3)] == ["plain", "plain"]
+    assert [x["kind"] for x in rep_prep.line_moments(rec, "black", ev3, none)] == ["plain", "plain"]
 
 
 def test_gaps_rank_unprepared_replies_and_skip_transpositions():

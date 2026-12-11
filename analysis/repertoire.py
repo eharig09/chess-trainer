@@ -159,8 +159,8 @@ def drill_next(con, color: str, after: int | None = None, any_line: bool = False
 def key_moves(con, color: str) -> dict[str, int]:
     """path -> how many key moves the engine check found in that line."""
     try:
-        from analysis.rep_prep import VERSION
-        rows = con.execute("SELECT path, data FROM rep_moments WHERE color=? AND version=?", (color, VERSION)).fetchall()
+        # an older check stands in until the current one is done
+        rows = con.execute("SELECT path, data FROM rep_moments WHERE color=?", (color,)).fetchall()
     except Exception:          # no engine check yet (older or test databases)
         return {}
     import json

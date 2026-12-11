@@ -411,6 +411,25 @@ CREATE TABLE IF NOT EXISTS rep_moments (
     computed_at TEXT DEFAULT (datetime('now')),
     PRIMARY KEY (color, path)
 );
+-- One engine search over just some moves of a position (analysis/rep_prep.py): the move orders in my lines.
+CREATE TABLE IF NOT EXISTS move_compare (
+    epd         TEXT NOT NULL,
+    moves       TEXT NOT NULL,           -- the moves compared, sorted UCI, space-separated
+    data        TEXT NOT NULL,           -- JSON list of {uci, cp, mate, pv} (White POV)
+    nodes       INTEGER,
+    created_at  TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (epd, moves)
+);
+-- Looser move orders I played in repertoire drills: accepted (they come back to the line), but noted.
+CREATE TABLE IF NOT EXISTS rep_order_notes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    rep_id      INTEGER NOT NULL,
+    ply         INTEGER NOT NULL,
+    uci         TEXT NOT NULL,
+    loss        INTEGER,                 -- centipawns against the line's move (NULL: not checked yet)
+    opening     INTEGER NOT NULL DEFAULT 0,   -- another order for my first two moves
+    ts          TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS repertoire_activity (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     kind        TEXT NOT NULL,           -- drill (a due line) | practice (on demand) | study

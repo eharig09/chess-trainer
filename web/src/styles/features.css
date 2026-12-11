@@ -845,6 +845,7 @@ span.key-move::after { content: ""; }
 .drill-note { margin: 0.4rem 0; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--surface-2, rgba(0,0,0,0.04)); }
 .drill-note.key { border-left: 3px solid var(--warn); }
 .drill-note.order { border-left: 3px solid var(--accent, #5b5bd6); }
+.drill-note.loose { border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 8%, var(--surface-2, transparent)); }
 .drill-tools { display: flex; gap: 1rem; margin: 0.6rem 0 0; }
 .drill-change { display: flex; flex-direction: column; gap: 0.3rem; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
 .drill-edit { margin: 0.6rem 0; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; }

@@ -244,7 +244,17 @@ def test_repertoire_moments_and_gaps_answer_for_both_colours():
             assert all(x["kind"] in ("key", "flexible", "plain") for x in moments)
         g = client.get(f"/api/repertoire/gaps?color={color}").json()
         assert g["my_games"] >= 0 and all(x["kind"] in ("hole", "line_end") for x in g["gaps"])
+        o = client.get(f"/api/repertoire/orders?color={color}").json()["lines"]
+        for states in o.values():
+            for s in states.values():
+                assert s["prefer"] in s["moves"]
+                assert all(x["tier"] in ("line", "fine", "loose", "slip", "unchecked") for x in s["moves"].values())
     assert client.get("/api/repertoire/gaps?color=red").status_code == 422
+    # order notes from a drill are checked before anything is recorded
+    bad_note = {"ok": True, "notes": [{"ply": 4, "uci": "not-a-move"}]}
+    assert client.post("/api/repertoire/drill/999999999", json=bad_note).status_code == 422
+    note = {"ok": True, "notes": [{"ply": 4, "uci": "g1f3", "loss": 70}]}
+    assert client.post("/api/repertoire/drill/999999999", json=note).status_code == 404
 
 
 def test_the_opening_book_answers_with_moves():

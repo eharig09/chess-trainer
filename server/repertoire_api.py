@@ -84,6 +84,13 @@ def moments(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
             "pending": sum(1 for c, _ in rep_prep.missing_lines(con) if c == color)}
 
 
+@router.get("/orders")
+def orders(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
+    """The move orders the drill accepts in each line: path -> state key (ply and position) -> my moves there,
+    graded (line | fine | loose | slip | unchecked), and the move the drill expects."""
+    return {"lines": rep_prep.line_orders(con, color)}
+
+
 @router.get("/gaps")
 def gaps(color: str = Query(pattern="^(white|black)$"), con=Depends(db)):
     """Opponent replies that leave my lines, most frequent first (my games and club players)."""
@@ -267,13 +274,24 @@ def drill_next(color: str = Query(pattern="^(white|black)$"), after: int | None 
     return {"line": rp.drill_next(con, color, after, any_line=any, extra=extra), **rp.drill_counts(con, color)}
 
 
+class OrderNoteIn(BaseModel):
+    ply: int = Field(ge=0, le=200)
+    uci: str = Field(pattern="^[a-h][1-8][a-h][1-8][qrbn]?$")
+    loss: int | None = None
+    opening: bool = False
+
+
 class DrillIn(BaseModel):
     ok: bool
     practice: bool = False
+    notes: list[OrderNoteIn] = Field(default_factory=list, max_length=40)   # looser orders I played: not slips
 
 
 @router.post("/drill/{rep_id}")
 def drill_done(rep_id: int, d: DrillIn, con=Depends(db)):
     if not con.execute("SELECT 1 FROM repertoire WHERE id=?", (rep_id,)).fetchone():
         raise HTTPException(404, "no such line")
+    if d.notes:
+        con.executemany("INSERT INTO rep_order_notes (rep_id, ply, uci, loss, opening) VALUES (?,?,?,?,?)",
+                        [(rep_id, n.ply, n.uci, n.loss, int(n.opening)) for n in d.notes])
     return rp.drill_result(con, rep_id, d.ok, d.practice)

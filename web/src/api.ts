@@ -181,10 +181,22 @@ export interface RepUndo { drop: number[]; rows: Record<string, unknown>[]; dril
 export interface RepMoment {
   ply: number; uci: string; san: string; epd: string;
   kind: "key" | "flexible" | "plain"; why: string | null;
-  /** other orders that are fine: `seq` replaces plies ply..ply+seq.length-1 of the line and comes back to it */
-  alts: { uci: string; san: string; loss: number; seq: string[]; reply: string | null }[];
+  /** other orders the drill accepts here (they come back to the line), and the ones that are slips */
+  alts: { uci: string; san: string; loss: number; reply: string | null }[];
   bad: { uci: string; san: string; loss: number; reply: string | null }[];
 }
+/** One of my moves at a position on the way through a line, with my moves in any order (analysis/rep_prep.py).
+ *  line: the line's move; fine / loose (a note) / slip by what it costs against the line's move (or the best way
+ *  back, off the line); unchecked: not compared by the engine yet. `reply`: the opponent's best answer. */
+export interface RepOrderMove {
+  san: string; loss: number | null; tier: "line" | "fine" | "loose" | "slip" | "unchecked";
+  reply: string | null; reply_uci: string | null;
+  /** another order for my first two moves, which pick the opening */
+  opening: boolean;
+}
+/** keyed by `${ply} ${pieces side castling}`; `prefer`: the move the drill expects there */
+export interface RepOrderState { ply: number; on_line: boolean; prefer: string; moves: Record<string, RepOrderMove> }
+export interface RepOrderNote { ply: number; uci: string; loss: number | null; opening: boolean }
 export interface RepGap {
   path: string[]; uci: string; san: string; label: string; line: string; names: string[];
   kind: "hole" | "line_end"; mine: number; club_pct: number | null; score: number;
@@ -872,14 +884,16 @@ export const api = {
   repExit: (gameId: string) => get<RepExit>(`/api/repertoire/exit/${gameId}`),
   repGames: (limit = 15) => get<RepGame[]>(`/api/repertoire/games?limit=${limit}`),
   repMoments: (color: Side) => get<{ lines: Record<string, RepMoment[]>; pending: number }>(`/api/repertoire/moments?color=${color}`),
+  repOrders: (color: Side) => get<{ lines: Record<string, Record<string, RepOrderState>> }>(`/api/repertoire/orders?color=${color}`),
   repGaps: (color: Side) => get<{ gaps: RepGap[]; my_games: number; club_missing: number }>(`/api/repertoire/gaps?color=${color}`),
   /** `due`: this colour's part of today's share (`cap` lines a day); `waiting`: due lines held over for a later day,
    *  which `extra` drills anyway. */
   repDrillNext: (color: Side, after?: number, any = false, extra = false) =>
     get<{ line: RepertoireItem | null; due: number; waiting: number; cap: number }>(
       `/api/repertoire/drill/next?color=${color}${after ? `&after=${after}` : ""}${any ? "&any=true" : ""}${extra ? "&extra=true" : ""}`),
-  repDrillDone: (repId: number, ok: boolean, practice = false) =>
-    send<{ streak: number; due: string | null; practice: boolean }>("POST", `/api/repertoire/drill/${repId}`, { ok, practice }),
+  /** `notes`: looser move orders I played, accepted but noted */
+  repDrillDone: (repId: number, ok: boolean, practice = false, notes: RepOrderNote[] = []) =>
+    send<{ streak: number; due: string | null; practice: boolean }>("POST", `/api/repertoire/drill/${repId}`, { ok, practice, notes }),
   analyse: (fen: string) => send<{ lines: AnalysisLine[] }>("POST", "/api/lines/analyse", { fen }),
   getLines: (key: string) => get<{ tree: LineTree; line: string[]; updated_at: string } | null>(`/api/lines/${key}`),
   saveLines: (key: string, tree: LineTree, line: string[]) => send<{ ok: boolean }>("PUT", `/api/lines/${key}`, { tree, line }),

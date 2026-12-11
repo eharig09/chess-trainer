@@ -1,13 +1,26 @@
 """How well my repertoire is prepared: which moves in a line are flexible and which are key, and which replies
 I face but haven't prepared.
 
+Move orders (per line, `order_states`, no engine needed):
+  My next LOOKAHEAD moves in a line may be played in any order, while the opponent's moves of the line stay where
+  they are, as long as every move is legal and the position comes back to the line. Every position on such a way
+  through the line is a state (keyed by ply and position), with the moves of mine that keep a way back open.
+  The drill accepts those moves wherever I am, so any number of reorderings, one after another, are recognised.
+
+Grading (`grade`, with the engine): at each state with a choice, one engine search compares just those moves
+(root moves), so the moves are scored against each other in the same search. A move's loss is measured against
+the line's move (on the line) or against the best way back (off it):
+    fine       loses less than FLEX_CP: accepted
+    loose      loses less than SLIP_CP: accepted with a note, not a slip
+    slip       loses SLIP_CP or more: a slip, and the drill shows the opponent's punishing reply
+    unchecked  the engine hasn't compared these moves yet: accepted, since the order comes back to the line
+  Another order for my first two moves (they pick the opening, so in a game it gives the opponent other choices)
+  is noted, never silently accepted.
+
 Key moments (per line, engine-checked once and cached in rep_moments):
-  For each of my moves after the first two (those pick the opening), my next few moves in the same line are the natural alternatives: playing one of them
-  first is "a different move order". When the line's opponent moves still fit and the position comes back to
-  the line, the order is a candidate. The engine then says whether it is
-    flexible  every such order loses less than FLEX_CP: drills accept them, since they transpose back
-    key       some order loses KEY_CP or more (the opponent gets something), or the line move is the only good
-              move (the engine's second choice is ONLY_GAP_CP worse): play this one exactly
+    flexible  every other order loses less than FLEX_CP
+    key       some other order loses SLIP_CP or more, or the line move is the only good move (the engine's second
+              choice is ONLY_GAP_CP worse): play this one exactly
   Recaptures are never "only moves": everyone sees those.
 
 Gaps: positions in my lines where the opponent is to move, and their replies (from my games and from club
@@ -21,18 +34,24 @@ import time
 from typing import Callable
 
 import chess
+import chess.engine
 
 from analysis.coach import _score_for
 
-FLEX_CP = 60          # a different order this close to the line's move is fine
-KEY_CP = 80           # one that loses this much makes the move a key moment
+FLEX_CP = 60          # another order this close to the line's move is fine
+SLIP_CP = 150         # one that loses this much is a slip, and makes the line's move a key move
 ONLY_GAP_CP = 150     # the line's move is the engine's choice and the next best is this much worse
-LOOKAHEAD = 3         # how many of my next moves in the line count as natural alternatives
-VERSION = 2           # bump to recompute every line's moments
+LOOKAHEAD = 4         # how many of my next moves in a line may be played in any order
+OPENING_PLIES = 4     # my first two moves pick the opening: another order there is noted
+COMPARE_NODES = 400_000   # engine nodes per move compared
+VERSION = 3           # bump to recompute every line's moments
 
-# evaluate(board) -> {"cp": int|None, "mate": int|None, "best": uci|None, "lines": [{"uci", "cp", "mate"}]}
-# (White's point of view, as in the evals table). `lines` only needs to be filled for positions before my move.
+# evaluate(board, multi) -> {"cp": int|None, "mate": int|None, "best": uci|None, "lines": [{"uci", "cp", "mate"}]}
+# (White's point of view, as in the evals table). `lines` only needs to be filled when `multi`.
 Evaluate = Callable[[chess.Board, bool], dict]
+# compare(board, ucis) -> one engine search over just those moves: [{"uci", "cp", "mate", "pv"}] (White's point of
+# view), or None when they haven't been compared (the cache-only lookup the drill uses)
+Compare = Callable[[chess.Board, list[str]], "list[dict] | None"]
 
 
 def _san_path(path: list[str]) -> list[str]:
@@ -44,72 +63,137 @@ def _san_path(path: list[str]) -> list[str]:
     return out
 
 
-def _reorder(path: list[str], k: int, j: int) -> list[str] | None:
-    """My move at ply j played first, at ply k; my moves k, k+2 … j-2 each shift two plies later; the opponent's
-    moves stay put. The new plies k..j, if they are all legal and reach the same position as the line; else None."""
-    mine = [path[i] for i in range(k, j + 1, 2)]
-    theirs = [path[i] for i in range(k + 1, j, 2)]
-    order = [mine[-1]] + mine[:-1]
-    seq = []
-    for n, u in enumerate(order):
-        seq.append(u)
-        if n < len(theirs):
-            seq.append(theirs[n])
-    b = chess.Board()
-    for u in path[:k] + seq:
-        mv = chess.Move.from_uci(u)
-        if mv not in b.legal_moves:
-            return None
-        b.push(mv)
-    ref = chess.Board()
-    for u in path[:j + 1]:
-        ref.push_uci(u)
-    return seq if b.epd() == ref.epd() else None
-
-
 def _recapture(b: chess.Board, mv: chess.Move) -> bool:
     return bool(b.move_stack) and b.is_capture(mv) and mv.to_square == b.peek().to_square
 
 
-def line_moments(path: list[str], color: str, evaluate: Evaluate) -> list[dict]:
-    """One entry per my move in the line: {ply, uci, san, epd, kind: key|flexible|plain, why, alts: [...]}.
-    alts: the other orders, {uci, san, loss (cp), seq (plies k..j to splice in), reply (their best answer)}."""
+def state_key(ply: int, b: chess.Board) -> str:
+    """A state: the ply and the position (pieces, side to move, castling), as the drill matches it."""
+    return f"{ply} {' '.join(b.epd().split()[:3])}"
+
+
+def order_states(path: list[str], color: str, lookahead: int = LOOKAHEAD) -> dict[str, dict]:
+    """Every position (at my move) on the way through the line with my next `lookahead` moves in any order:
+    key -> {ply, epd, on_line, moves: {uci: san}}. A move is listed when, played there, my other moves of that
+    stretch in some order, with the opponent's moves of the line where they are, come back to the line."""
+    me = chess.WHITE if color == "white" else chess.BLACK
+    boards = [chess.Board()]
+    for u in path:
+        b = boards[-1].copy(stack=False)
+        b.push_uci(u)
+        boards.append(b)
+    line_keys = {state_key(p, boards[p]) for p in range(len(path) + 1)}
+    states: dict[str, dict] = {}
+
+    for k in range(len(path)):
+        if boards[k].turn != me:
+            continue
+        window = path[k:k + 2 * lookahead:2]          # my moves at plies k, k+2, …
+        end = k + 2 * len(window) - 1                 # the ply after my last move of the stretch
+        target = state_key(end, boards[end])
+        b = boards[k].copy(stack=False)
+        trail: list[tuple[str, int, str, str, str]] = []   # (key, ply, epd, uci, san) of my moves on the way
+
+        def walk(ply: int, left: list[str]) -> None:
+            if not left:
+                if state_key(ply, b) == target:
+                    for key, p, epd, u, san in trail:
+                        s = states.setdefault(key, {"ply": p, "epd": epd, "on_line": key in line_keys, "moves": {}})
+                        s["moves"].setdefault(u, san)
+                return
+            if b.turn == me:
+                key, epd, tried = state_key(ply, b), b.epd(), set()
+                for i, u in enumerate(left):
+                    mv = chess.Move.from_uci(u)
+                    if u in tried or mv not in b.legal_moves:
+                        continue
+                    tried.add(u)
+                    trail.append((key, ply, epd, u, b.san(mv)))
+                    b.push(mv)
+                    walk(ply + 1, left[:i] + left[i + 1:])
+                    b.pop()
+                    trail.pop()
+            else:
+                mv = chess.Move.from_uci(path[ply])        # the opponent plays the line's move at this ply
+                if mv in b.legal_moves:
+                    b.push(mv)
+                    walk(ply + 1, left)
+                    b.pop()
+
+        walk(k, list(window))
+    return states
+
+
+def grade(states: dict[str, dict], path: list[str], color: str, compare: Compare) -> dict[str, dict]:
+    """The moves at each state graded for the drill: key -> {ply, on_line, prefer, moves: {uci: {san, loss, tier,
+    reply, reply_uci, opening}}}. `prefer` is the move the drill expects there: the line's move on the line,
+    elsewhere the cheapest way back (ties: the move that comes first in the line)."""
+    me = chess.WHITE if color == "white" else chess.BLACK
+    first_at = {}
+    for i, u in enumerate(path):
+        first_at.setdefault(u, i)
+    out = {}
+    for key, s in states.items():
+        ply, ucis = s["ply"], list(s["moves"])
+        board = chess.Board()
+        board.set_epd(s["epd"])
+        line_u = path[ply] if s["on_line"] else None
+        scores: dict[str, int] = {}
+        replies: dict[str, str] = {}
+        if len(ucis) > 1:
+            for ln in compare(board, ucis) or []:
+                scores[ln["uci"]] = _score_for(ln.get("cp"), ln.get("mate"), me)
+                if len(ln.get("pv") or []) > 1:
+                    replies[ln["uci"]] = ln["pv"][1]
+        ref = scores.get(line_u) if line_u else max(scores.values(), default=None)
+        moves = {}
+        for u, san in s["moves"].items():
+            loss = 0 if len(ucis) == 1 else max(0, ref - scores[u]) if ref is not None and u in scores else None
+            tier = ("line" if u == line_u else "unchecked" if loss is None else "fine" if loss < FLEX_CP
+                    else "loose" if loss < SLIP_CP else "slip")
+            reply_uci, reply = replies.get(u), None
+            if reply_uci:
+                after = board.copy(stack=False)
+                after.push_uci(u)
+                try:
+                    reply = after.san(chess.Move.from_uci(reply_uci))
+                except (ValueError, AssertionError):
+                    reply_uci = None
+            moves[u] = {"san": san, "loss": loss, "tier": tier, "reply": reply, "reply_uci": reply_uci,
+                        "opening": bool(s["on_line"] and ply < OPENING_PLIES and u != line_u)}
+        rank = {"line": 0, "fine": 1, "unchecked": 1, "loose": 2, "slip": 3}
+        prefer = line_u or min(moves, key=lambda u: (rank[moves[u]["tier"]], moves[u]["loss"] or 0, first_at.get(u, 999)))
+        out[key] = {"ply": ply, "on_line": s["on_line"], "prefer": prefer, "moves": moves}
+    return out
+
+
+def line_moments(path: list[str], color: str, evaluate: Evaluate, compare: Compare) -> list[dict]:
+    """One entry per my move in the line: {ply, uci, san, epd, kind: key|flexible|plain, why, alts, bad}.
+    alts: the other orders the drill accepts there, bad: the ones that are slips, each {uci, san, loss (cp), reply}."""
     me = chess.WHITE if color == "white" else chess.BLACK
     sans = _san_path(path)
+    graded = grade(order_states(path, color), path, color, compare)
     b = chess.Board()
     out = []
     for k, u in enumerate(path):
         if b.turn == me:
             mv = chess.Move.from_uci(u)
-            after = b.copy()
-            after.push(mv)
-            line_score = _score_for(*_cm(evaluate(after, False)), me)
-            alts = []
-            # not for my first two moves: they pick the opening (2.c4 may come back to a London line, but it's
-            # a Queen's Gambit and gives the opponent other choices)
-            for j in range(k + 2, min(len(path), k + 2 * LOOKAHEAD + 1), 2) if k >= 4 else ():
-                seq = _reorder(path, k, j)
-                if not seq or seq[0] == u:
-                    continue
-                alt = b.copy()
-                alt.push_uci(seq[0])
-                e = evaluate(alt, False)
-                reply = None
-                if e.get("best"):
-                    try:
-                        reply = alt.san(chess.Move.from_uci(e["best"]))
-                    except (ValueError, AssertionError):
-                        reply = None
-                alts.append({"uci": seq[0], "san": b.san(chess.Move.from_uci(seq[0])),
-                             "loss": line_score - _score_for(*_cm(e), me), "seq": seq, "reply": reply})
+            g = graded.get(state_key(k, b), {"moves": {}})["moves"]
+            others = [{"uci": x, "san": m["san"], "loss": m["loss"], "reply": m["reply"]}
+                      for x, m in g.items() if x != u and m["loss"] is not None]
+            others.sort(key=lambda a: -a["loss"])
+            alts = [a for a in others if a["loss"] < SLIP_CP]
+            bad = [a for a in others if a["loss"] >= SLIP_CP]
             kind, why = "plain", None
-            bad = [a for a in alts if a["loss"] >= KEY_CP]
-            if bad:
+            # my first two moves pick the opening (2.c4 may come back to a London line, but it's a Queen's Gambit
+            # and gives the opponent other choices): the drill notes other orders there, but they don't make the
+            # move flexible or key
+            if k >= OPENING_PLIES and bad:
                 a = bad[0]
                 kind = "key"
                 why = (f"{a['san']} first (before {sans[k]}) " + (f"allows {a['reply']}" if a["reply"] else "is worse")
                        + f": about {_pawns(a['loss'])} worse.")
-            elif alts and all(a["loss"] < FLEX_CP for a in alts):
+            elif k >= OPENING_PLIES and alts and all(a["loss"] < FLEX_CP for a in alts):
                 kind = "flexible"
                 names = [a["san"] for a in alts]
                 either = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
@@ -123,9 +207,7 @@ def line_moments(path: list[str], color: str, evaluate: Evaluate) -> list[dict]:
                         kind = "key"
                         why = f"{sans[k]} is the only good move here: the next best ({second_san}) is about {_pawns(first - second)} worse."
             out.append({"ply": k, "uci": u, "san": sans[k], "epd": b.epd(), "kind": kind, "why": why,
-                        # only orders that are fine get accepted by the drill
-                        "alts": [a for a in alts if a["loss"] < FLEX_CP],
-                        "bad": [{"uci": a["uci"], "san": a["san"], "loss": a["loss"], "reply": a["reply"]} for a in bad]})
+                        "alts": alts if k >= OPENING_PLIES else [], "bad": bad if k >= OPENING_PLIES else []})
         b.push_uci(u)
     return out
 
@@ -156,10 +238,80 @@ def engine_evaluate(con) -> Evaluate:
     return ev
 
 
+def _compare_key(ucis: list[str]) -> str:
+    return " ".join(sorted(ucis))
+
+
+def cached_compare(con) -> Compare:
+    """Compare from the move_compare cache only: None for moves the engine hasn't compared yet."""
+    def cmp(board: chess.Board, ucis: list[str]) -> list[dict] | None:
+        r = con.execute("SELECT data FROM move_compare WHERE epd=? AND moves=?", (board.epd(), _compare_key(ucis))).fetchone()
+        return json.loads(r[0]) if r else None
+    return cmp
+
+
+def engine_compare(con, nodes_per_move: int = COMPARE_NODES) -> Compare:
+    """One search over just these moves (root moves), so they're scored against each other; cached in move_compare."""
+    from analysis.engine import _live, _score
+    cached = cached_compare(con)
+
+    def cmp(board: chess.Board, ucis: list[str]) -> list[dict]:
+        have = cached(board, ucis)
+        if have is not None:
+            return have
+        moves = [chess.Move.from_uci(u) for u in ucis]
+
+        def search(eng) -> list[dict]:
+            infos = eng.analyse(board, chess.engine.Limit(nodes=nodes_per_move * len(moves)), multipv=len(moves), root_moves=moves)
+            lines = []
+            for info in infos:
+                if "pv" not in info:
+                    continue
+                cp, mate = _score(info["score"])
+                pv = [m.uci() for m in info["pv"][:6]]
+                if len(pv) < 2:
+                    # the weaker moves of a multi-line search often come back without the answer to them: the drill
+                    # shows that answer, so find it after the move
+                    after = board.copy(stack=False)
+                    after.push(info["pv"][0])
+                    if not after.is_game_over():
+                        more = eng.analyse(after, chess.engine.Limit(nodes=nodes_per_move)).get("pv") or []
+                        pv += [m.uci() for m in more[:5]]
+                lines.append({"uci": pv[0], "cp": cp, "mate": mate, "pv": pv})
+            return lines
+        lines = _live.run(search)
+        con.execute("INSERT OR REPLACE INTO move_compare (epd, moves, data, nodes) VALUES (?,?,?,?)",
+                    (board.epd(), _compare_key(ucis), json.dumps(lines), nodes_per_move * len(moves)))
+        con.commit()
+        return lines
+    return cmp
+
+
+def line_orders(con, color: str) -> dict[str, dict[str, dict]]:
+    """path -> graded states, for every line of that colour (engine comparisons from the cache; lines not checked
+    yet come back with their other orders 'unchecked')."""
+    cmp = cached_compare(con)
+    return {r["path"]: grade(_states(r["path"], color), r["path"].split(), color, cmp)
+            for r in con.execute("SELECT DISTINCT path FROM repertoire WHERE color=?", (color,))}
+
+
+_states_cache: dict[tuple[str, str], dict] = {}
+
+
+def _states(path: str, color: str) -> dict[str, dict]:
+    k = (path, color)
+    if k not in _states_cache:
+        if len(_states_cache) > 2000:
+            _states_cache.clear()
+        _states_cache[k] = order_states(path.split(), color)
+    return _states_cache[k]
+
+
 def stored_moments(con, color: str) -> dict[str, list[dict]]:
-    """path -> moments, for the lines of that colour that have been checked."""
+    """path -> moments, for the lines of that colour that have been checked (an older check stands in until the
+    current one is done)."""
     return {r["path"]: json.loads(r["data"]) for r in con.execute(
-        "SELECT path, data FROM rep_moments WHERE color=? AND version=?", (color, VERSION))}
+        "SELECT path, data FROM rep_moments WHERE color=?", (color,))}
 
 
 def missing_lines(con) -> list[tuple[str, str]]:
@@ -169,8 +321,8 @@ def missing_lines(con) -> list[tuple[str, str]]:
            WHERE m.path IS NULL ORDER BY r.id""", (VERSION,))]
 
 
-def check_line(con, color: str, path: str, evaluate: Evaluate | None = None) -> list[dict]:
-    data = line_moments(path.split(), color, evaluate or engine_evaluate(con))
+def check_line(con, color: str, path: str, evaluate: Evaluate | None = None, compare: Compare | None = None) -> list[dict]:
+    data = line_moments(path.split(), color, evaluate or engine_evaluate(con), compare or engine_compare(con))
     con.execute("INSERT OR REPLACE INTO rep_moments (color, path, version, data) VALUES (?,?,?,?)",
                 (color, path, VERSION, json.dumps(data)))
     con.commit()

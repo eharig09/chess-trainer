@@ -3,12 +3,12 @@
 import { Monitor, Moon, Sun, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, connectToken, type Profile } from "../api";
-import { useSoundSetting } from "../lib/feedback";
+import { setMoveSounds, setSoundOn, setSoundVolume, useSoundPrefs, type Volume } from "../lib/feedback";
 import { ANIMATION_MS, BOARD_THEMES, useSettings, type Animation } from "../lib/settings";
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [s, set] = useSettings();
-  const [sound, setSound] = useSoundSetting();
+  const sound = useSoundPrefs();
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -86,13 +86,37 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <section className="setting setting-row">
           <div>
             <h3>Sounds</h3>
-            <p className="small muted">A short tone on right and wrong answers in drills.</p>
+            <p className="small muted">A chime for right answers that climbs with each one in a row, a low tone for wrong ones.</p>
           </div>
           <div className="seg" role="group" aria-label="Sounds">
-            <button aria-pressed={sound} onClick={() => setSound(true)}>On</button>
-            <button aria-pressed={!sound} onClick={() => setSound(false)}>Off</button>
+            <button aria-pressed={sound.on} onClick={() => setSoundOn(true)}>On</button>
+            <button aria-pressed={!sound.on} onClick={() => setSoundOn(false)}>Off</button>
           </div>
         </section>
+        {sound.on && (
+          <>
+            <section className="setting setting-row">
+              <div>
+                <h3>Move sounds</h3>
+                <p className="small muted">A wooden knock as pieces land; captures, checks and castling each sound their own.</p>
+              </div>
+              <div className="seg" role="group" aria-label="Move sounds">
+                <button aria-pressed={sound.moves} onClick={() => setMoveSounds(true)}>On</button>
+                <button aria-pressed={!sound.moves} onClick={() => setMoveSounds(false)}>Off</button>
+              </div>
+            </section>
+            <section className="setting setting-row">
+              <div><h3>Volume</h3></div>
+              <div className="seg" role="group" aria-label="Volume">
+                {(["quiet", "medium", "loud"] as Volume[]).map((v) => (
+                  <button key={v} aria-pressed={sound.volume === v} onClick={() => setSoundVolume(v)}>
+                    {v[0].toUpperCase() + v.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </div>
   );

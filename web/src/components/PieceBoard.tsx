@@ -6,6 +6,7 @@ import { Chessboard } from "react-chessboard";
 import type { Side } from "../api";
 import { toggleShape, type Shape, type ShapeColor } from "../lib/lines";
 import { ANIMATION_MS, useSettings } from "../lib/settings";
+import { moveSoundBetween, playMoveSound } from "../lib/feedback";
 
 export interface BoardArrow {
   from: string;
@@ -106,6 +107,21 @@ export function PieceBoard({
   const commitRef = useRef(commit);
   commitRef.current = commit;
   useEffect(() => { setLocal([]); setDraw(null); }, [fen]);
+  // a knock when the position moves on by one legal move: at once for a piece you dropped, and as an animated move
+  // (the opponent's reply, stepping through a game) lands
+  const prevFen = useRef(fen);
+  const dropped = useRef<{ uci: string; at: number } | null>(null);
+  useEffect(() => {
+    const before = prevFen.current;
+    prevFen.current = fen;
+    // only a drop from just now: a drill can refuse the move and leave the position as it was
+    const mine = dropped.current && performance.now() - dropped.current.at < 500 ? dropped.current.uci : null;
+    dropped.current = null;
+    if (before === fen) return;
+    const kind = moveSoundBetween(before, fen, mine ?? lastMove);
+    if (kind) playMoveSound(kind, mine ? 0 : ANIMATION_MS[settings.animation]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen]);
   // suggestion arrows (engine, hover, mistakes) can be clicked away; they come back when the position or the
   // arrows themselves change
   const arrowSig = arrows.map((a) => `${a.from}${a.to}${a.kind}`).join(",");
@@ -194,6 +210,7 @@ export function PieceBoard({
               setPending({ from: sourceSquare, to: targetSquare, color: piece.pieceType[0] === "w" ? "white" : "black" });
               return false;
             }
+            dropped.current = { uci, at: performance.now() };
             onMove(uci);
             return true;
           },
@@ -205,7 +222,12 @@ export function PieceBoard({
           <div className="promo-row">
             {PROMO_PIECES.map((x) => (
               <button key={x.p} title={x.label} aria-label={x.label}
-                onClick={() => { onMove?.(pending.from + pending.to + x.p); setPending(null); }}>
+                onClick={() => {
+                  const uci = pending.from + pending.to + x.p;
+                  dropped.current = { uci, at: performance.now() };
+                  onMove?.(uci);
+                  setPending(null);
+                }}>
                 {pending.color === "white" ? x.white : x.black}
               </button>
             ))}
